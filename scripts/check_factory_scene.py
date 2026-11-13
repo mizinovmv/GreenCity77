@@ -1,0 +1,49 @@
+"""Structural physics diagnostic only: no robot policy or task-success claim."""
+import argparse
+import sys
+from pathlib import Path
+from isaaclab.app import AppLauncher
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--cache', required=True)
+AppLauncher.add_app_launcher_args(parser)
+args = parser.parse_args()
+app = AppLauncher(args).app
+try:
+    import torch
+    import isaaclab.sim as sim
+    from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scenes.green_factory import make_scene
+    description = make_scene(args.cache)
+    simulation = sim.SimulationContext(sim.SimulationCfg(dt=1 / 120, device=args.device))
+    cfg = InteractiveSceneCfg(num_envs=100, env_spacing=20, replicate_physics=False)
+    for name, asset in description.assets.items():
+        setattr(cfg, name, asset.object_cfg)
+    scene = InteractiveScene(cfg)
+    simulation.reset()
+    scene.update(1 / 120)
+    initial = scene.get_state(is_relative=True)
+    for _ in range(600):
+        scene.write_data_to_sim()
+        simulation.step()
+        scene.update(1 / 120)
+    settled = scene.get_state(is_relative=True)
+    for kind in ['rigid_object', 'articulation']:
+        for name, state in settled[kind].items():
+            assert torch.isfinite(state['root_pose']).all(), name
+            assert (state['root_pose'][:, 2] > (-.02 if name == 'workbench' else .60)).all(), (name, 'lost support')
+            assert (state['root_velocity'].abs() < .05).all(), (name, 'not settled')
+    # Reset only env0 using the native state API; every other environment must be unchanged.
+    selected = {k: {n: {field: tensor[:1].clone() for field, tensor in state.items()}
+                    for n, state in group.items()} for k, group in initial.items()}
+    scene.reset_to(selected, env_ids=torch.tensor([0], device=args.device), is_relative=True)
+    reset = scene.get_state(is_relative=True)
+    for kind, group in settled.items():
+        for name, state in group.items():
+            for field, tensor in state.items():
+                assert torch.equal(reset[kind][name][field][1:], tensor[1:]), (name, field, 'reset leaked')
+                assert torch.allclose(reset[kind][name][field][:1], initial[kind][name][field][:1]), (name, field, 'not restored')
+    print('BUILD_RESET_SUPPORT_ISOLATION_PASS num_envs=100; crate retention/contact still requires separate validation')
+finally:
+    app.close()

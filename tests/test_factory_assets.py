@@ -1,45 +1,64 @@
-"""Geometric/source checks; these do not validate PhysX cooking or contacts."""
+"""Package integrity tests independent of Isaac Sim and downloaded meshes."""
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
-
-from scripts.factory_assets import basket_boxes, factory_boxes, prepare
-
-
-def contains(box, point):
-    _, center, size = box
-    return all(abs(p - c) <= s / 2 for p, c, s in zip(point, center, size))
+from scripts.factory_assets import cache_package
 
 
-class FactoryGeometryTests(unittest.TestCase):
-    def test_basket_has_floor_walls_and_clear_vertical_opening(self):
-        boxes = basket_boxes()
-        for point in [(0, 0, .01), (.265, 0, .12), (-.265, 0, .12),
-                      (0, .24, .12), (0, -.24, .12)]:
-            self.assertTrue(any(contains(b, point) for b in boxes))
-        # A 40 x 35 cm load can enter from above without crossing a lid.
-        for z in [.03, .12, .23, .4]:
-            for x in [-.20, 0, .20]:
-                for y in [-.175, 0, .175]:
-                    self.assertFalse(any(contains(b, (x, y, z)) for b in boxes))
+class PackageIntegrityTests(unittest.TestCase):
+    def fixture(self, relative='simready_usd/root.usda'):
+        data = b'#usda 1.0\n'
+        bom = json.dumps({'items': [{'relative_path': relative, 'hash': {'sha256': hashlib.sha256(data).hexdigest()}}]}).encode()
+        package = json.dumps({'package_id': 'test', 'license': 'CC-BY-4.0', 'metadata': [
+            {'name': 'com.nvidia.simready.packaging.bom.json', 'hash': {'sha256': hashlib.sha256(bom).hexdigest()}}]}).encode()
+        return {'com.nvidia.simready.packaging.json': package,
+                '.metadata/com.nvidia.simready.packaging.bom.json': bom,
+                '.metadata/LICENSE.txt': b'license', '.metadata/com.nvidia.simready.root_usds.json': b'{}', relative: data}
 
-    def test_ten_metre_route_has_body_clearance_and_clone_gap(self):
-        boxes = factory_boxes()
-        for step in range(101):
-            for y in [-.4, 0, .4]:
-                for z in [.1, .9, 1.8]:
-                    self.assertFalse(any(contains(b, (step / 10, y, z)) for b in boxes))
-        # Every fixture fits a 16 m clone cell with a positive margin.
-        for _, center, size in boxes:
-            self.assertGreater(center[0] - size[0] / 2, -2)
-            self.assertLess(center[0] + size[0] / 2, 14)
-            self.assertLess(abs(center[1]) + size[1] / 2, 3)
-
-    def test_corrupt_download_is_rejected_before_asset_is_published(self):
+    def test_modified_cached_payload_is_rejected(self):
+        files = self.fixture()
+        read = lambda url: files[url.split('/package/')[1]]
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(ValueError, 'SHA256'):
-                prepare(Path(directory), fetch=lambda _: b'corrupt')
-            self.assertFalse((Path(directory) / 'adjustable_wrench.usda').exists())
+            cache_package('package', 'a' * 40, directory, read)
+            (Path(directory) / 'package/simready_usd/root.usda').write_bytes(b'corrupt')
+            with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):
+                cache_package('package', 'a' * 40, directory, read)
+
+    def test_bom_tampering_is_rejected_before_payload_download(self):
+        files = self.fixture()
+        files['.metadata/com.nvidia.simready.packaging.bom.json'] += b' '
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):
+                cache_package('package', 'a' * 40, directory, lambda url: files[url.split('/package/')[1]])
+            self.assertFalse((Path(directory) / 'package/simready_usd/root.usda').exists())
+
+    def test_bom_cannot_write_outside_package(self):
+        files = self.fixture('../escape')
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'Unsafe package path'):
+                cache_package('package', 'a' * 40, directory, lambda url: files[url.split('/package/')[1]])
+            self.assertFalse((Path(directory) / 'escape').exists())
+
+
+class TaskContractTests(unittest.TestCase):
+    def test_executable_assets_match_user_spec_and_keep_physical_sequence(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        config = json.loads((root / 'configs/green_factory_collect.json').read_text())
+        pairs = set(re.findall(r'\|[^|\n]+\| `([^`]+)` \| `([^`]+)` \|', (root / 'docs/task-spec.md').read_text()))
+        self.assertEqual(len(pairs), 6)
+        self.assertEqual({(a['package'], a['root']) for a in config['asset_source']['assets'].values()}, pairs)
+        task = config['task']
+        self.assertEqual(set(task['objects']), {'rubber_mallet', 'combination_pliers', 'phillips_screwdriver', 'adjustable_wrench'})
+        self.assertEqual(task['destination'], 'crate')
+        self.assertEqual(config['runtime']['num_envs'], 100)
+        self.assertEqual(task['sequence'], ['walk_10m', 'collect_all_four_objects'])
+        self.assertGreaterEqual(task['walk_distance_m'], 10)
+        self.assertTrue(all(task['final_conditions'].values()))
+        self.assertTrue(task['forbid_root_teleport_during_rollout'])
+        self.assertTrue(task['forbid_object_teleport_during_rollout'])
 
 
 if __name__ == '__main__':

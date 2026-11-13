@@ -1,140 +1,133 @@
-"""Generate original factory fixtures and a textured YCB wrench outside Git.
-
-The YCB scan has a FIXED jaw. Articulation remains an explicit issue #3 gap.
-Only the fixtures use boxes; the requested wrench uses its actual scanned mesh.
-"""
+"""Cache only selected, revision-pinned SimReady packages; audit authored USD, not physics execution."""
 import argparse
 import hashlib
 import json
+import shutil
 import urllib.request
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / 'configs/factory_asset_sources.json'
+CONFIG = ROOT / 'configs/green_factory_collect.json'
+VARIANTS = {'Physics': 'physics', 'PhysX': 'Enabled'}
 
 
-def basket_boxes():
-    """55 x 50 x 24 cm open basket, 2 cm walls/floor; local bottom z=0."""
-    return [('bottom', (0, 0, .01), (.55, .50, .02)),
-            ('left', (-.265, 0, .13), (.02, .50, .22)),
-            ('right', (.265, 0, .13), (.02, .50, .22)),
-            ('front', (0, -.24, .13), (.51, .02, .22)),
-            ('back', (0, .24, .13), (.51, .02, .22))]
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return response.read()
 
 
-def factory_boxes():
-    """Clear route (0,0) -> (10,0); worktop top z=.90, near edge x=10.4."""
-    boxes = [('floor', (6, 0, -.05), (15, 5, .10)),
-             ('wall_left', (6, -2.4, 1.25), (15, .12, 2.5)),
-             ('wall_right', (6, 2.4, 1.25), (15, .12, 2.5)),
-             ('worktop', (11.1, 0, .86), (1.4, 2.2, .08))]
-    for i, (x, y) in enumerate([(10.5, -.95), (10.5, .95), (11.7, -.95), (11.7, .95)]):
-        boxes.append((f'leg_{i}', (x, y, .41), (.08, .08, .82)))
-    return boxes
+def cache_package(package, revision, cache, read=fetch):
+    """Verify the BOM and every listed file, including reused cache entries."""
+    base = f'https://huggingface.co/datasets/nvidia/simready-assets/resolve/{revision}/{package}/'
+    directory = Path(cache) / package
+
+    def acquire(relative, expected=None):
+        path = PurePosixPath(relative)
+        if path.is_absolute() or '..' in path.parts or '\\' in relative:
+            raise ValueError(f'Unsafe package path: {relative}')
+        local = directory / relative
+        data = local.read_bytes() if local.exists() else read(base + relative)
+        digest = hashlib.sha256(data).hexdigest()
+        if expected and digest != expected:
+            raise ValueError(f'SHA256 mismatch: {relative}')
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(data)
+        return relative, {'sha256': digest, 'bytes': len(data)}
+
+    metadata = {}
+    key, record = acquire('com.nvidia.simready.packaging.json')
+    metadata[key] = record
+    packaging = json.loads((directory / key).read_text())
+    if packaging['license'] != 'CC-BY-4.0':
+        raise ValueError('Unexpected package license')
+    bom_entry = next(x for x in packaging['metadata'] if x['name'] == 'com.nvidia.simready.packaging.bom.json')
+    key, record = acquire('.metadata/' + bom_entry['name'], bom_entry['hash']['sha256'])
+    metadata[key] = record
+    bom = json.loads((directory / key).read_text())
+    needed = sum(x['size'] for x in bom['items'] if 'size' in x and not (directory / x['relative_path']).exists())
+    if needed > shutil.disk_usage(directory).free:
+        raise ValueError(f'Insufficient cache space: need {needed} bytes')
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for key, record in pool.map(lambda x: acquire(x['relative_path'], x['hash']['sha256']), bom['items']):
+            metadata[key] = record
+    for name in ['.metadata/LICENSE.txt', '.metadata/com.nvidia.simready.root_usds.json']:
+        key, record = acquire(name)
+        metadata[key] = record
+    return {'package_id': packaging['package_id'], 'license': packaging['license'], 'files': metadata}
 
 
-def _stage(body, dynamic=False, mass=1.0):
-    physics = ''
-    if dynamic:
-        physics = ' (prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"])'
-        body = f'float physics:mass = {mass}\n' + body
-    return ('#usda 1.0\n(defaultPrim = "Asset"\nmetersPerUnit = 1\nupAxis = "Z")\n'
-            f'def Xform "Asset"{physics}\n{{\n{body}\n}}\n')
-
-
-def _boxes_usda(boxes, dynamic=False):
-    body = ''
-    for name, position, size in boxes:
-        body += f'''def Cube "{name}" (prepend apiSchemas = ["PhysicsCollisionAPI"]) {{
-double size = 1
-double3 xformOp:translate = {position}
-double3 xformOp:scale = {size}
-uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
-color3f[] primvars:displayColor = [(0.35, 0.38, 0.40)]
-}}
-'''
-    return _stage(body, dynamic)
-
-
-def _wrench_usda(obj):
-    vertices, uv, faces, uv_indices = [], [], [], []
-    for line in obj.splitlines():
-        fields = line.split()
-        if not fields:
+def inspect_asset(path):
+    """Inspect all selected physics instance proxies, with dimensions in metres."""
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdUtils
+    stage = Usd.Stage.Open(str(path))
+    root = stage.GetDefaultPrim()
+    for name, value in VARIANTS.items():
+        variant = root.GetVariantSet(name)
+        if name == 'Physics' and name not in root.GetVariantSets().GetNames():
             continue
-        if fields[0] == 'v':
-            vertices.append(tuple(map(float, fields[1:4])))
-        elif fields[0] == 'vt':
-            uv.append(tuple(map(float, fields[1:3])))
-        elif fields[0] == 'f':
-            face = [x.split('/') for x in fields[1:]]
-            faces.append([int(x[0]) - 1 for x in face])
-            uv_indices.extend(int(x[1]) - 1 for x in face)
-    # Centre XY and place the lowest scanned point on z=0. No scale change.
-    lower = [min(p[i] for p in vertices) for i in range(3)]
-    upper = [max(p[i] for p in vertices) for i in range(3)]
-    offset = [(lower[i] + upper[i]) / 2 for i in range(2)] + [lower[2]]
-    points = [tuple(p[i] - offset[i] for i in range(3)) for p in vertices]
-    body = f'''def Mesh "scan" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMeshCollisionAPI", "MaterialBindingAPI"]) {{
-point3f[] points = {points}
-int[] faceVertexCounts = {[len(f) for f in faces]}
-int[] faceVertexIndices = {[i for f in faces for i in f]}
-uniform token subdivisionScheme = "none"
-token physics:approximation = "convexDecomposition"
-texCoord2f[] primvars:st = {uv} (interpolation = "faceVarying")
-int[] primvars:st:indices = {uv_indices}
-rel material:binding = </Asset/material>
-}}
-def Material "material" {{
-token outputs:surface.connect = </Asset/material/surface.outputs:surface>
-def Shader "surface" {{
-uniform token info:id = "UsdPreviewSurface"
-color3f inputs:diffuseColor.connect = </Asset/material/texture.outputs:rgb>
-float inputs:roughness = 0.4
-token outputs:surface
-}}
-def Shader "texture" {{
-uniform token info:id = "UsdUVTexture"
-asset inputs:file = @ycb042/texture_map.png@
-float2 inputs:st.connect = </Asset/material/uv.outputs:result>
-float3 outputs:rgb
-}}
-def Shader "uv" {{
-uniform token info:id = "UsdPrimvarReader_float2"
-token inputs:varname = "st"
-float2 outputs:result
-}}
-}}
-'''
-    return _stage(body, True, .252)
+        if value not in variant.GetVariantNames():
+            raise ValueError(f'{path}: missing {name}={value}')
+        variant.SetVariantSelection(value)
+    prims = list(Usd.PrimRange(root, Usd.TraverseInstanceProxies()))
+    bodies = [p for p in prims if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+    colliders = [p for p in prims if p.HasAPI(UsdPhysics.CollisionAPI)]
+    unit = UsdGeom.GetStageMetersPerUnit(stage)
+    box = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render', 'proxy']).ComputeWorldBound(root).ComputeAlignedRange()
+    _, _, missing = UsdUtils.ComputeAllDependencies(str(path))
+    # Native MDL modules use Isaac Sim's module resolver, not the core USD resolver.
+    external = [x for x in missing if not x.endswith('.mdl')]
+    if external:
+        raise ValueError(f'Unresolved dependencies: {external}')
+    return dict(meters_per_unit=unit, kilograms_per_unit=UsdPhysics.GetStageKilogramsPerUnit(stage), up_axis=str(UsdGeom.GetStageUpAxis(stage)),
+                bounds_m=[[v * unit for v in box.GetMin()], [v * unit for v in box.GetMax()]],
+                dimensions_m=[v * unit for v in box.GetSize()],
+                variants={n: root.GetVariantSet(n).GetVariantSelection() for n in root.GetVariantSets().GetNames()},
+                rigid_bodies={str(p.GetPath()): (UsdPhysics.MassAPI(p).GetMassAttr().Get() or
+                    sum(UsdPhysics.MassAPI(c).GetMassAttr().Get() or 0 for c in Usd.PrimRange(p, Usd.TraverseInstanceProxies())
+                        if c != p and c.HasAPI(UsdPhysics.MassAPI))) for p in bodies},
+                joints={str(p.GetPath()): p.GetTypeName() for p in prims if p.IsA(UsdPhysics.Joint)},
+                colliders={str(p.GetPath()): str(UsdPhysics.MeshCollisionAPI(p).GetApproximationAttr().Get())
+                           if p.IsA(UsdGeom.Mesh) else p.GetTypeName() for p in colliders},
+                native_mdl_modules=missing)
 
 
-def prepare(output, fetch=None):
-    output = Path(output).resolve()
-    if output == ROOT or ROOT in output.parents:
-        raise ValueError('Asset output must be outside the Git checkout')
-    source = json.loads(MANIFEST.read_text())['wrench']
-    if fetch is None:
-        def fetch(url):
-            with urllib.request.urlopen(url, timeout=60) as response:
-                return response.read()
-    downloaded = {}
-    for name, digest in source['sha256'].items():
-        cached = output / 'ycb042' / name
-        data = cached.read_bytes() if cached.exists() else fetch(source['url'] + name)
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(f'SHA256 mismatch: {name}')
-        downloaded[name] = data
-    (output / 'ycb042').mkdir(parents=True, exist_ok=True)
-    for name, data in downloaded.items():
-        (output / 'ycb042' / name).write_bytes(data)
-    for name, text in [('factory', _boxes_usda(factory_boxes())),
-                       ('basket', _boxes_usda(basket_boxes(), True)),
-                       ('adjustable_wrench', _wrench_usda(downloaded['textured.obj'].decode()))]:
-        (output / f'{name}.usda').write_text(text)
+def prepare(cache, audit, inspect=True):
+    cache = Path(cache).resolve()
+    if cache == ROOT or ROOT in cache.parents:
+        raise ValueError('Heavy cache must be outside Git')
+    source = json.loads(CONFIG.read_text())['asset_source']
+    report = {'repo_id': source['repo_id'], 'revision': source['revision'],
+              'inspector': 'OpenUSD 25.11; source inspection only, not PhysX execution',
+              'attribution': 'NVIDIA SimReady Assets, CC-BY-4.0; original geometry unchanged.', 'assets': {}}
+    for name, asset in source['assets'].items():
+        print('START', name, flush=True)
+        record = cache_package(asset['package'], source['revision'], cache)
+        record.update(asset)
+        if inspect:
+            from pxr import Usd, UsdGeom, UsdPhysics
+            record['inspection'] = inspect_asset(cache / asset['package'] / asset['root'])
+            prepared = cache / 'arena' / (name + '.usda')
+            prepared.parent.mkdir(exist_ok=True)
+            stage = Usd.Stage.CreateNew(str(prepared))
+            root = stage.DefinePrim('/Asset', 'Xform')
+            root.GetReferences().AddReference('../' + asset['package'] + '/' + asset['root'])
+            stage.SetDefaultPrim(root)
+            UsdGeom.SetStageMetersPerUnit(stage, 1)
+            UsdGeom.SetStageUpAxis(stage, 'Z')
+            if len(record['inspection']['rigid_bodies']) > 1:
+                UsdPhysics.ArticulationRootAPI.Apply(root)
+            stage.GetRootLayer().Save()
+            record['prepared_sha256'] = hashlib.sha256(prepared.read_bytes()).hexdigest()
+        report['assets'][name] = record
+        print(name, len(record['files']), 'verified files', flush=True)
+        Path(audit).write_text(json.dumps(report, indent=2) + '\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, required=True)
-    prepare(parser.parse_args().output)
+    parser.add_argument('--cache', type=Path, required=True)
+    parser.add_argument('--audit', type=Path, required=True)
+    parser.add_argument('--download-only', action='store_true', help='Verify packages without importing USD')
+    args = parser.parse_args()
+    prepare(args.cache, args.audit, not args.download_only)

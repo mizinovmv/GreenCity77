@@ -1,57 +1,32 @@
-# Новая заводская сцена — issue #3, частичный Build
+# SimReady factory tool kitting — issue #3
 
-`scenes/green_factory.py:make_scene()` возвращает Arena Scene без робота и task.
-Вызывать только после запуска SimulationApp в pinned runtime. Подключающий код
-обязан передать настоящий GreenChallenge и walk/collect task; здесь нет политики,
-подмены embodiment или старой сцены. Python-композиция выбрана потому, что полный
-graph YAML требует embodiment и task, которых эта карточка не реализует.
-Опорный upstream пример: `isaaclab_arena_environments/workbench_cleanup/scene_tool_bin_scope.yaml`.
+Сценарий и точные шесть пакетов: [task-spec.md](task-spec.md). Источник NVIDIA
+SimReady Assets, CC-BY-4.0, revision `7879e0e50423290300ac20ecd6e727325f680b60`.
+Прежние фрукты/дрель/YCB и bespoke tools/container/workbench удалены.
 
-Подготовка на хосте (stdlib, без установки зависимостей):
+`python scripts/factory_assets.py --cache /outside/git/cache --audit /outside/git/audit.json`
+проверяет package manifest → SHA256 BOM → все файлы выбранных пакетов, включая
+кешированные. Сохраняет отдельные LICENSE.txt и root-usds metadata. Только шесть
+пакетов: около 1.06 GB вместо полного датасета. `--download-only` работает без USD;
+для source inspection использован изолированный OpenUSD25.11, без изменения runtime.
+Generated provenance фиксирует hashes, размеры в метрах, массы тел, joints и
+исходные SDF colliders. Native MDL modules требуют resolver Isaac Sim.
 
-```bash
-python3 scripts/factory_assets.py --output /absolute/path/outside/git/factory-assets
-python3 -m unittest discover -s tests -v
-```
+Подготовленные USDA — только reference layers с ArticulationRootAPI для сборок;
+meshes, текстуры, массы и авторские joints остаются из оригинальных пакетов.
+Пассатижи: 2 тела; ключ: 3; верстак: 6. Jaw/tool actuation не реализуется.
+`make_scene(cache)` вызывается после SimulationApp и использует Arena Object/Scene
+и native USD spawner. Задачу и настоящего Green передаёт отдельная интеграция.
+Ground/light — обычная композиция. Клонов 100, spacing 20 m, env-local prim paths;
+Arena PhysX использует replicate_physics=False и collision filtering.
 
-Тяжёлые OBJ/texture и сгенерированные USDA остаются вне Git. Загрузчик проверяет
-SHA-256 всех трёх файлов immutable YCB revision, включая cached downloads.
-Атрибуция: Berk Calli et al., YCB Object and Model Set; зеркало LL4MA Lab,
-CC-BY-4.0. Wrench mesh перенесён в центр XY и на z=0, без изменения масштаба;
-UV и исходная текстура сохранены. `configs/factory_asset_sources.json` содержит
-источники, revision, root hashes и нерешённые вопросы лицензий Arena-моделей.
-Лицензия Apache-2.0 кода Arena не выдаётся за лицензию внешних meshes.
+Верстак стоит x=10.8; его front-facing край x≈10.543. Верстак развёрнут передней стороной к маршруту (0,0)→(10,0).
+Измеренная поверхность z≈0.668313; предметы начинают на 5 mm выше. Ящик повёрнут
+на 90° для опоры на верстак. CCD включён; исходные SDF не заменены convex hull.
 
-Маршрут: (0,0) → (10,0), свободная полоса шириной 0.8 м. Стол начинается x=10.4,
-поверхность z=0.90, размер 1.4×2.2 м. Заводские пол/стены/стол — новые статические
-box colliders; масс для статических тел нет. Корзина: 0.55×0.50×0.24 м, стенки
-и дно 0.02 м, внутренний просвет 0.51×0.46 м, масса 1 кг, одно свободное rigid
-body с пятью отдельными box colliders. Нет общего convex hull, закрывающего верх.
-Массы предметов — выбранные параметры задачи, не измерения этих USD.
-Banana/apple/drill наследуют collision geometry Arena; wrench использует
-convexDecomposition scanned mesh, результат cooking ещё не проверен.
-
-`builder_configuration()` задаёт 100 сред и расстояние 16 м. Все asset prims
-используют Arena `{ENV_REGEX_NS}`; фон не является общим global ground plane.
-Arena создаёт collision filtering с `replicate_physics=False` для PhysX.
-`make_scene(asset_directory, audit_path=...)` измеряет эффективные bounding boxes,
-проверяет опору/начальные пересечения, пишет размеры вне Git. Reset poses и
-скорости восстанавливает существующий Arena reset event, без собственного loop.
-
-Незавершённые критерии, до QA/закрытия #3:
-
-- YCB 042 узнаваем как разводной ключ, но скан имеет фиксированную губку.
-  Нужны настоящая подвижная губка, ограниченный prismatic joint и collision check.
-- Asset-specific лицензии трёх Arena USD, dependency/texture hashes и фактические
-  размеры должны быть подтверждены в runtime; root USD hashes уже зафиксированы.
-- Build/reset на mlrig, проверка cooking, падения/контактов всех предметов на столе
-  и внутри корзины, устойчивого покоя и reset isolation среды 0 против 1…99.
-  Source tests и отсутствие геометрического пересечения этого не доказывают.
-- После готовности #1 собрать Scene с Green/task через ArenaEnvBuilder,
-  выполнить upstream CLI `--mode build` и placement-pool validation. Сохранить
-  команды, полный лог, exit-status и audit JSON вне Git. Длинный запуск — remote
-  tmux после проверки существующих jobs. Не запускать второй installer.
-
-2026-11-13: SSH доступен; согласованный путь
-`/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/bin/python`
-отсутствовал (`ls`: No such file or directory). Физическая проверка не запускалась.
+Открытая проблема: triangle-ray source checks crate_black_a14 обнаружили проёмы
+между рёбрами дна, включая XY=(0,0); thumbnail не доказывает сплошную физическую
+опору. Не добавлялись вставка дна, крышка convex hull или другой ящик.
+Нужны actual PhysX cooking, удержание тонкой отвёртки, contacts/settling, build/reset
+и изоляция env0 от env1…99 на mlrig. Source inspection их не заменяет.
+Длинные jobs — remote tmux с log/exit artifact, без второго runtime installer.

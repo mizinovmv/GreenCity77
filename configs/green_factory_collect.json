@@ -12,23 +12,65 @@
     "name": "GreenChallenge",
     "source_asset_directory": "/home/mmv/dev/mmv-green-robotics/green_challenge_sim/assets/green_open_source",
     "source_urdf": "green_open.urdf",
-    "reuse_from_old_project": ["robot geometry", "joint definitions", "inertial properties"],
+    "reuse_from_old_project": [
+      "robot geometry",
+      "joint definitions",
+      "inertial properties"
+    ],
     "floating_base": true
   },
   "task": {
-    "instruction": "Walk 10 metres through the factory and collect the banana, apple, drill and adjustable wrench in the basket.",
+    "instruction": "Walk 10 metres through the factory to the workbench, then collect the rubber mallet, combination pliers, Phillips screwdriver and adjustable wrench into the open crate. All four must be released and settled inside together.",
     "walk_distance_m": 10.0,
-    "objects": ["banana", "apple", "drill", "adjustable_wrench"],
-    "destination": "basket",
-    "sequence": ["walk_10m", "collect_all_four_objects"],
+    "objects": [
+      "rubber_mallet",
+      "combination_pliers",
+      "phillips_screwdriver",
+      "adjustable_wrench"
+    ],
+    "destination": "crate",
+    "sequence": [
+      "walk_10m",
+      "collect_all_four_objects"
+    ],
     "collection_order": "any",
     "final_conditions": {
-      "all_four_objects_inside_basket": true,
       "all_four_objects_released": true,
       "objects_settled": true,
-      "robot_upright": true
+      "robot_upright": true,
+      "all_four_objects_inside_crate": true
     },
     "forbid_root_teleport_during_rollout": true,
     "forbid_object_teleport_during_rollout": true
+  },
+  "asset_source": {
+    "repo_id": "nvidia/simready-assets",
+    "revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+    "assets": {
+      "rubber_mallet": {
+        "package": "handTool_hammer_rubberMallet_a01",
+        "root": "simready_usd/sm_handTool_hammer_rubberMallet_a01_01.usd"
+      },
+      "combination_pliers": {
+        "package": "handTool_pliers_combination_a01",
+        "root": "simready_usd/sm_handTool_pliers_combination_a01_01.usd"
+      },
+      "phillips_screwdriver": {
+        "package": "handTool_screwdriver_phillips_ph2_a01",
+        "root": "simready_usd/sm_handTool_screwdriver_phillips_ph2_a01_01.usd"
+      },
+      "adjustable_wrench": {
+        "package": "handTool_wrench_adjustable_a01",
+        "root": "simready_usd/sm_handTool_wrench_adjustable_a01_01.usd"
+      },
+      "crate": {
+        "package": "crate_black_a14",
+        "root": "simready_usd/sm_crate_black_a14_01.usd"
+      },
+      "workbench": {
+        "package": "furniture_workbench_standard_e01",
+        "root": "simready_usd/sm_furniture_workbench_standard_e01_01.usd"
+      }
+    }
   }
 }
