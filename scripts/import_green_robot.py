@@ -91,7 +91,12 @@ def audit_usd(robot, usd, source_dir):
     stage = Usd.Stage.Open(usd)
     if not stage or not stage.GetDefaultPrim():
         raise ValueError('USD audit: missing stage/default prim')
+    if not all(stage.HasAuthoredMetadata(key) for key in ('metersPerUnit', 'kilogramsPerUnit', 'upAxis')):
+        raise ValueError('USD audit missing physical stage metadata')
     equal(UsdGeom.GetStageMetersPerUnit(stage), 1, 'metres')
+    equal(UsdPhysics.GetStageKilogramsPerUnit(stage), 1, 'kilograms')
+    if UsdGeom.GetStageUpAxis(stage) != 'Z':
+        raise ValueError('USD audit up axis must remain Z')
     layers, assets, unresolved = UsdUtils.ComputeAllDependencies(Sdf.AssetPath(usd))
     if unresolved or any(not Path(p).is_file() for p in assets):
         raise ValueError(f'USD audit unresolved assets: {unresolved}, {assets}')
@@ -106,11 +111,23 @@ def audit_usd(robot, usd, source_dir):
     for prim in prims:
         if not prim.HasAPI(UsdPhysics.CollisionAPI):
             continue
+        if (not prim.IsActive() or not prim.IsDefined() or not prim.IsLoaded()
+                or not prim.IsA(UsdGeom.Gprim)
+                or UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get() is not True):
+            raise ValueError(f'USD audit disabled/invalid collision: {prim.GetPath()}')
+        if prim.IsA(UsdGeom.Mesh):
+            mesh = UsdGeom.Mesh(prim)
+            points = mesh.GetPointsAttr().Get()
+            counts, indices = mesh.GetFaceVertexCountsAttr().Get(), mesh.GetFaceVertexIndicesAttr().Get()
+            if (not points or not counts or not indices or not np.isfinite(points).all()
+                    or not UsdGeom.Mesh.ValidateTopology(indices, counts, len(points))[0]):
+                raise ValueError(f'USD audit invalid collision mesh: {prim.GetPath()}')
         parent = prim.GetParent()
         while parent and not parent.HasAPI(UsdPhysics.RigidBodyAPI):
             parent = parent.GetParent()
-        if parent:
-            collision_prims[parent.GetName()].append(prim)
+        if not parent:
+            raise ValueError(f'USD audit collision without rigid body: {prim.GetPath()}')
+        collision_prims[parent.GetName()].append(prim)
     mappings, collision_mapping = {}, {}
     bbox = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'guide', 'render', 'proxy'])
     for link in robot.findall('link'):
@@ -179,6 +196,7 @@ def audit_usd(robot, usd, source_dir):
             collision_mapping[name].append(dict(source_index=index, shape=kind, usd=str(candidate.GetPath()),
                                                 source_bounds=expected.tolist(), usd_bounds=actual.tolist(),
                                                 source_geometry=dict(geometry.attrib)))
+    mimic_mapping = {}
     for element in robot.findall('joint'):
         name, kind = element.get('name'), element.get('type')
         prim = joints[name]
@@ -192,6 +210,35 @@ def audit_usd(robot, usd, source_dir):
         equal(r0 @ r1.T, expected_rotation, name + ':joint frame', 5e-6)
         equal(np.asarray(joint.GetLocalPos0Attr().Get()) - r0 @ r1.T @ joint.GetLocalPos1Attr().Get(),
               numbers(element.find('origin'), 'xyz'), name + ':joint position')
+        mimic = element.find('mimic')
+        relationship = prim.GetRelationship('newton:mimicJoint')
+        coefficients = [prim.GetAttribute('newton:mimicCoef' + str(i)) for i in (0, 1)]
+        has_mimic = ('NewtonMimicAPI' in prim.GetAppliedSchemas()
+                     or (relationship and relationship.HasAuthoredTargets())
+                     or any(attr and attr.HasAuthoredValueOpinion() for attr in coefficients))
+        if mimic is None:
+            if has_mimic:
+                raise ValueError(f'USD audit extra mimic: {name}')
+        else:
+            target = mimic.get('joint')
+            if (not has_mimic or 'NewtonMimicAPI' not in prim.GetAppliedSchemas()
+                    or target not in joints or not relationship
+                    or relationship.GetTargets() != [joints[target].GetPath()]):
+                raise ValueError(f'USD audit mimic target/schema: {name}')
+            offset = coefficients[0].Get() if coefficients[0] else None
+            multiplier = coefficients[1].Get() if coefficients[1] else None
+            if offset is None and coefficients[0] and coefficients[0].HasAuthoredValueOpinion():
+                raise ValueError(f'USD audit blocked mimic offset: {name}')
+            if multiplier is None:
+                raise ValueError(f'USD audit missing mimic multiplier: {name}')
+            expected_offset = float(mimic.get('offset', '0'))
+            if kind == 'revolute':
+                expected_offset = np.degrees(expected_offset)
+            equal(0. if offset is None else offset, expected_offset, name + ':mimic offset')
+            equal(multiplier, float(mimic.get('multiplier', '1')), name + ':mimic multiplier')
+            mimic_mapping[name] = dict(target=str(joints[target].GetPath()), multiplier=multiplier,
+                                       offset=0. if offset is None else offset,
+                                       offset_unit='degrees' if kind == 'revolute' else 'metres')
         if kind == 'fixed':
             if not prim.IsA(UsdPhysics.FixedJoint):
                 raise ValueError(f'USD audit fixed joint type: {name}')
@@ -213,6 +260,7 @@ def audit_usd(robot, usd, source_dir):
     if not meshes or any(not UsdGeom.Mesh(p).GetPointsAttr().Get() for p in meshes):
         raise ValueError('USD audit empty mesh geometry')
     return dict(status='passed', links=mappings, joints=len(joints), meshes=len(meshes),
+                mimics=mimic_mapping, kilograms_per_unit=UsdPhysics.GetStageKilogramsPerUnit(stage),
                 resolved_layers=len(layers), collisions=collision_mapping, free_root=True, merge_fixed_joints=False,
                 physics_variant=stage.GetDefaultPrim().GetVariantSet('Physics').GetVariantSelection(),
                 note='Authored USD audit only; no dynamics, reset, locomotion or Arena integration tested')
