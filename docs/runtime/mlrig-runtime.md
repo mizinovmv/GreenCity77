@@ -1,139 +1,129 @@
 # Закреплённый runtime на mlrig — issue #1
 
-Цель этой проверки — установка новой Arena и короткий upstream zero-action
-rollout. Это не проверка GreenChallenge, ходьбы, сбора предметов или 100 сред.
+Проверка относится к новому runtime и upstream 20-step zero-action rollout.
+Она не подтверждает GreenChallenge, ходьбу, сбор предметов или 100 сред.
 
-## Источники и версии
+## Источники
 
 | Компонент | Закрепление |
 |---|---|
 | Arena | `12dd2bd73077ac3dd842202c74b152596a806014` |
 | Isaac Lab | `e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4` |
 | Isaac-GR00T | `e29d8fc50b0e4745120ae3fb72447986fe638aa6` |
-| Lab root VERSION | `3.0.0` |
-| Lab Python distribution | `28.0.0` |
-| Isaac Sim в uv.lock | `6.2.0.0` |
-| uv.lock SHA-256 | `f99faae8c47e4559e7d34947c30de3028cd5aaf4599a024128c026cfc826a7b2` |
+| Lab source VERSION / Python distribution | `3.0.0` / `28.0.0` |
+| Isaac Sim | `6.2.0.0` |
+| Original uv.lock SHA-256 | `f99faae8c47e4559e7d34947c30de3028cd5aaf4599a024128c026cfc826a7b2` |
 
-Полные архивы проверены локально SHA-256, `unzip -t` / `gzip -t` и полной
-распаковкой. Скрипт provisioning содержит ожидаемые SHA-256 трёх архивов;
-после распаковки создаёт `SOURCE_REVISIONS` и `SOURCE_SHA256SUMS`.
-ZIP с commit URL имеет другой корневой каталог, чем исходный main.zip;
-содержимое всех 1499 файлов побайтово совпало с исходным ZIP, чей comment
-содержит закреплённый Arena commit. Используется только commit URL.
-
-## Запуск и повторное подключение
-
-Исходники: `/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main`.
-Интерпретатор после успешного sync: `.venv/bin/python` в этом каталоге.
-Скрипты: `/home/mmv/isaac_lab_arena/issue1-scripts/`.
-Старый checkout `/home/mmv/isaac_lab_arena/IsaacLab-Arena` не изменяется.
+`provision_mlrig_sources.sh` проверяет SHA-256 полных commit archives до
+распаковки, сохраняет `SOURCE_REVISIONS` и полный `SOURCE_SHA256SUMS`,
+отказывается перезаписывать runtime. Все три remote archive hashes и полный
+manifest прошли проверку. ZIP с commit URL побайтово совпал по всем 1499
+файлам с исходным main.zip, чей comment содержит Arena commit.
 Оборванный 10 MB архив в родительском каталоге не используется.
 
-Перед запуском проверены remote tmux и процессы: найдена только посторонняя
-сессия `voice-vad-gpu`; установщиков не было. `uv 0.12.21`, две RTX 3090
-24576 MiB, driver `580.178.04`, свободно 83 GiB. Системные драйверы,
-посторонние процессы и reverse tunnel не менялись.
+## Воспроизведение
 
-Команда в отдельной remote tmux-сессии `green-runtime-issue1`:
+Runtime: `/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main`.
+Python: `/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/bin/python`.
+Проверенный interpreter — CPython `3.12.14`; uv — `0.12.21`.
+Скрипты запуска находятся в `/home/mmv/isaac_lab_arena/issue1-scripts/`.
+Старый checkout `/home/mmv/isaac_lab_arena/IsaacLab-Arena` не менялся.
+
+Для нового runtime, после проверки существующих remote jobs:
 
 ```bash
 bash /home/mmv/isaac_lab_arena/issue1-scripts/bootstrap_mlrig_runtime.sh
 ```
 
-Bootstrap скачивает архивы непосредственно по HTTPS на mlrig, проверяет их,
-распаковывает отдельный runtime и запускает `setup_mlrig.sh`:
+Bootstrap работает в remote tmux, скачивает исходники по HTTPS на mlrig и
+запускает setup. После подтверждённого завершения неудачной установки
+повторяют только `setup_mlrig.sh`, сохраняя распакованные исходники и cache.
+Скрипт защищён `flock`; пересекающийся запуск возвращает 75 и не заменяет
+ссылку на предыдущий лог. Все долгие задания имеют `.log` и `.exit`.
+
+Фактическая команда установки:
 
 ```bash
-uv sync --locked --extra dev
+uv sync --frozen --extra dev --no-group gr00t-client
 OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y .venv/bin/python \
   isaaclab_arena/evaluation/policy_runner.py \
   --policy_type zero_action --num_steps 20 cube_goal_pose
 ```
 
-`setup_mlrig.sh` проверяет контрольные суммы исходников, Lab VERSION,
-версию установленного Lab, Sim6.2 и импорт Arena из нового checkout.
-В лог записываются абсолютный Python executable, версия Python, хеш lockfile,
-ревизии, команды и результат. Установка защищена `flock`; повторная попытка
-возвращает 75 и не заменяет ссылку на предыдущий лог.
+Почему `--frozen`: оригинальная Arena dependency-metadata override для
+`gr00t==0.1.0` фиксирует только `msgpack==1.1.0`, `numpy==2.3.1`, `pyzmq==27.0.1`.
+Pinned GR00T source также объявляет extras `dev` и `tensorrt`, которых нет в
+lock metadata. `uv lock --check --offline -v` явно сообщает `mismatched extras`,
+Requested `{dev,tensorrt}`, Existing `{}`. Это воспроизведено с uv 0.12.21 и
+upstream CI/Docker uv 0.12.9, а не выводится из отсутствующей `.git` или
+различия source VERSION и distribution version. Поздняя ошибка offline audit
+о некэшированном `nvidia-sphinx-theme` не доказывает несовместимости.
 
-После SSH timeout сначала прочитать состояние, не запускать установку заново:
+Источник override сверён с lock, default groups не включают `gr00t-client`.
+Frozen dry-run завершился 0, выбрал 421 пакет из 445 lock entries и сохранил
+исходный SHA-256. User-authorized recovery использует исходный lock без новой
+резолюции; GR00T policy/training extras не устанавливаются, pins не меняются.
 
-```bash
-ssh ml-rig 'tmux capture-pane -p -t green-runtime-issue1 -S -40'
-ssh ml-rig 'cat ~/isaac_lab_arena/logs/bootstrap.latest; cat ~/isaac_lab_arena/logs/setup.latest'
-ssh ml-rig 'ps -eo pid,etime,args | grep -E "uv sync|setup_mlrig|bootstrap_mlrig"'
-```
+## Устранённые сбои
 
-Каждому `bootstrap-*.log` и `setup-*.log` соответствует `.exit` с числом.
-Отсутствие `.exit` требует проверки PID и лога. Успешная установка требует
-`setup-*.exit = 0` и `RUNTIME_VALIDATED_UTC`, а не только живой tmux.
-Сохранённый dead pane позволяет прочитать завершение сессии.
+- Первый setup `setup-20261113T212925Z-9094` и bootstrap
+  `bootstrap-20261113T212830Z-8687` завершились 1: Git LIBERO дважды получил
+  HTTP/2 CANCEL / early EOF. Launcher задаёт HTTP/1.1 только Git children,
+  сохраняя caller config, не меняя `~/.gitconfig` или TLS.
+- `recovery-20261113T215235Z-19785` выполнил bounded shallow fetch и проверил
+  exact gitlinks OpenPI c23745b: ALOHA d1dc83afd89ded4379851257fe5d85632d31d5ec,
+  LIBERO f78abd68ee283de9f9be3c8f7e2a9ad60246e95c. Следующий locked sync
+  `setup-20261113T220032Z-23098` завершился 1 из-за GR00T extras freshness.
+- Первый frozen install `setup-20261113T222508Z-34370` завершился 1 при сборке
+  egl-probe: `/usr/local/bin/cmake` — Python entrypoint с отсутствующим cmake
+  module в build isolation. Task-scoped PATH теперь выбирает `/usr/bin/cmake`
+  3.28.3. Системные файлы и зависимости не заменялись.
 
-## Реальные наблюдения
+## Hardware checker
 
-- `2026-11-13T21:28:30Z`: bootstrap PID `8687` запущен в remote tmux.
-- Лог: `/home/mmv/isaac_lab_arena/logs/bootstrap-20261113T212830Z-8687.log`.
-- `2026-11-13T21:29:25Z`: все три remote SHA-256 совпали; provisioning
-  и полный `SOURCE_SHA256SUMS` прошли. Installer PID `9094`, uv PID `9144`.
-- Setup log: `/home/mmv/isaac_lab_arena/logs/setup-20261113T212925Z-9094.log`.
-  `uv sync --locked --extra dev` создал `.venv`, выбрал CPython `3.12.14`
-  и начал загрузку pinned git dependencies. Затем setup и bootstrap завершились1:
-  LIBERO clone дважды оборвался `curl92 HTTP/2 stream5 CANCEL`, `early EOF`.
-- Старые PID8687/9094/9144 и их git children проверены завершёнными; это
-  подтверждённая ошибка доставки Git, не ошибка драйвера.
-- Recovery: `green-runtime-recovery-issue1`, PID19785, start21:52:35Z,
-  `/home/mmv/isaac_lab_arena/logs/recovery-20261113T215235Z-19785.log`.
-  Используется `timeout600 git -c http.version=HTTP/1.1 submodule update
-  --init --depth1` в проверенном cache OpenPI commitc23745b. После fetch
-  требуется точное совпадение gitlinks (без `+`, `-`, `U`), затем тот же setup.
-- Launcher добавляет `http.version=HTTP/1.1` в Git environment текущего процесса
-  и его children, сохраняя caller config. `~/.gitconfig` и TLS не меняются.
-- Import и rollout пока не подтверждены; readiness не установлена.
+`/home/mmv/isaac_lab_arena/logs/compatibility-fixed-issue1.log` содержит
+`System checking result: PASSED`, одноимённый `.exit` содержит 0.
+Sim 6.2.0.0 считает driver 580.178.04 supported (checker minimum 535.161),
+обе RTX 3090 supported/active через Vulkan, 24 GB VRAM на каждой.
+Отсутствие display допустимо для этой headless проверки.
 
-Таблица [требований Sim6.2](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/requirements.html)
-указывает tested driver595.58.03 и GPU4080. Это риск для имеющегося
-580.178.04 / RTX3090, но не доказательство отказа: нужен реальный запуск.
-Нельзя выдавать успешный dependency sync за проверку совместимости.
+Checker использует отдельный `compatibility/.venv`, original locked versions
+и upstream overrides; добавлен ровно `packaging==26.0` из Arena lock.
+Ранний range-checker exit 0 с отсутствующим packaging НЕ считался pass.
+CloudFront GET зависал после 16 KiB; official missing loop extension 0.2.2
+доставлено Range-запросами и проверено SHA-256
+`91257e817051757b96a2f25dffa7bb0488f1413bd65625411bb63c635ced99e5` и ZIP CRC.
+Источник: `https://d4i3qtqj3r0z5.cloudfront.net/omni.kit.loop-default-bed25b31d2661e5e.zip`.
+Оно подключено только checker через `--ext-folder ~/isaac_lab_arena/kit-extensions`.
+Предыдущие checker exits 137 — адресные SIGKILL builder к его зависшим
+PID14432/17651/24509; это не свидетельство OOM или driver failure.
+Системные драйверы, services, reverse tunnel и чужие процессы не менялись.
 
-## Дополнительная проверка совместимости
+## Последний основной запуск
 
-Отдельное окружение `/home/mmv/isaac_lab_arena/compatibility/.venv`
-использует CPython3.12.14 и минимальный `isaacsim[compatibility-check]==6.2.0.0`.
-Версии constraints взяты из всех registry packages Arena uv.lock, overrides —
-из `manifest.overrides` того же lockfile; основной `.venv` не изменяется.
-Первая constraints-only попытка завершилась1 до запуска Sim: без upstream
-`urllib3` override metadata kernel==2.7.0 конфликтует с locked2.8.0.
-Это не ошибка GPU. После применения upstream overrides установлены60 пакетов.
+- Tmux: `green-runtime-cmake-retry-issue1`; start `2026-11-13T22:28:20Z`,
+  launcher PID35801, physics PID36562.
+- Log: `/home/mmv/isaac_lab_arena/logs/setup-20261113T222820Z-35801.log`.
+- Script SHA-256: `b8cefbf739c373a40ff97d2070aca10219b081a8a8b215c7c05f33c358aad42e`.
+- Install завершён; подтверждены Python3.12.14, Lab3.0.0/distribution28.0.0,
+  Sim6.2.0.0 и import Arena из нового checkout; original lock hash сохранён.
+- Physics rollout ещё выполнялся при последней проверке. Readiness не
+  объявляется до `.exit=0` и `RUNTIME_VALIDATED_UTC`.
 
-Checker с обычным OmniClient завис на скачивании первого2 MB расширения
-`omni.assets.plugins` из NVIDIA CloudFront. Прямой curl HEAD на mlrig вернул
-HTTP200, однако Kit-log остановился на `copying` в21:41:56Z. SIGTERM не
-завершил процесс; остановлен только собственный checker PID14432, сохранён
-`compatibility-locked-issue1.exit=137`. Основной sync не прерывался.
-Kit-log: `/home/mmv/.nvidia-omniverse/logs/Kit/Isaac-Sim_Compatibility_Checker/6.2/kit_20261114_004144.log`.
-
-В установленном `omni.kit.registry.nucleus/config/extension.toml` найден
-штатный параметр `useUrllibForHttp`: переключает HTTP downloads на urllib.
-Повторный checker использует существующее окружение и этот параметр:
+После SSH timeout сначала читать состояние, не запускать дубликат:
 
 ```bash
-OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y \
-  /home/mmv/isaac_lab_arena/compatibility/.venv/bin/isaacsim \
-  isaacsim.exp.compatibility_check --/app/quitAfter=10 --no-window \
-  --/exts/omni.kit.registry.nucleus/useUrllibForHttp=true
+ssh ml-rig 'tmux capture-pane -p -t green-runtime-cmake-retry-issue1 -S -40'
+ssh ml-rig 'cat ~/isaac_lab_arena/logs/setup.latest'
+ssh ml-rig 'ps -p 35801,36562 -o pid,etime,args'
 ```
 
-Tmux: `green-compatibility-urllib-issue1`; log/exit:
-`/home/mmv/isaac_lab_arena/logs/compatibility-urllib-issue1.{log,exit}`.
-Результат этой попытки ещё не подтверждён. Даже успешный checker не заменяет
-20-step Arena rollout. Драйверы и исходники Kit не редактировались.
+Отсутствие `.exit` требует проверки PID/лога. SSH timeout не доказывает exit.
+Локально: bash syntax всех трёх launchers, Python syntax и 4 behavioral tests
+прошли; Git transport regression воспроизведена на старом launcher.
 
-## Источники процедуры
-
-- [Pinned installation guide](https://github.com/isaac-sim/IsaacLab-Arena/blob/12dd2bd73077ac3dd842202c74b152596a806014/docs/pages/quickstart/installation.rst): native uv, EULA и 20-step rollout.
-- [Pinned setup-arena skill](https://github.com/isaac-sim/IsaacLab-Arena/blob/12dd2bd73077ac3dd842202c74b152596a806014/skills/user/setup-arena/SKILL.md): native route и readiness evidence.
-- [uv sync](https://docs.astral.sh/uv/concepts/projects/sync/): `--locked` запрещает изменение lockfile.
-
-В installation guide остался Sim6.0.1; закреплённые AGENTS и lockfile
-определяют Sim6.2.0.0. Lockfile и зависимости не редактируются.
+Docs: [pinned native installation](https://github.com/isaac-sim/IsaacLab-Arena/blob/12dd2bd73077ac3dd842202c74b152596a806014/docs/pages/quickstart/installation.rst),
+[pinned setup-arena](https://github.com/isaac-sim/IsaacLab-Arena/blob/12dd2bd73077ac3dd842202c74b152596a806014/skills/user/setup-arena/SKILL.md),
+[uv frozen semantics](https://docs.astral.sh/uv/concepts/projects/sync/),
+[Sim6.2 Python/cache packages](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/install_python.html).
+Installation guide ещё упоминает Sim6.0.1; pinned AGENTS и lock определяют6.2.0.0.

@@ -18,13 +18,15 @@ exec > >(tee -a "$log_file") 2>&1
 trap 'status=$?; printf "%s\n" "$status" > "$exit_file"; exit "$status"' EXIT
 printf 'STARTED_UTC=%s\nWORKING_DIRECTORY=%s\nPID=%s\n' "$(date -u +%FT%TZ)" "$root" "$$"
 cd "$root"
-export PATH="$HOME/.local/bin:/snap/bin:$PATH"
+export PATH="$HOME/.local/bin:/snap/bin:/usr/bin:$PATH"
 command -v uv
 uv --version
+command -v cmake
+cmake --version
 sha256sum --check --quiet SOURCE_SHA256SUMS
 cat SOURCE_REVISIONS
 sha256sum uv.lock
-printf 'COMMAND=uv sync --locked --extra dev\n'
+printf 'COMMAND=uv sync --frozen --extra dev --no-group gr00t-client\n'
 for path in pyproject.toml uv.lock submodules/IsaacLab/pyproject.toml submodules/IsaacLab/VERSION submodules/Isaac-GR00T/pyproject.toml; do
     test -s "$path" || { echo "Incomplete source checkout: $path" >&2; exit 1; }
 done
@@ -42,7 +44,11 @@ export "GIT_CONFIG_KEY_${git_config_slot}=http.version" "GIT_CONFIG_VALUE_${git_
 export GIT_CONFIG_COUNT="$((git_config_slot + 1))"
 export UV_HTTP_TIMEOUT=600 UV_HTTP_RETRIES=8
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
-uv sync --locked --extra dev
+# Upstream gr00t dependency-metadata omits unused dev/tensorrt extras.
+# --locked re-resolves that metadata; --frozen preserves the original lock.
+# SOURCE_SHA256SUMS above verifies the original archive, including uv.lock.
+uv sync --frozen --extra dev --no-group gr00t-client
+sha256sum uv.lock
 .venv/bin/python - <<'PY'
 import importlib.metadata as metadata
 import sys

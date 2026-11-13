@@ -66,17 +66,23 @@ class ProvisioningTests(unittest.TestCase):
             uv.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then exit 0; fi\n'
                           'git config --get test.sentinel\ngit config --get http.version\nexit 42\n')
             uv.chmod(0o755)
+            cmake = binary_dir / 'cmake'
+            cmake.write_text('#!/bin/bash\necho cmake version 3.28.3\n')
+            cmake.chmod(0o755)
             gpu = binary_dir / 'nvidia-smi'
             gpu.write_text('#!/bin/bash\nexit 0\n')
             gpu.chmod(0o755)
+            global_config = home / 'caller.gitconfig'
+            global_config.write_text('[test]\n  global = kept\n')
             env = {**os.environ, 'HOME': directory, 'GIT_CONFIG_COUNT': '1',
                    'GIT_CONFIG_KEY_0': 'test.sentinel', 'GIT_CONFIG_VALUE_0': 'retained',
-                   'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
+                   'GIT_CONFIG_GLOBAL': str(global_config), 'GIT_CONFIG_NOSYSTEM': '1'}
             result = subprocess.run(['bash', str(SCRIPT.with_name('setup_mlrig.sh'))],
                                     env=env, capture_output=True)
             self.assertEqual(result.returncode, 42)
             self.assertIn(b'retained\nHTTP/1.1\n', result.stdout)
             self.assertFalse((home / '.gitconfig').exists())
+            self.assertEqual(global_config.read_text(), '[test]\n  global = kept\n')
 
 
 if __name__ == '__main__':
