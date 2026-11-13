@@ -39,9 +39,8 @@ def make_scene(cache):
         if name == 'workbench':
             pose = Pose(position_xyz=(10.8, 0, -low[2]), rotation_xyzw=(0, 0, 1, 0))
         elif name == 'crate':
-            # Rotate the 60 x 40 cm crate to fit the 53 cm deep ready-made workbench.
-            pose = Pose(position_xyz=(10.76, .40, .673313 - low[2]),
-                        rotation_xyzw=(0, 0, 2 ** -.5, 2 ** -.5))
+            # The unscaled ready box stands beside the bench, outside its footprint.
+            pose = Pose(position_xyz=(10.76, 1.15, .005 - low[2]))
         else:
             y = {'rubber_mallet': -.65, 'combination_pliers': -.40,
                  'phillips_screwdriver': -.17, 'adjustable_wrench': .02}[name]

@@ -20,7 +20,7 @@
     "floating_base": true
   },
   "task": {
-    "instruction": "Walk 10 metres through the factory to the workbench, then collect the rubber mallet, combination pliers, Phillips screwdriver and adjustable wrench into the open crate. All four must be released and settled inside together.",
+    "instruction": "Walk 10 metres through the factory to the workbench, then collect the rubber mallet, combination pliers, Phillips screwdriver and adjustable wrench into the open collection box. All four must be released and settled inside together.",
     "walk_distance_m": 10.0,
     "objects": [
       "rubber_mallet",
@@ -64,8 +64,8 @@
         "root": "simready_usd/sm_handTool_wrench_adjustable_a01_01.usd"
       },
       "crate": {
-        "package": "crate_black_a14",
-        "root": "simready_usd/sm_crate_black_a14_01.usd"
+        "package": "box_cardboard_open_a01",
+        "root": "simready_usd/sm_box_cardboard_open_a01_01.usd"
       },
       "workbench": {
         "package": "furniture_workbench_standard_e01",

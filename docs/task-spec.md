@@ -6,7 +6,7 @@ banana/apple/drill/YCB asset set. It does not replace the GreenChallenge robot,
 Isaac Lab 3.0, factory setting, 10-metre walk or 100 parallel environments.
 
 Green walks 10 metres to a factory workbench and collects four tools into an
-open crate: rubber mallet, combination pliers, Phillips screwdriver, adjustable
+open collection box: rubber mallet, combination pliers, Phillips screwdriver, adjustable
 wrench. Collection order is unrestricted. All four must be released and remain
 settled inside the crate at the end. Operating the tools or wrench jaw is not
 part of the task.
@@ -22,15 +22,16 @@ Download only selected packages with their supporting files, not the 490GB datas
 | Combination pliers | `handTool_pliers_combination_a01` | `simready_usd/sm_handTool_pliers_combination_a01_01.usd` |
 | Phillips screwdriver | `handTool_screwdriver_phillips_ph2_a01` | `simready_usd/sm_handTool_screwdriver_phillips_ph2_a01_01.usd` |
 | Adjustable wrench | `handTool_wrench_adjustable_a01` | `simready_usd/sm_handTool_wrench_adjustable_a01_01.usd` |
-| Open crate | `crate_black_a14` | `simready_usd/sm_crate_black_a14_01.usd` |
+| Open collection box | `box_cardboard_open_a01` | `simready_usd/sm_box_cardboard_open_a01_01.usd` |
 | Factory workbench | `furniture_workbench_standard_e01` | `simready_usd/sm_furniture_workbench_standard_e01_01.usd` |
 
-The crate thumbnail was inspected: it is open and has a solid bottom, unlike
-open-grid crates considered earlier. This visual check does not prove collision
-quality. Validate the authored USD physics before relying on it. Thin tools must
+The empty collection box stands on the factory floor beside the workbench.
+Source triangle coverage proves a continuous bottom over a 0.56 x 0.44 m
+usable rectangle and an unobstructed opening. This does not prove PhysX
+retention. Thin tools must
 not fall through the bottom or a collision simplification, and a single convex
 hull must not seal the opening. Use the physics variants required by the packages
-and the actual backend (`Physics=physics`, `PhysX=Enabled` for the PhysX path).
+and the actual backend (`PhysX=Enabled` for the selected packages).
 Measure actual dimensions/masses and coordinate units; keep package geometry and
 physically meaningful collision settings. Do not substitute procedural tool proxies.
 

@@ -1,0 +1,214 @@
+{
+  "package": "box_cardboard_open_a01",
+  "root": "simready_usd/sm_box_cardboard_open_a01_01.usd",
+  "frame": "prepared /Asset, identical to rigid-body frame (identity transform)",
+  "opening_xy_m": [
+    0.56,
+    0.44
+  ],
+  "usable_height_m": 0.108,
+  "floor_triangle_max_z_m": 0.008372615091502666,
+  "floor_projection_sweep_sections": 1359,
+  "floor_projection_uncovered_sections": 0,
+  "insertion_prism_obstructing_triangles": 0,
+  "visual_and_collision_same_mesh": true,
+  "collision_path": "/RootNode/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00",
+  "method": "All projected floor triangle vertices/edge crossings and intervening slab midpoints; merged horizontal coverage. Whole insertion prism checked against triangle AABBs. Source geometry only, not PhysX.",
+  "analysis_script_sha256": "28df6e022681e6464c112a9f93372e0258d415dc1fc9fe183139fcb3af1c6d36",
+  "free_insertion_prism_bounds_m": [
+    [
+      -0.28,
+      -0.22,
+      0.012
+    ],
+    [
+      0.28,
+      0.22,
+      0.3024
+    ]
+  ],
+  "containment_bounds_m": [
+    [
+      -0.28,
+      -0.22,
+      0
+    ],
+    [
+      0.28,
+      0.22,
+      0.12
+    ]
+  ],
+  "notes": "Containment includes the support-floor surface; the free prism starts above it. Bounds are conservative and do not imply cooked PhysX retention.",
+  "old_container_risk": {
+    "rubber_mallet": {
+      "dimensions_m": [
+        0.39408905804157257,
+        0.13107448816299438,
+        0.07098451256752014
+      ]
+    },
+    "combination_pliers": {
+      "dimensions_m": [
+        0.1894571520407724,
+        0.06890076585114002,
+        0.02635633438721436
+      ]
+    },
+    "phillips_screwdriver": {
+      "dimensions_m": [
+        0.18794947490096092,
+        0.03394468128681183,
+        0.03239494562149048
+      ],
+      "handle_section_yz_m": [
+        0.03393702652332688,
+        0.03237703920980781
+      ],
+      "shaft_section_yz_m": [
+        0.004596348291756454,
+        0.004596351645886896
+      ]
+    },
+    "adjustable_wrench": {
+      "dimensions_m": [
+        0.20957281440496445,
+        0.056394269689917564,
+        0.013921208214014769
+      ]
+    },
+    "old_hole_x_at_y0": [
+      [
+        -0.28,
+        -0.27193200364441356
+      ],
+      [
+        -0.26511046851964154,
+        -0.24037889466285708
+      ],
+      [
+        -0.23355748033751167,
+        -0.20882580638255213
+      ],
+      [
+        -0.2020043745162464,
+        -0.17727279838996973
+      ],
+      [
+        -0.17045129293369737,
+        -0.1457196952083665
+      ],
+      [
+        -0.13889818866463577,
+        -0.11559762275472288
+      ],
+      [
+        -0.10877618371597399,
+        -0.08404455289962334
+      ],
+      [
+        -0.07722308921894215,
+        -0.05249147125950884
+      ],
+      [
+        -0.04567001591346995,
+        -0.020938406267895854
+      ],
+      [
+        -0.014116945782383912,
+        0.010614622329633044
+      ],
+      [
+        0.017436132281023826,
+        0.04216772172541125
+      ],
+      [
+        0.048989197017575994,
+        0.07372777509292182
+      ],
+      [
+        0.08054924384271551,
+        0.10528080898037874
+      ],
+      [
+        0.11210233519950355,
+        0.13683388945053682
+      ],
+      [
+        0.14365534096355556,
+        0.1683869913416511
+      ],
+      [
+        0.17520844678474698,
+        0.19993999932731532
+      ],
+      [
+        0.2067615401542985,
+        0.2314930889208995
+      ],
+      [
+        0.2383145541367392,
+        0.2630461952826238
+      ],
+      [
+        0.269867658404998,
+        0.28
+      ]
+    ],
+    "old_hole_y_at_x0": [
+      [
+        -0.18,
+        -0.17015239596366882
+      ],
+      [
+        -0.16330139338970184,
+        -0.1375284045934677
+      ],
+      [
+        -0.13067729771137238,
+        -0.10490429401397705
+      ],
+      [
+        -0.09805328398942947,
+        -0.07228028029203415
+      ],
+      [
+        -0.06542938947677612,
+        -0.04043533653020859
+      ],
+      [
+        -0.033584289252758026,
+        -0.00781127962808227
+      ],
+      [
+        -0.0009602399443926015,
+        0.024812689051032066
+      ],
+      [
+        0.03166373819112778,
+        0.05743674460328414
+      ],
+      [
+        0.06428778916597366,
+        0.09223237633705139
+      ],
+      [
+        0.09908342361450195,
+        0.1248563900589943
+      ],
+      [
+        0.13170748949050903,
+        0.1574804037809372
+      ],
+      [
+        0.16433149576187134,
+        0.18
+      ]
+    ]
+  },
+  "alternatives_rejected": {
+    "crate_gray_a20": "mesh also perforated; center vertical ray has no floor hit",
+    "crate_plywood_a04": "closed lid and 1.215 x 1.219 m footprint"
+  },
+  "source_geometry_usd_sha256": "97069f98052f67ea6e895450aa38ac02aa85d97a527e6ca80268edbae9e16873"
+}

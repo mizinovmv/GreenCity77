@@ -1,32 +1,21 @@
 # SimReady factory tool kitting — issue #3
 
-Сценарий и точные шесть пакетов: [task-spec.md](task-spec.md). Источник NVIDIA
-SimReady Assets, CC-BY-4.0, revision `7879e0e50423290300ac20ecd6e727325f680b60`.
-Прежние фрукты/дрель/YCB и bespoke tools/container/workbench удалены.
-
+Точные пакеты и задача: [task-spec.md](task-spec.md). NVIDIA SimReady Assets,
+CC-BY-4.0, revision `7879e0e50423290300ac20ecd6e727325f680b60`.
 `python scripts/factory_assets.py --cache /outside/git/cache --audit /outside/git/audit.json`
-проверяет package manifest → SHA256 BOM → все файлы выбранных пакетов, включая
-кешированные. Сохраняет отдельные LICENSE.txt и root-usds metadata. Только шесть
-пакетов: около 1.06 GB вместо полного датасета. `--download-only` работает без USD;
-для source inspection использован изолированный OpenUSD25.11, без изменения runtime.
-Generated provenance фиксирует hashes, размеры в метрах, массы тел, joints и
-исходные SDF colliders. Native MDL modules требуют resolver Isaac Sim.
-
-Подготовленные USDA — только reference layers с ArticulationRootAPI для сборок;
-meshes, текстуры, массы и авторские joints остаются из оригинальных пакетов.
-Пассатижи: 2 тела; ключ: 3; верстак: 6. Jaw/tool actuation не реализуется.
-`make_scene(cache)` вызывается после SimulationApp и использует Arena Object/Scene
-и native USD spawner. Задачу и настоящего Green передаёт отдельная интеграция.
-Ground/light — обычная композиция. Клонов 100, spacing 20 m, env-local prim paths;
-Arena PhysX использует replicate_physics=False и collision filtering.
-
-Верстак стоит x=10.8; его front-facing край x≈10.543. Верстак развёрнут передней стороной к маршруту (0,0)→(10,0).
-Измеренная поверхность z≈0.668313; предметы начинают на 5 mm выше. Ящик повёрнут
-на 90° для опоры на верстак. CCD включён; исходные SDF не заменены convex hull.
-
-Открытая проблема: triangle-ray source checks crate_black_a14 обнаружили проёмы
-между рёбрами дна, включая XY=(0,0); thumbnail не доказывает сплошную физическую
-опору. Не добавлялись вставка дна, крышка convex hull или другой ящик.
-Нужны actual PhysX cooking, удержание тонкой отвёртки, contacts/settling, build/reset
-и изоляция env0 от env1…99 на mlrig. Source inspection их не заменяет.
-Длинные jobs — remote tmux с log/exit artifact, без второго runtime installer.
+проверяет manifest → SHA256 BOM → все файлы выбранных пакетов и отдельные лицензии.
+`--download-only` не требует USD; source audit использует изолированный OpenUSD25.11.
+Generated provenance содержит hashes, размеры, массы, joints и authored SDF.
+Reference layers добавляют только ArticulationRootAPI сборкам, сохраняя meshes/joints.
+`make_scene(cache)` вызывается после SimulationApp; Green/control подключаются отдельно.
+100 сред, spacing20m, env-local prims; floor/light — обычная композиция.
+Верстак x10.8 развёрнут к проходу (0,0)→(10,0), поверхность z≈0.668313.
+Ящик box_cardboard_open_a01 стоит на полу рядом: XY=(10.76,1.15), исходный масштаб.
+Source certificate: configs/container_boundary.generated.json; frame ящика совпадает
+с rigid-body frame. Containment min=(-.28,-.22,0), max=(.28,.22,.12)m. Не путать
+с free insertion prism, который начинается z=.012: settled предметы лежат ниже него.
+Сплошное дно доказано source sweep1359 сечений; старые щели≈24.7×25.8mm пропускают
+shaft отвёртки≈4.60mm (handle≈33.94×32.38mm), возможны проникновение/заклинивание.
+Source geometry не доказывает PhysX cooking/retention. Нужны actual100-env build,
+contacts/settling, containment всех links и selective reset/isolation на mlrig.
+Длинные jobs — remote tmux с log/exit artifact, без второго installer.

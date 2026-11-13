@@ -1135,120 +1135,132 @@
       "prepared_sha256": "766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09"
     },
     "crate": {
-      "package_id": "simready.hf.nvidia.simready-assets.crate_black_a14.2026.10.09_002905934349",
+      "package_id": "simready.hf.nvidia.simready-assets.box_cardboard_open_a01.2026.10.09_202002310748",
       "license": "CC-BY-4.0",
       "files": {
         "com.nvidia.simready.packaging.json": {
-          "sha256": "21570ba712524a4d2e6ec8998945c993a0657f2177c0b1888e53f7f11c961d66",
-          "bytes": 560
+          "sha256": "4e66b3143fe6ccdc13ad5fb1b09458cc94175958028df2d49e3afd647411a6ba",
+          "bytes": 567
         },
         ".metadata/com.nvidia.simready.packaging.bom.json": {
-          "sha256": "8bd910e5f3a66b7b7f9a5c50537b5f2ec20f1f7312753dfa668f444b587131cb",
-          "bytes": 7639
+          "sha256": "288bced343946d53e75656a1a6184f04d1ab9dcf4bcc61533a7969c736f2bef6",
+          "bytes": 10313
         },
-        "simready_usd/asset-config.json": {
-          "sha256": "67928d726eb0a00f5968659d2de2ae8c4b13c0ccab191d642bfddbe2531d9a1c",
-          "bytes": 419
+        "simready_usd/sm_box_cardboard_open_a01_01.usd": {
+          "sha256": "bea9a3022db417eb18039f345dc7e593b359ab9fa0f7ce354bbe9a5651be2fdf",
+          "bytes": 22893
         },
-        "simready_usd/sm_crate_black_a14_01.usd": {
-          "sha256": "7dbd404f6bc67a2f01d95c76c8dd3553b088000ba7f379bdf011e502f3884d84",
-          "bytes": 23780
+        "simready_usd/.thumbs/sm_box_cardboard_open_a01_01_thumbnail.png": {
+          "sha256": "e6b378a83b1a2d1edd411f31e1d93b43019604c8257def19d3805147cbb53625",
+          "bytes": 591623
         },
-        "simready_usd/validator_sm_crate_black_a14_01_issues.csv": {
-          "sha256": "a818243c68cc0764642adaaa67cd1a03fa01727517ea5d8a7214ae3a4bc8d148",
-          "bytes": 1205
+        "simready_usd/.thumbs/sm_box_cardboard_open_a01_01_thumbnail_dark.png": {
+          "sha256": "fe1a7e411cbe6b76336fe6fcb127cd9ad64524f24b893b15d760258892ac2f31",
+          "bytes": 460849
         },
-        "simready_usd/.thumbs/sm_crate_black_a14_01_thumbnail.png": {
-          "sha256": "870de2409bc7a3c758946e9e4e1f687371e36f2b83457b0e3e7d19570c0c51c1",
-          "bytes": 607713
+        "simready_usd/.thumbs/256x256/sm_box_cardboard_open_a01_01.usd.png": {
+          "sha256": "20697a50b64e651599061e3589114f791da039fc20bb9e23d0b9820231324ae2",
+          "bytes": 772740
         },
-        "simready_usd/.thumbs/sm_crate_black_a14_01_thumbnail_dark.png": {
-          "sha256": "415d9c1f9af3c1affd80f99b3c9ef844049517e4b163c401c3602e7977e8ccb3",
-          "bytes": 531532
+        "simready_usd/.thumbs/256x256/sm_box_cardboard_open_a01_01.usd_light.png": {
+          "sha256": "5096935b6b2d602f1733f1128864c88d8e401411f3298023cb31e68b0a116b3f",
+          "bytes": 462121
         },
-        "simready_usd/.thumbs/256x256/sm_crate_black_a14_01.usd.png": {
-          "sha256": "5649fbf6b23549e04729193ccb7e9f848fd51943306f2c093281ce1c12b86354",
-          "bytes": 994541
+        "simready_usd/.thumbs/256x256/sm_box_cardboard_open_a01_01.usd_transparent.png": {
+          "sha256": "b19826c5bf5d456c1add45b4d29b404f9b29a814e505b7595bad8e4ff4da4cae",
+          "bytes": 436754
         },
-        "simready_usd/.thumbs/256x256/sm_crate_black_a14_01.usd_dark.png": {
-          "sha256": "44aa605d6c70510cdb1f3309a628bfa1b7d9a0e3ecbe3bb51dbb84311dafc195",
-          "bytes": 545171
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Tile_Albedo.png": {
+          "sha256": "b701d1f8c67cc495e97b41e8235993616d8a3595b59cc95afa5248f859033114",
+          "bytes": 1593545
         },
-        "simready_usd/.thumbs/256x256/sm_crate_black_a14_01.usd_light.png": {
-          "sha256": "a19f3fa33abe7980f04a4d41c17376a9afa2066922da6dcba9cf1c5b6b96906c",
-          "bytes": 737299
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Tile_Normal.png": {
+          "sha256": "ce983934e7311f34af437d51c37180a1aa8b319b9c1d7e9bd9eb6071ad8c8709",
+          "bytes": 1644769
         },
-        "simready_usd/.thumbs/256x256/sm_crate_black_a14_01.usd_transparent.png": {
-          "sha256": "6749a1d28ac7dda4d57dde8e5a4318b4a2119a80bd2b9e9bbe9148fbeef3981d",
-          "bytes": 687805
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Tile_ORM.png": {
+          "sha256": "c5aca2bec68e0640944511db5f58803d674aa8619d1433e6af00417d407e0cc7",
+          "bytes": 938977
         },
-        "simready_usd/Textures/T_Plastic_Black_A_Albedo.png": {
-          "sha256": "9634d367b0509cd36e80f3ea49a4fbe4a09633a1589a1f9dbaab8cd15c4d3b98",
-          "bytes": 3698909
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Trim_Albedo.png": {
+          "sha256": "4a5eca6721c661fcc1a108806d6095b3f1312aa57e42f7d8af086cbb334afea6",
+          "bytes": 9959837
         },
-        "simready_usd/Textures/T_Plastic_Black_A_Normal.png": {
-          "sha256": "0af84cd83367e2d661af9ae82dfd87171f256d825e36a1640c43557b538e2803",
-          "bytes": 4301564
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Trim_Normal.png": {
+          "sha256": "1144b33e323562a88f8863ab3cbdf53759e0270aa51d2943364d761bc5ffdd6c",
+          "bytes": 4188361
         },
-        "simready_usd/Textures/T_Plastic_Black_A_ORM.png": {
-          "sha256": "1b6fbb8dd04ef38d9cf86dc37219a43821fd0ff9abf03c2da4001a9347967527",
-          "bytes": 3787948
+        "simready_usd/Textures/T_CorrugatedBoxes_A2_Tile_Albedo.png": {
+          "sha256": "6451858b67102e846e097c88a049b14a867560e49aabe1d61d31b2ccb0ae7ea4",
+          "bytes": 1119475
+        },
+        "simready_usd/Textures/T_CorrugatedBoxes_A2_Tile_Normal.png": {
+          "sha256": "2f7c2b5628e1229554e10b799291d57934bfb1314fd2c5a7ec0d5e44e0d82b5c",
+          "bytes": 789178
+        },
+        "simready_usd/Textures/T_CorrugatedBoxes_A2_Tile_ORM.png": {
+          "sha256": "683c66c78efa77347178a6fa7c47242351e5ec59317eefd235525dc6dcaa5d1a",
+          "bytes": 854110
+        },
+        "simready_usd/Textures/T_CorrugatedBoxes_A1_Trim_ORM.png": {
+          "sha256": "2ab015e91b6d466cf2b89f87c0854785b1e726da5e80bc46807d92b0138137b7",
+          "bytes": 7260637
         },
         "simready_usd/payloads/base.usda": {
-          "sha256": "374054a449eb086377d38bf4472cb59350faecf049e56ccb3c38a7dee42516ad",
-          "bytes": 10446
+          "sha256": "e10236c807221cc9e3320fdf1585140921b2a80c03b747d9a1582e54413c3d99",
+          "bytes": 8807
         },
         "simready_usd/payloads/geometries.usd": {
-          "sha256": "dba1b15f8ebf32eb3840280fe3cc01e533f3aedaf0cc2341026a6c179af1c6bf",
-          "bytes": 2195880
+          "sha256": "97069f98052f67ea6e895450aa38ac02aa85d97a527e6ca80268edbae9e16873",
+          "bytes": 175965
         },
         "simready_usd/payloads/instances.usda": {
-          "sha256": "f076ad280cfccde891889afb4d6234dbf53352939e5d411b16ff4611fde211b6",
-          "bytes": 6928
+          "sha256": "57007cc42d2af8466e7e61795be63ae95c3776f66f263af427cbecee40d92a94",
+          "bytes": 7480
         },
         "simready_usd/payloads/instances_mujoco.usda": {
-          "sha256": "be3bec307fc675c8ae75ae79c3942daab57bc1c4ddb180acf0d6db340caee964",
-          "bytes": 7200
-        },
-        "simready_usd/payloads/materials.usda": {
-          "sha256": "5a22e34c3276184b787bca1a8c9fa4681ee99ffc8c5583c4413dce0ea04a9bf3",
-          "bytes": 11368
+          "sha256": "8e684c1ca927e5585ef8d3d02499d1083f0b9e670adf9dafd238af14d1618a24",
+          "bytes": 7752
         },
         "simready_usd/payloads/instances_newton.usda": {
-          "sha256": "064895bfa71e71a555c11830fd1d7da6a60b400f9edf2492650f442e8ae0fb50",
-          "bytes": 7051
+          "sha256": "0a4229f5d1a40e829cb592879259053d209f3606ad3af752373f1b0d691087c6",
+          "bytes": 7603
         },
         "simready_usd/payloads/instances_physx.usda": {
-          "sha256": "55216c06c1fe23b127df197814bec6803a41fdaf016aaa9edf30b0de64d60262",
-          "bytes": 7068
+          "sha256": "f6b7e966e05edb750bdc6346c36c6d58e6ff7efe6261fec647f64a5554eab889",
+          "bytes": 7727
+        },
+        "simready_usd/payloads/materials.usda": {
+          "sha256": "037d2095543adc7245c2a65f87cec947ec3ccc98cb284c3012aefa6db00f132a",
+          "bytes": 27093
         },
         "simready_usd/payloads/MuJoCo/disabled.usda": {
-          "sha256": "9fef5185c69e53fd2f3a7b8f76c2e4276599a63e71f8145e779b2105d1d314c0",
-          "bytes": 5944
+          "sha256": "e57ffbfc3d7788023221864a1f013f50448d70f6519a45fa844b4ead7736680c",
+          "bytes": 4385
         },
         "simready_usd/payloads/MuJoCo/enabled.usda": {
-          "sha256": "e616ddb3933ca29972ef8b101a39350abafbb3793096ff6062503de386175c89",
-          "bytes": 6784
+          "sha256": "2aa3fcb80eff0348d70f0b1ada437d002af021e9ed937249b66bce71e41e843b",
+          "bytes": 5378
         },
         "simready_usd/payloads/Newton/disabled.usda": {
-          "sha256": "9fef5185c69e53fd2f3a7b8f76c2e4276599a63e71f8145e779b2105d1d314c0",
-          "bytes": 5944
+          "sha256": "e57ffbfc3d7788023221864a1f013f50448d70f6519a45fa844b4ead7736680c",
+          "bytes": 4385
         },
         "simready_usd/payloads/Newton/enabled.usda": {
-          "sha256": "b14190a91424ffb6fc0c1889dc27d37b9126c10818d2cba714ade8e709306e6c",
-          "bytes": 6581
-        },
-        "simready_usd/payloads/PhysX/enabled.usda": {
-          "sha256": "4cb401f1e857dae1b0e40f2d6588057430f664141ee4917abe6b145f7986b3e3",
-          "bytes": 6298
+          "sha256": "a00cf21c259af538c1fd250b3d11ec193851387cce7229b7da427a5ab3b366ca",
+          "bytes": 5704
         },
         "simready_usd/payloads/PhysX/disabled.usda": {
-          "sha256": "9fef5185c69e53fd2f3a7b8f76c2e4276599a63e71f8145e779b2105d1d314c0",
-          "bytes": 5944
+          "sha256": "e57ffbfc3d7788023221864a1f013f50448d70f6519a45fa844b4ead7736680c",
+          "bytes": 4385
+        },
+        "simready_usd/payloads/PhysX/enabled.usda": {
+          "sha256": "0707c34454c96d112481084238cbabfc1a7b6ae25edff315dc987d02224bdafe",
+          "bytes": 4662
         },
         "simready_usd/payloads/Physics/physics.usda": {
-          "sha256": "ee18f2986ca348af556edc289306d2941d32e098558bf41af04c7b79ab508fd5",
-          "bytes": 6463
+          "sha256": "7f7c816a172ad8264d0d62dcd5222623f13dcdd28b002bd37743e0a08798704e",
+          "bytes": 5898
         },
         "simready_usd/source_assets/OmniPBR.mdl": {
           "sha256": "6e6b3acbccd236e21a6c29964a431d2a53e77251cc6b8b1bc975eb1c62da1781",
@@ -1262,48 +1274,73 @@
           "sha256": "d84c5ba482561c0eaea2e0c5b607358af549e36cd921773462f92dbc4f32cbc3",
           "bytes": 29789
         },
-        "simready_usd/source_assets/T_Plastic_Black_A_Albedo.png": {
-          "sha256": "9634d367b0509cd36e80f3ea49a4fbe4a09633a1589a1f9dbaab8cd15c4d3b98",
-          "bytes": 3698909
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Tile_Albedo.png": {
+          "sha256": "b701d1f8c67cc495e97b41e8235993616d8a3595b59cc95afa5248f859033114",
+          "bytes": 1593545
         },
-        "simready_usd/source_assets/T_Plastic_Black_A_Normal.png": {
-          "sha256": "0af84cd83367e2d661af9ae82dfd87171f256d825e36a1640c43557b538e2803",
-          "bytes": 4301564
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Tile_Normal.png": {
+          "sha256": "ce983934e7311f34af437d51c37180a1aa8b319b9c1d7e9bd9eb6071ad8c8709",
+          "bytes": 1644769
         },
-        "simready_usd/source_assets/T_Plastic_Black_A_ORM.png": {
-          "sha256": "1b6fbb8dd04ef38d9cf86dc37219a43821fd0ff9abf03c2da4001a9347967527",
-          "bytes": 3787948
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Tile_ORM.png": {
+          "sha256": "c5aca2bec68e0640944511db5f58803d674aa8619d1433e6af00417d407e0cc7",
+          "bytes": 938977
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Trim_Albedo.png": {
+          "sha256": "4a5eca6721c661fcc1a108806d6095b3f1312aa57e42f7d8af086cbb334afea6",
+          "bytes": 9959837
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Trim_Normal.png": {
+          "sha256": "1144b33e323562a88f8863ab3cbdf53759e0270aa51d2943364d761bc5ffdd6c",
+          "bytes": 4188361
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A1_Trim_ORM.png": {
+          "sha256": "2ab015e91b6d466cf2b89f87c0854785b1e726da5e80bc46807d92b0138137b7",
+          "bytes": 7260637
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A2_Tile_Albedo.png": {
+          "sha256": "6451858b67102e846e097c88a049b14a867560e49aabe1d61d31b2ccb0ae7ea4",
+          "bytes": 1119475
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A2_Tile_Normal.png": {
+          "sha256": "2f7c2b5628e1229554e10b799291d57934bfb1314fd2c5a7ec0d5e44e0d82b5c",
+          "bytes": 789178
+        },
+        "simready_usd/source_assets/T_CorrugatedBoxes_A2_Tile_ORM.png": {
+          "sha256": "683c66c78efa77347178a6fa7c47242351e5ec59317eefd235525dc6dcaa5d1a",
+          "bytes": 854110
         },
         ".metadata/LICENSE.txt": {
           "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
           "bytes": 18657
         },
         ".metadata/com.nvidia.simready.root_usds.json": {
-          "sha256": "39dd32bf57ca228087c2f8b4d5be30814ce382e27bc3506cb7c9f1568d0accba",
-          "bytes": 95
+          "sha256": "4ae44b2b1400f792b5965e4d4e211fbd930f727167950c34f743ec4a3a6a8e75",
+          "bytes": 102
         }
       },
-      "package": "crate_black_a14",
-      "root": "simready_usd/sm_crate_black_a14_01.usd",
+      "package": "box_cardboard_open_a01",
+      "root": "simready_usd/sm_box_cardboard_open_a01_01.usd",
       "inspection": {
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
-            -0.30072927474975586,
-            -0.20088648796081543,
-            0.0015970059927383484
+            -0.3178897500038147,
+            -0.2559243440628052,
+            0.0
           ],
           [
-            0.30072927474975586,
-            0.20088648796081543,
-            0.15150271786842495
+            0.3178897500038147,
+            0.2559248208999634,
+            0.30237919092178345
           ]
         ],
         "dimensions_m": [
-          0.6014585494995117,
-          0.40177297592163086,
-          0.1499057118756866
+          0.6357795000076294,
+          0.5118491649627686,
+          0.30237919092178345
         ],
         "variants": {
           "MuJoCo": "Disabled",
@@ -1311,16 +1348,15 @@
           "PhysX": "Enabled"
         },
         "rigid_bodies": {
-          "/RootNode/Geometry/sm_crate_a14_obj_00": 0.3071533143520355
+          "/RootNode/Geometry/sm_box_a01_obj_00": 1.1681177616119385
         },
         "joints": {},
         "colliders": {
-          "/RootNode/Geometry/sm_crate_a14_obj_00/sm_crate_a14_mesh_00/sm_crate_a14_mesh_00": "sdf"
+          "/RootNode/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
-      "prepared_sha256": "79855ff9f848c10cbb04595a3d96eca79bbcda40387410f54952e74028ec29b3"
+      "prepared_sha256": "ca9e1199eb0e93848a7fd4dfb3c8d3bd3f0b5f8f8e0d74d7152d247ffe26ea57"
     },
     "workbench": {
       "package_id": "simready.hf.nvidia.simready-assets.furniture_workbench_standard_e01.2026.10.09_051237481210",
