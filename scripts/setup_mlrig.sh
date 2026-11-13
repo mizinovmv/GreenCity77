@@ -34,6 +34,12 @@ if [[ "$(tr -d '\r\n' < submodules/IsaacLab/VERSION)" != '3.0.0' ]]; then
 fi
 df -h "$root"
 nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv
+# Scope the observed HTTP/2 transport recovery to this installer and its children.
+# Append to caller-provided Git config; do not change ~/.gitconfig or TLS checks.
+git_config_slot="${GIT_CONFIG_COUNT:-0}"
+[[ "$git_config_slot" =~ ^[0-9]+$ ]] || { echo 'Invalid GIT_CONFIG_COUNT' >&2; exit 1; }
+export "GIT_CONFIG_KEY_${git_config_slot}=http.version" "GIT_CONFIG_VALUE_${git_config_slot}=HTTP/1.1"
+export GIT_CONFIG_COUNT="$((git_config_slot + 1))"
 export UV_HTTP_TIMEOUT=600 UV_HTTP_RETRIES=8
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
 uv sync --locked --extra dev

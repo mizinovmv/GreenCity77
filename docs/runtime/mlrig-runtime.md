@@ -78,13 +78,56 @@ ssh ml-rig 'ps -eo pid,etime,args | grep -E "uv sync|setup_mlrig|bootstrap_mlrig
   и полный `SOURCE_SHA256SUMS` прошли. Installer PID `9094`, uv PID `9144`.
 - Setup log: `/home/mmv/isaac_lab_arena/logs/setup-20261113T212925Z-9094.log`.
   `uv sync --locked --extra dev` создал `.venv`, выбрал CPython `3.12.14`
-  и загружает pinned git dependencies. `.exit` ещё отсутствует.
-- Import и rollout пока не подтверждены; статус readiness остаётся непроверенным.
+  и начал загрузку pinned git dependencies. Затем setup и bootstrap завершились1:
+  LIBERO clone дважды оборвался `curl92 HTTP/2 stream5 CANCEL`, `early EOF`.
+- Старые PID8687/9094/9144 и их git children проверены завершёнными; это
+  подтверждённая ошибка доставки Git, не ошибка драйвера.
+- Recovery: `green-runtime-recovery-issue1`, PID19785, start21:52:35Z,
+  `/home/mmv/isaac_lab_arena/logs/recovery-20261113T215235Z-19785.log`.
+  Используется `timeout600 git -c http.version=HTTP/1.1 submodule update
+  --init --depth1` в проверенном cache OpenPI commitc23745b. После fetch
+  требуется точное совпадение gitlinks (без `+`, `-`, `U`), затем тот же setup.
+- Launcher добавляет `http.version=HTTP/1.1` в Git environment текущего процесса
+  и его children, сохраняя caller config. `~/.gitconfig` и TLS не меняются.
+- Import и rollout пока не подтверждены; readiness не установлена.
 
 Таблица [требований Sim6.2](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/requirements.html)
 указывает tested driver595.58.03 и GPU4080. Это риск для имеющегося
 580.178.04 / RTX3090, но не доказательство отказа: нужен реальный запуск.
 Нельзя выдавать успешный dependency sync за проверку совместимости.
+
+## Дополнительная проверка совместимости
+
+Отдельное окружение `/home/mmv/isaac_lab_arena/compatibility/.venv`
+использует CPython3.12.14 и минимальный `isaacsim[compatibility-check]==6.2.0.0`.
+Версии constraints взяты из всех registry packages Arena uv.lock, overrides —
+из `manifest.overrides` того же lockfile; основной `.venv` не изменяется.
+Первая constraints-only попытка завершилась1 до запуска Sim: без upstream
+`urllib3` override metadata kernel==2.7.0 конфликтует с locked2.8.0.
+Это не ошибка GPU. После применения upstream overrides установлены60 пакетов.
+
+Checker с обычным OmniClient завис на скачивании первого2 MB расширения
+`omni.assets.plugins` из NVIDIA CloudFront. Прямой curl HEAD на mlrig вернул
+HTTP200, однако Kit-log остановился на `copying` в21:41:56Z. SIGTERM не
+завершил процесс; остановлен только собственный checker PID14432, сохранён
+`compatibility-locked-issue1.exit=137`. Основной sync не прерывался.
+Kit-log: `/home/mmv/.nvidia-omniverse/logs/Kit/Isaac-Sim_Compatibility_Checker/6.2/kit_20261114_004144.log`.
+
+В установленном `omni.kit.registry.nucleus/config/extension.toml` найден
+штатный параметр `useUrllibForHttp`: переключает HTTP downloads на urllib.
+Повторный checker использует существующее окружение и этот параметр:
+
+```bash
+OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y \
+  /home/mmv/isaac_lab_arena/compatibility/.venv/bin/isaacsim \
+  isaacsim.exp.compatibility_check --/app/quitAfter=10 --no-window \
+  --/exts/omni.kit.registry.nucleus/useUrllibForHttp=true
+```
+
+Tmux: `green-compatibility-urllib-issue1`; log/exit:
+`/home/mmv/isaac_lab_arena/logs/compatibility-urllib-issue1.{log,exit}`.
+Результат этой попытки ещё не подтверждён. Даже успешный checker не заменяет
+20-step Arena rollout. Драйверы и исходники Kit не редактировались.
 
 ## Источники процедуры
 

@@ -47,5 +47,37 @@ class ProvisioningTests(unittest.TestCase):
             self.assertEqual(list(log_dir.glob('setup-*.exit')), [])
 
 
+    def test_git_transport_is_scoped_and_preserves_caller_config(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = home / 'isaac_lab_arena/runtime/IsaacLab-Arena-main'
+            for name in ('pyproject.toml', 'uv.lock', 'submodules/IsaacLab/pyproject.toml',
+                         'submodules/IsaacLab/VERSION', 'submodules/Isaac-GR00T/pyproject.toml'):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('3.0.0\n')
+            (root / 'SOURCE_REVISIONS').write_text('fixture\n')
+            digest = hashlib.sha256((root / 'uv.lock').read_bytes()).hexdigest()
+            (root / 'SOURCE_SHA256SUMS').write_text(digest + '  uv.lock\n')
+            binary_dir = home / '.local/bin'
+            binary_dir.mkdir(parents=True)
+            uv = binary_dir / 'uv'
+            uv.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then exit 0; fi\n'
+                          'git config --get test.sentinel\ngit config --get http.version\nexit 42\n')
+            uv.chmod(0o755)
+            gpu = binary_dir / 'nvidia-smi'
+            gpu.write_text('#!/bin/bash\nexit 0\n')
+            gpu.chmod(0o755)
+            env = {**os.environ, 'HOME': directory, 'GIT_CONFIG_COUNT': '1',
+                   'GIT_CONFIG_KEY_0': 'test.sentinel', 'GIT_CONFIG_VALUE_0': 'retained',
+                   'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'}
+            result = subprocess.run(['bash', str(SCRIPT.with_name('setup_mlrig.sh'))],
+                                    env=env, capture_output=True)
+            self.assertEqual(result.returncode, 42)
+            self.assertIn(b'retained\nHTTP/1.1\n', result.stdout)
+            self.assertFalse((home / '.gitconfig').exists())
+
+
 if __name__ == '__main__':
     unittest.main()
