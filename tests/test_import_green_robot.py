@@ -118,7 +118,8 @@ class UsdAuditTests(unittest.TestCase):
         usd = Path(os.environ['GREEN_IMPORT_USD'])
         cases = ('disabled', 'disabled_proxy', 'mass_units', 'missing_mass_units', 'up_axis',
                  'mimic_multiplier', 'mimic_offset', 'mimic_target', 'mimic_missing_target',
-                 'mimic_missing_multiplier', 'extra_mimic', 'invalid_mesh')
+                 'mimic_missing_multiplier', 'extra_mimic', 'invalid_mesh',
+                 'disabled_fixed_joint', 'disabled_revolute_joint')
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 destination = Path(tmp) / 'asset'
@@ -142,6 +143,10 @@ class UsdAuditTests(unittest.TestCase):
                         shape.GetAttribute('faceVertexIndices').Set([999999999])
                     else:
                         UsdPhysics.CollisionAPI(shape).GetCollisionEnabledAttr().Set(False)
+                elif case in ('disabled_fixed_joint', 'disabled_revolute_joint'):
+                    schema = UsdPhysics.FixedJoint if case == 'disabled_fixed_joint' else UsdPhysics.RevoluteJoint
+                    joint = next(p for p in prims if p.IsA(schema))
+                    UsdPhysics.Joint(joint).GetJointEnabledAttr().Set(False)
                 elif case == 'mass_units':
                     UsdPhysics.SetStageKilogramsPerUnit(stage, 1000)
                 elif case == 'missing_mass_units':

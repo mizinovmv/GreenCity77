@@ -201,6 +201,8 @@ def audit_usd(robot, usd, source_dir):
         name, kind = element.get('name'), element.get('type')
         prim = joints[name]
         joint = UsdPhysics.Joint(prim)
+        if joint.GetJointEnabledAttr().Get() is not True:
+            raise ValueError(f'USD audit disabled joint: {name}')
         for index, tag in enumerate(('parent', 'child')):
             targets = prim.GetRelationship(f'physics:body{index}').GetTargets()
             if list(map(str, targets)) != [mappings[element.find(tag).get('link')]]:
