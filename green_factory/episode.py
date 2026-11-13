@@ -1,7 +1,7 @@
 """Simulator-independent observation contract; see docs/episode-observations.md."""
 
 from dataclasses import dataclass
-from math import ceil, hypot, isfinite
+from math import hypot, isfinite
 from typing import Mapping
 
 TOOL_IDS = (
@@ -107,7 +107,11 @@ class EpisodeMonitor:
             state = EpisodeState('collect' if distance >= 10 else 'walk')
         else:
             # Same saturating, reset-on-false semantics as Arena's temporal predicate.
-            required_steps = ceil(self.dwell_s / observation.dt_s)
+            # Integer ratios preserve a positive duration without float under/overflow.
+            dwell_num, dwell_den = self.dwell_s.as_integer_ratio()
+            dt_num, dt_den = observation.dt_s.as_integer_ratio()
+            numerator, denominator = dwell_num * dt_den, dwell_den * dt_num
+            required_steps = (numerator + denominator - 1) // denominator
             count = (min(state.consecutive_steps + 1, required_steps)
                      if self._all_settled_inside(observation.tools) else 0)
             state = EpisodeState('collect', count, count >= required_steps)

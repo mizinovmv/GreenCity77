@@ -26,6 +26,25 @@ class EpisodeTests(unittest.TestCase):
         self.assertFalse(self.monitor.update(0, observation()).success)
         self.assertTrue(self.monitor.update(0, observation()).success)
 
+    def test_positive_dwell_handles_extreme_finite_time_ratios(self):
+        for dwell, dt in ((5e-324, 2.0), (1.0, 5e-324)):
+            with self.subTest(dwell=dwell, dt=dt):
+                monitor = EpisodeMonitor(crate_min_C=(-0.5, -0.5, 0.0),
+                                         crate_max_C=(0.5, 0.5, 0.5),
+                                         dwell_s=dwell, linear_limit=0.02, angular_limit=0.1)
+                monitor.reset(0, (0.0, 0.0))
+                good = observation(dt_s=dt)
+                monitor.update(0, good)
+                for bad_tool in (replace(good.tools[TOOL_IDS[0]], released=False),
+                                 replace(good.tools[TOOL_IDS[0]], max_C=(0.6, 0.1, 0.2))):
+                    bad = replace(good, tools={**good.tools, TOOL_IDS[0]: bad_tool})
+                    state = monitor.update(0, bad)
+                    self.assertFalse(state.success)
+                    self.assertEqual(state.consecutive_steps, 0)
+                state = monitor.update(0, good)
+                self.assertEqual(state.consecutive_steps, 1)
+                self.assertEqual(state.success, dwell < dt)
+
     def settled(self, env_id=0):
         for _ in range(3):
             state = self.monitor.update(env_id, observation())
