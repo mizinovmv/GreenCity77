@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Run on ml-rig inside a dedicated remote tmux session.
+set -euo pipefail
+root="$HOME/isaac_lab_arena/runtime/IsaacLab-Arena-main"
+log_dir="$HOME/isaac_lab_arena/logs"
+mkdir -p "$log_dir"
+# Refuse overlapping installers, including after an SSH reconnect.
+exec 9>"$log_dir/setup.lock"
+if ! flock -n 9; then
+    echo 'An Arena installer already holds setup.lock; inspect its tmux session and log.' >&2
+    exit 75
+fi
+run_name="setup-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+log_file="$log_dir/$run_name.log"
+exit_file="$log_dir/$run_name.exit"
+printf '%s\n' "$log_file" > "$log_dir/setup.latest"
+exec > >(tee -a "$log_file") 2>&1
+trap 'status=$?; printf "%s\n" "$status" > "$exit_file"; exit "$status"' EXIT
+printf 'STARTED_UTC=%s\nWORKING_DIRECTORY=%s\nPID=%s\n' "$(date -u +%FT%TZ)" "$root" "$$"
+cd "$root"
+command -v uv
+for path in pyproject.toml uv.lock submodules/IsaacLab/pyproject.toml submodules/IsaacLab/VERSION submodules/Isaac-GR00T/pyproject.toml; do
+    test -s "$path" || { echo "Incomplete source checkout: $path" >&2; exit 1; }
+done
+if [[ "$(tr -d '\r\n' < submodules/IsaacLab/VERSION)" != '3.0.0' ]]; then
+    echo 'Expected the pinned Isaac Lab 3.0.0 source.' >&2
+    exit 1
+fi
+df -h "$root"
+nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv
+export UV_HTTP_TIMEOUT=600 UV_HTTP_RETRIES=8
+export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
+uv sync --locked --extra dev
+.venv/bin/python - <<'PY'
+import importlib.metadata as metadata
+import tomllib
+from pathlib import Path
+import isaaclab_arena
+
+arena_path = Path(isaaclab_arena.__file__).resolve()
+assert arena_path.is_relative_to(Path.cwd()), arena_path
+lab_project = tomllib.loads(Path('submodules/IsaacLab/source/isaaclab/pyproject.toml').read_text())
+assert metadata.version('isaaclab') == lab_project['project']['version'], metadata.version('isaaclab')
+print('ISAACLAB_SOURCE_VERSION', Path('submodules/IsaacLab/VERSION').read_text().strip())
+assert metadata.version('isaacsim') == '6.2.0.0', metadata.version('isaacsim')
+print('ARENA_IMPORT', arena_path)
+print('ISAACLAB', metadata.version('isaaclab'))
+print('ISAACSIM', metadata.version('isaacsim'))
+PY
+.venv/bin/python isaaclab_arena/evaluation/policy_runner.py --policy_type zero_action --num_steps 20 cube_goal_pose
+printf 'RUNTIME_VALIDATED_UTC=%s\n' "$(date -u +%FT%TZ)"
