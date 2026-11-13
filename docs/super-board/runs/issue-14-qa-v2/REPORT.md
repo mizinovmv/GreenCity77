@@ -88,4 +88,4 @@ walking, collection or 100-environment validation; those remain #2/other cards.
 PR exceeds the normal 400-line Review gate; no evidence removed, hidden or split to
 bypass it. QA does not merge, mark Done, approve PR11/13, or watch PRs.
 
-root-cause-hash: qa:physics-jointEnabled-not-validated
+root-cause-hash: e9a1cd19671e (qa|test_assertion|; no stack frames: probe exits on JSON verdict)
