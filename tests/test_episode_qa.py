@@ -102,3 +102,50 @@ class IndependentEpisodeQA(unittest.TestCase):
         m.reset('a', (16., 28.))
         self.assertTrue(m.update('b', sample(dt_s=.5)).success)
         self.assertEqual(m.update('a', sample(dt_s=.1)).phase, 'walk')
+
+
+class TimingRecheckQA(unittest.TestCase):
+    def make_monitor(self, dwell):
+        m = EpisodeMonitor(crate_min_C=(2, -4, 1), crate_max_C=(3, -2, 2),
+                           dwell_s=dwell, linear_limit=1, angular_limit=1)
+        m.reset('a', (10, 20))
+        return m
+
+    def test_literal_step_counts_integer_float_and_near_integral(self):
+        from math import nextafter, inf
+        # Literal expected counts for the exact represented inputs, no float division oracle.
+        cases = ((5, 2, 3), (5., 2, 3), (5, 2., 3), (1, .25, 4),
+                 (.5, .2, 3), (.3, .1, 3), (.9, .3, 4),
+                 (nextafter(.5, 0), .25, 2), (.5, .25, 2),
+                 (nextafter(.5, inf), .25, 3),
+                 (.5, nextafter(.25, 0), 3), (.5, nextafter(.25, inf), 2))
+        for dwell, dt, required in cases:
+            with self.subTest(dwell=dwell, dt=dt):
+                m, good = self.make_monitor(dwell), sample(dt_s=dt)
+                self.assertEqual(m.update('a', good).consecutive_steps, 0)
+                for step in range(1, required + 3):
+                    state = m.update('a', good)
+                    self.assertEqual(state.success, step >= required)
+                    self.assertEqual(state.consecutive_steps, min(step, required))
+
+    def test_finite_extremes_keep_predicate_and_environment_isolation(self):
+        from sys import float_info
+        tiny, huge = 5e-324, float_info.max
+        for dwell, dt, succeeds in ((tiny, 2, True), (tiny, huge, True),
+                                    (huge, tiny, False), (1, tiny, False),
+                                    (huge, 1, False), (huge, huge, True),
+                                    (tiny, tiny, True), (2**1023, tiny, False)):
+            with self.subTest(dwell=dwell, dt=dt):
+                m, good = self.make_monitor(dwell), sample(dt_s=dt)
+                m.reset('b', (10, 20))
+                self.assertFalse(m.update('a', good).success)
+                self.assertFalse(m.update('b', good).success)
+                for key in IDS:
+                    for changes in ({'released': False}, {'max_C': (4, -2, 2)}):
+                        bad = replace(good.tools[key], **changes)
+                        state = m.update('a', replace(good, tools={**good.tools, key: bad}))
+                        self.assertEqual((state.success, state.consecutive_steps), (False, 0))
+                        self.assertEqual(m.update('a', good).success, succeeds)
+                m.reset('a', (16, 28))
+                self.assertEqual(m.update('a', good).phase, 'walk')
+                self.assertEqual(m.update('b', good).success, succeeds)
