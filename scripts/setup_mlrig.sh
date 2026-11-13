@@ -18,7 +18,13 @@ exec > >(tee -a "$log_file") 2>&1
 trap 'status=$?; printf "%s\n" "$status" > "$exit_file"; exit "$status"' EXIT
 printf 'STARTED_UTC=%s\nWORKING_DIRECTORY=%s\nPID=%s\n' "$(date -u +%FT%TZ)" "$root" "$$"
 cd "$root"
+export PATH="$HOME/.local/bin:/snap/bin:$PATH"
 command -v uv
+uv --version
+sha256sum --check --quiet SOURCE_SHA256SUMS
+cat SOURCE_REVISIONS
+sha256sum uv.lock
+printf 'COMMAND=uv sync --locked --extra dev\n'
 for path in pyproject.toml uv.lock submodules/IsaacLab/pyproject.toml submodules/IsaacLab/VERSION submodules/Isaac-GR00T/pyproject.toml; do
     test -s "$path" || { echo "Incomplete source checkout: $path" >&2; exit 1; }
 done
@@ -33,10 +39,12 @@ export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
 uv sync --locked --extra dev
 .venv/bin/python - <<'PY'
 import importlib.metadata as metadata
+import sys
 import tomllib
 from pathlib import Path
 import isaaclab_arena
 
+print('PYTHON', sys.executable, sys.version)
 arena_path = Path(isaaclab_arena.__file__).resolve()
 assert arena_path.is_relative_to(Path.cwd()), arena_path
 lab_project = tomllib.loads(Path('submodules/IsaacLab/source/isaaclab/pyproject.toml').read_text())
@@ -47,5 +55,6 @@ print('ARENA_IMPORT', arena_path)
 print('ISAACLAB', metadata.version('isaaclab'))
 print('ISAACSIM', metadata.version('isaacsim'))
 PY
+printf 'COMMAND=.venv/bin/python isaaclab_arena/evaluation/policy_runner.py --policy_type zero_action --num_steps 20 cube_goal_pose\n'
 .venv/bin/python isaaclab_arena/evaluation/policy_runner.py --policy_type zero_action --num_steps 20 cube_goal_pose
 printf 'RUNTIME_VALIDATED_UTC=%s\n' "$(date -u +%FT%TZ)"
