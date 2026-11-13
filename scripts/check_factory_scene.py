@@ -8,26 +8,28 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--cache', required=True)
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
-app = AppLauncher(args).app
+app = AppLauncher(args, multi_gpu=False).app
+passed = False
 try:
     import torch
     import isaaclab.sim as sim
+    from isaaclab_physx.physics import PhysxCfg
     from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scenes.green_factory import make_scene
     description = make_scene(args.cache)
-    simulation = sim.SimulationContext(sim.SimulationCfg(dt=1 / 120, device=args.device))
+    simulation = sim.SimulationContext(sim.SimulationCfg(dt=1 / 240, device=args.device, physics=PhysxCfg()))
     cfg = InteractiveSceneCfg(num_envs=100, env_spacing=20, replicate_physics=False)
     for name, asset in description.assets.items():
         setattr(cfg, name, asset.object_cfg)
     scene = InteractiveScene(cfg)
     simulation.reset()
-    scene.update(1 / 120)
+    scene.update(1 / 240)
     initial = scene.get_state(is_relative=True)
-    for _ in range(600):
+    for _ in range(1440):
         scene.write_data_to_sim()
         simulation.step()
-        scene.update(1 / 120)
+        scene.update(1 / 240)
     settled = scene.get_state(is_relative=True)
     for kind in ['rigid_object', 'articulation']:
         for name, state in settled[kind].items():
@@ -45,5 +47,6 @@ try:
                 assert torch.equal(reset[kind][name][field][1:], tensor[1:]), (name, field, 'reset leaked')
                 assert torch.allclose(reset[kind][name][field][:1], initial[kind][name][field][:1]), (name, field, 'not restored')
     print('BUILD_RESET_SUPPORT_ISOLATION_PASS num_envs=100; crate retention/contact still requires separate validation')
+    passed = True
 finally:
-    app.close()
+    app.close(exit_code=0 if passed else 1)

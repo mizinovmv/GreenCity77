@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import shutil
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -79,7 +80,15 @@ def inspect_asset(path):
     external = [x for x in missing if not x.endswith('.mdl')]
     if external:
         raise ValueError(f'Unresolved dependencies: {external}')
-    return dict(meters_per_unit=unit, kilograms_per_unit=UsdPhysics.GetStageKilogramsPerUnit(stage), up_axis=str(UsdGeom.GetStageUpAxis(stage)),
+    initial_joints = {}
+    for p in prims:
+        if p.IsA(UsdPhysics.PrismaticJoint) or p.IsA(UsdPhysics.RevoluteJoint):
+            joint = UsdPhysics.PrismaticJoint(p) if p.IsA(UsdPhysics.PrismaticJoint) else UsdPhysics.RevoluteJoint(p)
+            scale = unit if p.IsA(UsdPhysics.PrismaticJoint) else math.pi / 180
+            lower, upper = joint.GetLowerLimitAttr().Get() * scale, joint.GetUpperLimitAttr().Get() * scale
+            margin = min(1e-5, (upper - lower) / 1000)  # SI; clear float32 endpoint rounding.
+            initial_joints[p.GetName()] = dict(limits_si=[v if math.isfinite(v) else None for v in (lower, upper)], position_si=max(lower + margin, min(0, upper - margin)))
+    return dict(initial_joints=initial_joints, meters_per_unit=unit, kilograms_per_unit=UsdPhysics.GetStageKilogramsPerUnit(stage), up_axis=str(UsdGeom.GetStageUpAxis(stage)),
                 bounds_m=[[v * unit for v in box.GetMin()], [v * unit for v in box.GetMax()]],
                 dimensions_m=[v * unit for v in box.GetSize()],
                 variants={n: root.GetVariantSet(n).GetVariantSelection() for n in root.GetVariantSets().GetNames()},
@@ -116,7 +125,7 @@ def prepare(cache, audit, inspect=True):
             UsdGeom.SetStageMetersPerUnit(stage, 1)
             UsdGeom.SetStageUpAxis(stage, 'Z')
             if len(record['inspection']['rigid_bodies']) > 1:
-                UsdPhysics.ArticulationRootAPI.Apply(root)
+                UsdPhysics.ArticulationRootAPI.Apply(stage.GetPrimAtPath('/Asset/Geometry/table_01_obj_00') if name == 'workbench' else root)
             stage.GetRootLayer().Save()
             record['prepared_sha256'] = hashlib.sha256(prepared.read_bytes()).hexdigest()
         report['assets'][name] = record

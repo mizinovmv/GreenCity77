@@ -307,7 +307,9 @@
       "package": "handTool_hammer_rubberMallet_a01",
       "root": "simready_usd/sm_handTool_hammer_rubberMallet_a01_01.usd",
       "inspection": {
+        "initial_joints": {},
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
@@ -338,8 +340,7 @@
         "colliders": {
           "/RootNode/Geometry/hammer_01_obj_00/hammer_01_mesh_00": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
       "prepared_sha256": "18241e0b78f6469245761652227e1918da9a29120da93c1c2ccab4ab12bfaef3"
     },
@@ -527,7 +528,17 @@
       "package": "handTool_pliers_combination_a01",
       "root": "simready_usd/sm_handTool_pliers_combination_a01_01.usd",
       "inspection": {
+        "initial_joints": {
+          "joint_handle_02_joint_00": {
+            "limits_si": [
+              -0.7312301326155091,
+              0.0
+            ],
+            "position_si": -1e-05
+          }
+        },
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
@@ -562,8 +573,7 @@
           "/RootNode/Geometry/handle_02_obj_00/handle_02_mesh_00": "sdf",
           "/RootNode/Geometry/handle_01_obj_00/handle_01_mesh_00": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
       "prepared_sha256": "2ec17280c7a5abea20385c4ac9c6a38b8c92949b5244079f477868236a8e74d6"
     },
@@ -751,7 +761,9 @@
       "package": "handTool_screwdriver_phillips_ph2_a01",
       "root": "simready_usd/sm_handTool_screwdriver_phillips_ph2_a01_01.usd",
       "inspection": {
+        "initial_joints": {},
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
@@ -782,8 +794,7 @@
         "colliders": {
           "/RootNode/Geometry/screwdriver_01_obj_00/screwdriver_01_mesh_00": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
       "prepared_sha256": "3ea388e605ff07fb016b94ff259b0edd4dea844c9dcb7049d547c5adc6ef03a6"
     },
@@ -1091,7 +1102,24 @@
       "package": "handTool_wrench_adjustable_a01",
       "root": "simready_usd/sm_handTool_wrench_adjustable_a01_01.usd",
       "inspection": {
+        "initial_joints": {
+          "joint_knurl_01_joint_00": {
+            "limits_si": [
+              null,
+              null
+            ],
+            "position_si": 0
+          },
+          "joint_jaw_01_joint_00": {
+            "limits_si": [
+              -0.011506999842822552,
+              0.0
+            ],
+            "position_si": -1e-05
+          }
+        },
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
@@ -1129,8 +1157,7 @@
           "/RootNode/Geometry/jaw_01_obj_00/jaw_01_mesh_00": "sdf",
           "/RootNode/Geometry/knurl_01_obj_00/knurl_01_mesh_00": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
       "prepared_sha256": "766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09"
     },
@@ -1322,6 +1349,7 @@
       "package": "box_cardboard_open_a01",
       "root": "simready_usd/sm_box_cardboard_open_a01_01.usd",
       "inspection": {
+        "initial_joints": {},
         "meters_per_unit": 1.0,
         "kilograms_per_unit": 1.0,
         "up_axis": "Z",
@@ -1902,7 +1930,45 @@
       "package": "furniture_workbench_standard_e01",
       "root": "simready_usd/sm_furniture_workbench_standard_e01_01.usd",
       "inspection": {
+        "initial_joints": {
+          "joint_drawersB_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_drawersC_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_drawersA_01_joint_00": {
+            "limits_si": [
+              0.0,
+              0.2518160045146942
+            ],
+            "position_si": 1e-05
+          },
+          "joint_drawersD_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_door_01_joint_00": {
+            "limits_si": [
+              0.0,
+              1.5707963267948966
+            ],
+            "position_si": 1e-05
+          }
+        },
         "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
         "up_axis": "Z",
         "bounds_m": [
           [
@@ -1949,10 +2015,9 @@
           "/RootNode/Geometry/drawersB_01_obj_01/drawersB_01_mesh_01": "sdf",
           "/RootNode/Geometry/drawersC_01_obj_01/drawersC_01_mesh_01": "sdf"
         },
-        "native_mdl_modules": [],
-        "kilograms_per_unit": 1.0
+        "native_mdl_modules": []
       },
-      "prepared_sha256": "30d0bb5ac11bfbc78eea11208706df38063900c275acec6a316ca9ff8f35e640"
+      "prepared_sha256": "f077a3da9d4e183591a74ff5b4e6c77779e9a62832d3c34d8dad72eadd3f12dc"
     }
   },
   "inspector": "OpenUSD 25.11; source inspection only, not PhysX execution"

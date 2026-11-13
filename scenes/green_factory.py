@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_scene(cache):
     import isaaclab.sim as sim
-    from isaaclab_physx.sim.schemas import PhysxArticulationCfg, PhysxRigidBodyCfg
+    from isaaclab_physx.sim.schemas import PhysxArticulationCfg, PhysxCollisionCfg, PhysxRigidBodyCfg
     from isaaclab_arena.assets.object import Object
     from isaaclab_arena.assets.object_type import ObjectType
     from isaaclab_arena.scene.scene import Scene
@@ -26,14 +26,15 @@ def make_scene(cache):
         if hashlib.sha256(prepared.read_bytes()).hexdigest() != record['prepared_sha256']:
             raise ValueError(f'{name}: prepared reference layer hash mismatch')
         assembly = len(record['inspection']['rigid_bodies']) > 1
-        addons = {'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True,
-                  'rigid_props': {'/.*': [PhysxRigidBodyCfg(enable_ccd=True)]}}
+        addons = {'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=16, solver_velocity_iteration_count=4)]}
         if assembly:
-            addons.update(articulation_props={'': [PhysxArticulationCfg(enabled_self_collisions=False)]},
+            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=16, solver_velocity_iteration_count=4)]},
                           fix_root_link=(name == 'workbench'))
         item = Object(name=name, usd_path=str(prepared),
                       object_type=ObjectType.ARTICULATION if assembly else ObjectType.RIGID,
                       spawn_cfg_addon=addons)
+        if assembly:
+            item.object_cfg.init_state.joint_pos = {n: j['position_si'] for n, j in record['inspection']['initial_joints'].items()}
         low, high = item.get_bounding_box().get_axis_aligned_bounds()
         low, high = low[0].tolist(), high[0].tolist()
         if name == 'workbench':
