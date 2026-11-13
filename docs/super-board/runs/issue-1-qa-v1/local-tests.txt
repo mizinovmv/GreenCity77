@@ -1,0 +1,14 @@
+test_corrupt_archive_cannot_create_runtime (test_runtime_provisioning.ProvisioningTests) ... ok
+test_git_transport_is_scoped_and_preserves_caller_config (test_runtime_provisioning.ProvisioningTests) ... ok
+test_installer_does_not_overlap_or_replace_evidence (test_runtime_provisioning.ProvisioningTests) ... ok
+test_installer_records_failure_exit (test_runtime_provisioning.ProvisioningTests) ... ok
+test_changed_policy_source_rejected_before_sync (test_runtime_qa.RuntimeQATests) ... ok
+test_corrupt_archives_preserve_existing_runtime (test_runtime_qa.RuntimeQATests) ... ok
+test_original_lock_preserved_and_sync_failure_never_claims_validation (test_runtime_qa.RuntimeQATests) ... ok
+test_tampered_lock_rejected_before_sync_without_overwrite (test_runtime_qa.RuntimeQATests) ... ok
+test_wrong_lab_version_rejected_even_with_valid_manifest (test_runtime_qa.RuntimeQATests) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.218s
+
+OK

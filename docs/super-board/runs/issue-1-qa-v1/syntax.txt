@@ -1,0 +1,12 @@
+BASH_SYNTAX_OK scripts/setup_mlrig.sh
+BASH_SYNTAX_OK scripts/bootstrap_mlrig_runtime.sh
+BASH_SYNTAX_OK scripts/provision_mlrig_sources.sh
+BASH_SYNTAX_OK docs/super-board/runs/issue-1-qa-v1/smoke-launcher.sh
+PYTHON_SYNTAX_OK scripts/cache_arena_smoke_assets.py
+PYTHON_SYNTAX_OK tests/test_runtime_provisioning.py
+PYTHON_SYNTAX_OK tests/test_runtime_qa.py
+PYTHON_SYNTAX_OK docs/super-board/runs/issue-1-qa-v1/audit.py
+PYTHON_SYNTAX_OK docs/super-board/runs/issue-1-qa-v1/sensitivity.py
+EMBEDDED_PYTHON_OK PY
+EMBEDDED_PYTHON_OK SMOKE
+JSON_SYNTAX_OK configs/green_factory_collect.json (read-only)
