@@ -25,3 +25,11 @@ Added #10 to prepare/audit the actual Green robot asset independently of runtime
 installation. #2 consumes that prepared asset and #1's runtime for USD/Arena
 integration and physics. Worker capacity raised from 2 to 3 for this independent
 source task; no existing job was replaced or restarted.
+
+User changed the task to ready-made assets from nvidia/simready-assets.
+New scope is tool kitting: 10-metre Green walk, rubber mallet, combination pliers,
+Phillips screwdriver and adjustable wrench into an open crate. Selected six
+package/root IDs at revision 7879e0e50423290300ac20ecd6e727325f680b60 are in
+docs/task-spec.md. Prior fruit/drill/YCB task is superseded. PR #8's Scene Builder
+owns adapting the executable task config and implementation. Runtime and robot
+preparation remain required and their scopes do not change.
