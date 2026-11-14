@@ -14,7 +14,7 @@ wrist8/6/5/.3, neck/fingers3/4/20/1. Passive mimic gains remain zero.
 These intentionally restrict the URDF's placeholder1e7 bounds; mass~81kg suggests
 leg support moments of tens of Nm. They are conservative simulation hypotheses,
 not measured hardware ratings. Retune only with retained torque/contact evidence.
-Pelvis .905m follows sole FK; mesh contacts need runtime. Finger action scale=.02, others=.25; all41 leader channels remain.
+Articulation root starts .905m; fixed root→pelvis offset is (.006,.00005,.149122)m. Actual contacts are measured; IK includes this fixed joint. Finger action scale=.02, others=.25; all41 leader channels remain.
 
 Inspect tmux/PIDs/GPU first. Set GREEN_PHYSICS_HANDOFF, GREEN_CODE_ROOT and a new
 external GREEN_RUN_ROOT. In a unique remote tmux run `bash scripts/run_green_training.sh
@@ -25,4 +25,4 @@ Weights/configs remain under external logs/rsl_rl/green_walk_fresh_physx.
 After training use the same launcher with `eval --checkpoint /absolute/model.pt --output /external/rollouts.json --seeds 17 43 91 --visualizer none --device cuda:0`.
 Evaluation freezes each first-episode outcome, captures pre-reset physics, requires
 10m forward displacement and repeated contacts on both actual ankle-roll bodies.
-Report/digest and rejection precede Kit teardown. External balance-r28 failed3.300s during crouch; coordinated joint-target slew is under test in r29, not accepted locomotion. Native play needs --train_env_cfg (terrain-free task); video preflight is not walking proof.
+Report/digest and rejection precede Kit teardown. External r31 falls11.484s; r33 holds16.005s but lifts only3.75mm and correctly fails. Strict simultaneous airborne-support gate rejects both; r35 contact-gated stepping is experimental. Native play needs --train_env_cfg (terrain-free task); video preflight is not walking proof.
