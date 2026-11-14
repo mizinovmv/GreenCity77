@@ -1,0 +1,20 @@
+KILLED drop-manifest-check
+FAIL: test_changed_policy_source_rejected_before_sync (test_runtime_qa.RuntimeQATests)
+FAIL: test_tampered_lock_rejected_before_sync_without_overwrite (test_runtime_qa.RuntimeQATests)
+FAILED (failures=2)
+KILLED accept-wrong-lab
+FAIL: test_wrong_lab_version_rejected_even_with_valid_manifest (test_runtime_qa.RuntimeQATests)
+FAILED (failures=1)
+KILLED unfreeze-sync
+FAIL: test_original_lock_preserved_and_sync_failure_never_claims_validation (test_runtime_qa.RuntimeQATests)
+FAILED (failures=1)
+KILLED lose-exit-status
+FAIL: test_changed_policy_source_rejected_before_sync (test_runtime_qa.RuntimeQATests)
+FAIL: test_original_lock_preserved_and_sync_failure_never_claims_validation (test_runtime_qa.RuntimeQATests)
+FAIL: test_tampered_lock_rejected_before_sync_without_overwrite (test_runtime_qa.RuntimeQATests)
+FAIL: test_wrong_lab_version_rejected_even_with_valid_manifest (test_runtime_qa.RuntimeQATests)
+FAILED (failures=4)
+KILLED drop-archive-hashes
+FAIL: test_corrupt_archives_preserve_existing_runtime (test_runtime_qa.RuntimeQATests)
+FAILED (failures=1)
+SENSITIVITY_PASS: all five mutants rejected; product files unchanged
