@@ -354,3 +354,42 @@ these numerical values remain unchanged. The knurl's isolated Iyy reference
 is only an isolated-axis scale, not a full articulated Jacobian proof or
 measured hardware calibration. No joint lock, limit edit or velocity clamp
 is introduced. Exact current-head100env evidence remains required.
+
+
+## R112 rejection and active-integration candidate
+
+R112 at ded37c098a6cc7300efd0cd7f81cc5d298b73123 completed48001
+substeps,100env, exit1. Both final windows have2000 actual samples.
+Baseline raw-motion failures294 (mallet66, pliers68, PH2 75, wrench85);
+post failures293 (PH2 74, other counts unchanged).359 tools fail endpoint
+bounds in each phase; strict dwell containment fails. Contact measurement,
+real impulse/displacement and selected reset isolation pass. This is a
+rejected numerical experiment, not physical acceptance. Report SHA256:
+6b18fc0a0f098dd99d8cd2ced1aa468478be0d01e8895730333f8778e4760d62.
+All logs/snapshots and earlier failures remain on mlrig. Native all100 joint
+properties/friction match and scene minimum16 was read back.
+
+The next candidate restores scene minimum0 (effective actor32/4). It changes
+only numerical automatic-deactivation energy thresholds to0m²/s² for rigid
+bodies and articulation roots, and observes24s per phase. Geometry, source
+joints/inertias, materials and bearing friction remain unchanged. Native USD
+readback of both kinds of threshold is required before stepping. No sleep
+call, velocity write/clamp, link lock or per-link gate mask is introduced.
+The strict raw .01m/s/.05rad/s gates still apply at every substep of the
+last1s, plus the same source-vertex containment/support/reset checks.
+
+This isolates a hypothesis, not a proven SDK defect: R110 env67 knurl raw
+angular peak .295742rad/s coexists with pose-derived peak .00149879rad/s
+and orientation extent7.49394e-7rad in that window. In contrast, env86 has
+actual whole-body motion and only settles in the later24s window. The24s
+horizon follows that observed decay; waiting alone did not fix env67 in
+R110. Disabling automatic deactivation tests continued active integration;
+it does not waive raw velocity failures. Articulation link-level sleep
+queries cannot establish whether the articulation as a whole is active.
+
+Docs: [PhysX articulation sleep semantics](https://nvidia-omniverse.github.io/PhysX/physx/5.8.0/docs/Articulations.html)
+places sleep settings on the articulation and says links have no individual
+sleep state. Pinned Lab schemas_cfg.py exposes sleep_threshold in mass-
+normalized energy units for both PhysxRigidBodyCfg and PhysxArticulationCfg.
+The runtime experiment, rather than documentation alone, must establish
+whether this candidate resolves the measured residual. No100env PASS yet.

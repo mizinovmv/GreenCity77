@@ -19,6 +19,7 @@ def make_scene(cache):
     audit = json.loads((ROOT / 'configs/factory_asset_sources.generated.json').read_text())
     model = audit['contact_profile']
     runtime = json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']
+    sleep_energy = runtime.get('automatic_sleep_threshold_m2_s2')
     if hashlib.sha256((cache / 'arena/contact_profile.usda').read_bytes()).hexdigest() != model['usd_sha256']:
         raise ValueError('Contact profile hash mismatch')
     assets = [Object(name='floor', object_type=ObjectType.BASE,
@@ -31,9 +32,9 @@ def make_scene(cache):
         if hashlib.sha256(prepared.read_bytes()).hexdigest() != record['prepared_sha256']:
             raise ValueError(f'{name}: prepared reference layer hash mismatch')
         assembly = len(record['inspection']['rigid_bodies']) > 1
-        addons = {'activate_contact_sensors': False, 'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]}
+        addons = {'activate_contact_sensors': False, 'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(sleep_threshold=sleep_energy, solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]}
         if assembly:
-            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]},
+            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(sleep_threshold=sleep_energy, enabled_self_collisions=False, solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]},
                           fix_root_link=(name == 'workbench'))
         item = Object(name=name, usd_path=str(prepared),
                       object_type=ObjectType.ARTICULATION if assembly else ObjectType.RIGID,

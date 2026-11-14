@@ -26,7 +26,9 @@ try:
     dt = simulation.cfg.dt
     scene.update(dt)
     initial = scene.get_state(is_relative=True)
-    for _ in range(round(12 / dt)):
+    import json
+    horizon = json.loads((Path(__file__).resolve().parents[1] / 'configs/green_factory_collect.json').read_text())['runtime'].get('scene_settle_duration_s', 12.)
+    for _ in range(round(horizon / dt)):
         scene.write_data_to_sim()
         simulation.step()
         scene.update(dt)

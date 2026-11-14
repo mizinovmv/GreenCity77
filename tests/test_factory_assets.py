@@ -55,7 +55,8 @@ class TaskContractTests(unittest.TestCase):
         profile = json.loads((root / 'configs/factory_contact_profile.generated.json').read_text())
         self.assertEqual(config['runtime']['physics_dt_s'], profile['dt_s'])
         for key in ['solver_position_iterations', 'solver_velocity_iterations', 'solver_min_velocity_iterations',
-                    'gpu_collision_stack_size_bytes', 'friction_correlation_distance_m']:
+                    'gpu_collision_stack_size_bytes', 'friction_correlation_distance_m',
+                    'automatic_sleep_threshold_m2_s2', 'scene_settle_duration_s']:
             self.assertEqual(config['runtime'][key], profile[key], key)
         task = config['task']
         self.assertEqual(set(task['objects']), {'rubber_mallet', 'combination_pliers', 'phillips_screwdriver', 'adjustable_wrench'})
