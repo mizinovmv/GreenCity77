@@ -49,7 +49,7 @@ with SimulationAppContext(args):
     from green_task.guard import RolloutGuard, ForbiddenWrite
     from green_task.task import CollectionRuntime
     from green_task.scope import ClosedScopeCertificate, OwnedJointDriver, callable_id
-    from green_probe.profiling import ProfiledCertificate, measured, TIMINGS, candidate_inventory, controller_entrypoints
+    from green_probe.profiling import ProfiledCertificate, measured, TIMINGS, candidate_inventory, controller_entrypoints, step_with_targets
     from green_probe.ik import SealedIKPort
     from green_probe.audit import drive_audit, _values
     from green_probe.rotor import configure_rotors, REFERENCE_SHA256
@@ -380,10 +380,8 @@ with SimulationAppContext(args):
             probe.palm_impulses = [0.,0.]
             probe.bench_loads = [[],[]]
             approach_started = not args.hold and args.mode in ('palm','full') and step >= (8 if args.mode=='palm' else 1)
-            if args.mode == 'palm' and not args.hold:
-                previous_targets = port.targets(observation).detach().clone()
             try:
-                measured('driver.step', driver.step, observation)
+                _, previous_targets = measured('driver.step', step_with_targets, driver, observation)
             except Exception as error:
                 try:
                     assert controller_entrypoints(port)==manifest['inventory']['controller_entrypoints']

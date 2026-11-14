@@ -18,6 +18,13 @@ def measured(name, function, *args, **kwargs):
         TIMINGS[name]['seconds'] += perf_counter() - started
 
 
+def step_with_targets(driver, observation):
+    """Use the checked invocation once; retain the targets actually processed by Lab."""
+    from green_task.observations import tensor
+    result = driver.step(observation)
+    return result, tensor(driver.term.processed_actions).detach().clone()
+
+
 def controller_entrypoints(port):
     from green_task.scope import SealedMLPPort
     from green_probe.ik import SealedIKPort
