@@ -8,8 +8,8 @@ external dependency: issue2/logs/green-20261114T000149Z-100032.source.
 Exact embodiment/inputs hashes are pinned in handoff.py and the external handoff.
 The handoff records source/log hashes, exit status, residual, backend, solver, dt and GPU0 release.
 
-Simulation actuator assumptions (Nm, rad/s, Kp, Kd): hip/knee120/6/60/4,
-ankle60/6/40/3, torso80/4/60/4, shoulder/elbow35/6/20/1,
+Simulation actuator assumptions (Nm, rad/s, Kp, Kd): hip/knee120/6/1000/60,
+ankle60/6/1000/50, torso80/4/300/20, shoulder/elbow35/6/20/1,
 wrist8/6/5/.3, neck/fingers3/4/20/1. Passive mimic gains remain zero.
 These intentionally restrict the URDF's placeholder1e7 bounds; mass~81kg suggests
 leg support moments of tens of Nm. They are conservative simulation hypotheses,
@@ -25,4 +25,4 @@ Weights/configs remain under external logs/rsl_rl/green_walk_fresh_physx.
 After training use the same launcher with `eval --checkpoint /absolute/model.pt --output /external/rollouts.json --seeds 17 43 91 --visualizer none --device cuda:0`.
 Evaluation freezes each first-episode outcome, captures pre-reset physics, requires
 10m forward displacement and repeated contacts on both actual ankle-roll bodies.
-Report metrics and checkpoint digest before Kit teardown; reject any failed seed before closing.
+Report/digest and rejection precede Kit teardown. Native play needs --train_env_cfg (terrain-free task); video preflight is not walking proof.

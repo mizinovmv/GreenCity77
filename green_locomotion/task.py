@@ -115,11 +115,11 @@ def make_env(cfg, **kwargs):
     for name, drive in cfg.scene.robot.actuators.items():
         # Conservative simulation assumptions; URDF's 1e7 caps are placeholders.
         if 'hip' in name or 'knee' in name:
-            torque, speed, kp, kd = 120., 6., 60., 4.
+            torque, speed, kp, kd = 120., 6., 1000., 60.
         elif 'ankle' in name:
-            torque, speed, kp, kd = 60., 6., 40., 3.
+            torque, speed, kp, kd = 60., 6., 1000., 50.
         elif 'waist' in name or 'torso' in name:
-            torque, speed, kp, kd = 80., 4., 60., 4.
+            torque, speed, kp, kd = 80., 4., 300., 20.
         elif 'shoulder' in name or 'elbow' in name:
             torque, speed, kp, kd = 35., 6., 20., 1.
         elif 'wrist' in name:
