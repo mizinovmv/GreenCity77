@@ -1,0 +1,19 @@
+test_failure_is_sticky_until_reset (test_episode.EpisodeTests) ... ok
+test_hand_extent_speed_and_fallout_clear_dwell (test_episode.EpisodeTests) ... ok
+test_missing_nonfinite_and_bad_dt_cannot_succeed (test_episode.EpisodeTests) ... ok
+test_positive_dwell_handles_extreme_finite_time_ratios (test_episode.EpisodeTests) ... ok
+test_tools_do_not_accumulate_individual_completion (test_episode.EpisodeTests) ... ok
+test_two_environments_reset_and_horizontal_distance (test_episode.EpisodeTests) ... ok
+test_walk_gate_and_simultaneous_dwell (test_episode.EpisodeTests) ... ok
+test_every_tool_and_face_release_norm_and_streak_restart (test_episode_qa.IndependentEpisodeQA) ... ok
+test_invalid_flags_data_and_dt_fail_closed_until_reset (test_episode_qa.IndependentEpisodeQA) ... ok
+test_no_individual_tool_completion_history (test_episode_qa.IndependentEpisodeQA) ... ok
+test_phase_gate_net_displacement_and_round_up (test_episode_qa.IndependentEpisodeQA) ... ok
+test_reset_isolates_origin_dt_failure_and_dwell (test_episode_qa.IndependentEpisodeQA) ... ok
+test_finite_extremes_keep_predicate_and_environment_isolation (test_episode_qa.TimingRecheckQA) ... ok
+test_literal_step_counts_integer_float_and_near_integral (test_episode_qa.TimingRecheckQA) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.100s
+
+OK
