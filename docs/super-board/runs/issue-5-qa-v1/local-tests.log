@@ -1,0 +1,41 @@
+test_clearance_then_landing_and_alternation (test_forward_evidence.GaitEvidenceTests) ... ok
+test_fall_is_terminal_and_environments_are_independent (test_forward_evidence.GaitEvidenceTests) ... ok
+test_forward_resume_keeps_own_digest_guard_and_native_task (test_forward_evidence.GaitEvidenceTests) ... ok
+test_forward_training_requires_explicit_bounded_updates (test_forward_evidence.GaitEvidenceTests) ... ok
+test_initial_air_gap_does_not_hide_later_ground_referenced_step (test_forward_evidence.GaitEvidenceTests) ... ok
+test_new_episode_cannot_inherit_previous_displacement_or_steps (test_forward_evidence.GaitEvidenceTests) ... ok
+test_nonfinite_state_cannot_recover_into_acceptance (test_forward_evidence.GaitEvidenceTests) ... ok
+test_report_is_a_snapshot_not_a_live_view_of_future_steps (test_forward_evidence.GaitEvidenceTests) ... ok
+test_sliding_stance_is_not_a_step (test_forward_evidence.GaitEvidenceTests) ... ok
+test_step_events_retain_lift_and_landing_time (test_forward_evidence.GaitEvidenceTests) ... ok
+test_ten_metres_requires_upright_alternating_steps (test_forward_evidence.GaitEvidenceTests) ... ok
+test_unsteady_flight_cannot_count_as_stable_step (test_forward_evidence.GaitEvidenceTests) ... ok
+test_clearance_below_15mm_is_not_a_step (test_gait_boundaries.GaitBoundaryTests) ... ok
+test_new_episode_does_not_inherit_a_pending_swing (test_gait_boundaries.GaitBoundaryTests) ... ok
+test_unload_shorter_than_66ms_is_not_a_step (test_gait_boundaries.GaitBoundaryTests) ... ok
+test_failed_rollouts_saved_before_rejection (test_green_locomotion.EvidenceTests) ... ok
+test_isolation_and_contact_requirement (test_green_locomotion.EvidenceTests) ... ok
+test_reset_cannot_accumulate_ten_metres (test_green_locomotion.EvidenceTests) ... ok
+test_tampered_snapshot_rejected (test_green_locomotion.EvidenceTests) ... ok
+test_batch100_selected_reset_and_reference_handoff (test_old_wbc.OldWBCTest) ... skipped 'requires frozen authorized WBC artifacts'
+test_native_owner_routes25body_and16direct_targets_and_selected_reset (test_old_wbc.OldWBCTest) ... skipped 'requires frozen authorized WBC artifacts'
+test_same_batch_survivors_are_independent_of_env1_and_reset (test_old_wbc.OldWBCTest) ... skipped 'requires frozen authorized WBC artifacts'
+test_unmodified_source_sequential_parity (test_old_wbc.OldWBCTest) ... skipped 'requires frozen authorized WBC artifacts'
+test_handoff_tracks_native_target_from_either_gait_arm_phase (test_old_wbc.ProofGateTest) ... ok
+test_selected_reset_grace_does_not_exempt_survivor (test_old_wbc.ProofGateTest) ... ok
+test_bad_runtime_persisted_before_failure (test_standing_resume.StandingResumeTests) ... ok
+test_cli_override_rejected (test_standing_resume.StandingResumeTests) ... ok
+test_matching_owned_checkpoint (test_standing_resume.StandingResumeTests) ... ok
+test_old_or_other_model_rejected (test_standing_resume.StandingResumeTests) ... ok
+test_resolved_environment_count_guard (test_standing_resume.StandingResumeTests) ... ok
+test_standing_record_never_claims_walking (test_standing_resume.StandingResumeTests) ... ok
+test_tamper_rejected (test_standing_resume.StandingResumeTests) ... ok
+test_unmeasured_large_allocation_rejected (test_standing_resume.StandingResumeTests) ... ok
+test_bounded_smooth_reference_and_alternating_knee_lift (test_step_reference.StepReferenceTests) ... ok
+test_slow_support_transfer_preserves_alternating_bounded_leg_targets (test_step_reference.StepReferenceTests) ... ok
+test_starts_at_standing_and_does_not_drive_upper_body (test_step_reference.StepReferenceTests) ... ok
+
+----------------------------------------------------------------------
+Ran 36 tests in 0.029s
+
+OK (skipped=4)
