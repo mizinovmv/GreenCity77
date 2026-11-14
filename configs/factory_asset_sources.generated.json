@@ -17,7 +17,7 @@
     },
     "validation_status": "Candidate contact-model configuration; acceptance tracked by current-head Build/QA evidence in issue3/PR8, not implied by metadata",
     "assumptions": [
-      "Cardboard implicit force spring20kN/m, damping300Ns/m: submillimetre load deflection and near-critical/overdamped normal contact; not measured material identification.",
+      "Cardboard implicit force spring20kN/m, damping300Ns/m: unmeasured contact model. R89 rigid PH2/box fastest normal-block modal mass about0.01496kg implies strongly overdamped reference mode; no full articulated damping identification.",
       "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",
       "Knurl2mNm static/1.5mNm kinetic/.2mNm*s viscous: conservative passive thread/bearing resistance, requires torque-above-breakaway wake test."
     ],
