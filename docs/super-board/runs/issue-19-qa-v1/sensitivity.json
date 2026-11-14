@@ -1,0 +1,46 @@
+{
+  "mutations": [
+    {
+      "mutation": "neighbor-temporal-reset",
+      "red": true,
+      "failures": [
+        "FAIL: test_selected_reset_preserves_positive_neighbor_dwell_and_report_reads (test_green_temporal_reset_qa.TemporalIsolationTests.test_selected_reset_preserves_positive_neighbor_dwell_and_report_reads)",
+        "FAILED (failures=1)"
+      ]
+    },
+    {
+      "mutation": "duplicate-dwell",
+      "red": true,
+      "failures": [
+        "FAIL: test_release_dwell_is_per_environment_and_repeated_reads_add_nothing (test_green_probe_qa.IndependentAcceptanceTests.test_release_dwell_is_per_environment_and_repeated_reads_add_nothing)",
+        "FAILED (failures=1)"
+      ]
+    },
+    {
+      "mutation": "incomplete-window",
+      "red": true,
+      "failures": [
+        "FAIL: test_incomplete_or_invalid_window_cannot_reuse_earlier_touch (test_green_probe_qa.IndependentAcceptanceTests.test_incomplete_or_invalid_window_cannot_reuse_earlier_touch) (field='coverage')",
+        "FAILED (failures=1)"
+      ]
+    },
+    {
+      "mutation": "neighbor-contact-reset",
+      "red": true,
+      "failures": [
+        "FAIL: test_selected_native_contact_reset_preserves_survivor_and_clock (test_green_probe_qa.IndependentAcceptanceTests.test_selected_native_contact_reset_preserves_survivor_and_clock)",
+        "FAILED (failures=1)"
+      ]
+    },
+    {
+      "mutation": "partial-hand-separation",
+      "red": true,
+      "failures": [
+        "FAIL: test_one_near_descendant_or_nonfinite_geometry_vetoes_release_only_locally (test_green_probe_qa.IndependentAcceptanceTests.test_one_near_descendant_or_nonfinite_geometry_vetoes_release_only_locally)",
+        "FAILED (failures=1)"
+      ]
+    }
+  ],
+  "restored_green": true,
+  "clean_output": "...../home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/torch/jit/_script.py:1488: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.\n  warnings.warn(\n.\n----------------------------------------------------------------------\nRan 6 tests in 1.009s\n\nOK\n"
+}

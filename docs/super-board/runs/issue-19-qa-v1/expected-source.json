@@ -1,0 +1,31 @@
+{
+  "head": "e2a63cbf8ac9ac4690d88b215eeec77de141142e",
+  "adapter": "90b434d8cf40ed7580af764fab72937b0f1e3774",
+  "owned": {
+    "green_probe/assess.py": "e6391503ecd9b705420105d4a24bbe058cbda22f50b82a8a13699adf9e336de2",
+    "green_probe/audit.py": "0f7d02d5907994e8328575eb8b1a32d3c8180d83408ddf29dbccdb1a2c71edcc",
+    "green_probe/capture.py": "9399c4aed4e5845944d64a7239759bbaea8c5494c25f15a2396f12345283b913",
+    "green_probe/collision.py": "6c76bad7355c5786dd120ffd064bd295c1005ba86477848b45f17ba06a4e42f7",
+    "green_probe/controller.py": "e3aa06d4b3944f6578d9f245d10bd46cc5e9fa5e9fd429d67926f655a5a71772",
+    "green_probe/ik.py": "33f833cc769ba5e07f1cb810a499a5361d557d0b3a1d929ec70e39022b167cd0",
+    "green_probe/limits.py": "edb48aab41caae8dff5c48656e70ab5c025be1e05095d927fd2de0f7e4b31ff1",
+    "green_probe/material.py": "fcc4141f9e29ae158fbea5376482a4bfb0bd333d6e79f8b655259d1bd4efcaa7",
+    "green_probe/profiling.py": "bf6e8e65b61fbc31e1fbc5c676a92ffa571b5d62884096738e131e279084cb21",
+    "green_probe/rotor.py": "14eeef4896b1586e39c5ffd01e83a4584c3b783cd382a03cca1f2baa31bb0086",
+    "scripts/probe_green_contact.py": "14abadcfce62f896f3a9f0f3001b494714d233bfb3c59f55d17835d33a13943f",
+    "tests/test_green_collision.py": "d5431a1ddda7d5f1a3188b2ebdef9cff58167672f88cd614716f2e967cc18c5c",
+    "tests/test_green_command_limits.py": "0391ac1f8d5c2fb575cab2abaf6d49b6be1f4e36a05c7351118e4da41022b3d6",
+    "tests/test_green_palm_ik.py": "5cc38e2a1490133de55b61d2841e5bd13b9c00ad13288c759dbc558d8a795d5b",
+    "tests/test_green_probe.py": "e34c723a711144ee970f116d6d0825d6ced8187dcb4399a47cb2eb3e2d870954",
+    "tests/test_green_rotor.py": "b92572e67296723c7a5d907f88ece8c59c7ad430e0dbef1a3e36c1a31226e39e",
+    "tests/test_green_scope.py": "5b3518632aea66794ad4414725dbc2144f02237f1f7ae0a356e80ac2602a85b6"
+  },
+  "adapter_files": {
+    "green_task/contacts.py": "4df16a4bbef62a179d4cee691df3d43e15b3849bd0c7b5e138a59120b270da8a",
+    "green_task/guard.py": "5930099e3c9ea88e20a14d0a32f68cd0d19f376b825f551b0da9576c35baad34",
+    "green_task/native.py": "44646a192da65f2a706af4fdac368441a972319d1ef17c8c8f5f5548620ee457",
+    "green_task/observations.py": "f690c1a5bde6387015e793a04209e7f5d506a74c7b14ae8d96892c194e102a23",
+    "green_task/scope.py": "2c573ff6ae5c520fcd7e534a85a0fbec078fa70dc3851e1ce6d43988dd273efc",
+    "green_task/task.py": "27aecf755681513d1d950d3c0f6df40603d64087791bbfa7401917788def76ea"
+  }
+}
