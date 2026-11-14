@@ -57,7 +57,7 @@ class TaskContractTests(unittest.TestCase):
         task = config['task']
         self.assertEqual(set(task['objects']), {'rubber_mallet', 'combination_pliers', 'phillips_screwdriver', 'adjustable_wrench'})
         self.assertEqual(task['destination'], 'crate')
-        self.assertEqual(config['runtime']['num_envs'], 100)
+        self.assertEqual((config['runtime']['num_envs'], config['runtime']['env_spacing_m']), (100, 25.0))
         boundary = json.loads((root / 'configs/container_boundary.generated.json').read_text())
         self.assertEqual(config['asset_source']['assets']['crate']['package'], boundary['package'])
         self.assertGreater(boundary['opening_xy_m'][0], .3941)

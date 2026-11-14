@@ -60,4 +60,4 @@ def make_scene(cache):
 
 def builder_configuration():
     from isaaclab_arena.environments.arena_env_builder_cfg import ArenaEnvBuilderCfg
-    return ArenaEnvBuilderCfg(num_envs=100, env_spacing=20, solve_relations=False)
+    return ArenaEnvBuilderCfg(num_envs=100, env_spacing=json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']['env_spacing_m'], solve_relations=False)
