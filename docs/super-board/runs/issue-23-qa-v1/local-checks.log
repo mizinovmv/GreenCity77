@@ -1,0 +1,7 @@
+........................ssss..................s.........
+----------------------------------------------------------------------
+Ran 56 tests in 1.232s
+
+OK (skipped=5)
+{"prepared_urdf": "/tmp/tmpajb296tx/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
+Changed Python/JSON syntax PASS
