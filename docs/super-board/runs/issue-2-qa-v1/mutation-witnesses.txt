@@ -1,0 +1,75 @@
+MUTATION skip_hash_rejection exit=1
+test_impossible_mimic_limits_abort_reset_pose (test_green_inputs_qa.QAGreenInputsTests) ... ok
+test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) ... test_missing_mesh_is_not_silently_ignored (test_green_inputs_qa.QAGreenInputsTests) ... ok
+test_negative_gearing_restricts_leader_before_reset (test_green_inputs_qa.QAGreenInputsTests) ... ok
+
+======================================================================
+ERROR: test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) (path='robot.urdf')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp3bnnkzj0/test_green_inputs_qa.py", line 65, in test_load_rejects_changed_sentinel_input_and_output
+    inputs.load_inputs()
+  File "/tmp/tmp3bnnkzj0/green_arena/inputs.py", line 30, in load_inputs
+    return ET.parse(URDF).getroot()
+  File "/usr/lib/python3.10/xml/etree/ElementTree.py", line 1222, in parse
+    tree.parse(source, parser)
+  File "/usr/lib/python3.10/xml/etree/ElementTree.py", line 580, in parse
+    self._root = parser._parse_whole(source)
+xml.etree.ElementTree.ParseError: syntax error: line 1, column 0
+
+======================================================================
+FAIL: test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) (path='mesh.stl')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp3bnnkzj0/test_green_inputs_qa.py", line 64, in test_load_rejects_changed_sentinel_input_and_output
+    with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, message):
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) (path='robot.usda')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp3bnnkzj0/test_green_inputs_qa.py", line 64, in test_load_rejects_changed_sentinel_input_and_output
+    with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.005s
+
+FAILED (failures=2, errors=1)
+
+MUTATION drop_negative_gearing_bound exit=1 (compiled successfully)
+test_negative_gearing_restricts_leader_before_reset (test_green_inputs_qa.QAGreenInputsTests) ... ERROR
+
+======================================================================
+ERROR: test_negative_gearing_restricts_leader_before_reset (test_green_inputs_qa.QAGreenInputsTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmpr56odb4i/test_green_inputs_qa.py", line 26, in test_negative_gearing_restricts_leader_before_reset
+    pose = inputs.initial_positions(robot_xml((0, 3), (0, 1), -2, 3))
+  File "/tmp/tmpr56odb4i/green_arena/inputs.py", line 46, in initial_positions
+    raise ValueError('Incompatible mimic limits')
+ValueError: Incompatible mimic limits
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)
+
+MUTATION ignore_audit_sentinel exit=1
+test_impossible_mimic_limits_abort_reset_pose (test_green_inputs_qa.QAGreenInputsTests) ... ok
+test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) ... test_missing_mesh_is_not_silently_ignored (test_green_inputs_qa.QAGreenInputsTests) ... ok
+test_negative_gearing_restricts_leader_before_reset (test_green_inputs_qa.QAGreenInputsTests) ... ok
+
+======================================================================
+FAIL: test_load_rejects_changed_sentinel_input_and_output (test_green_inputs_qa.QAGreenInputsTests) (path='audit.pass')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tmp5cy6wxwz/test_green_inputs_qa.py", line 64, in test_load_rejects_changed_sentinel_input_and_output
+    with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.004s
+
+FAILED (failures=1)
