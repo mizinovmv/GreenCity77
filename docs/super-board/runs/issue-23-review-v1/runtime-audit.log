@@ -1,0 +1,53 @@
+PINNED_INPUTS_VERIFIED {"/home/mmv/isaac_lab_arena/issue14/audited-v6/conversion.json": "88c43ea6434dd6b9f38616a603a62c25375a22d4ed17f3b3ce1023494ebd2e59", "/home/mmv/isaac_lab_arena/issue14/audited-v6/green_arena/green_arena.usda": "a51a429fe3d2f8cb809421302d2db1b97485c5578906cf6d86038cb8531b4c88", "/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf": "f7a8e1b4b0c7dfaca6553fc3051f92fef4f5a258c4381cca0438d1603c1086f2"}
+{
+  "verdict": "PASS",
+  "controls": 350,
+  "all_trace_fields_bitwise_equal": true,
+  "physical_fields_equal": [
+    "full_model",
+    "dt",
+    "decimation",
+    "physics_handoff",
+    "provenance",
+    "joint_names",
+    "leader_names",
+    "policy_to_native_names",
+    "drive_profile",
+    "native_joint_buffers",
+    "native_rotor_and_explicit_gains_verified",
+    "cooked_joint_frames",
+    "root_write_guards"
+  ],
+  "changes": [
+    "scene.ground.spawn.visual_material",
+    "scene.presentation_background_0",
+    "scene.presentation_background_1",
+    "scene.presentation_light_1",
+    "scene.presentation_light_2",
+    "scene.presentation_light_3",
+    "scene.sky_light.prim_path",
+    "scene.sky_light.spawn.color",
+    "scene.sky_light.spawn.intensity",
+    "sim.visualizer_cfgs",
+    "video_recorders"
+  ],
+  "displacement_m": [
+    2.330049514770508,
+    2.340653419494629
+  ],
+  "source_model_asset_pins": "verified actual bytes",
+  "evidence_sha256": {
+    "/home/mmv/isaac_lab_arena/issue23/runs/hero-r4/wbc-trace.jsonl": "fd52e9b018183c0ebac480f09679caa180f7c23f6955a45e8880644fc101d1bd",
+    "/home/mmv/isaac_lab_arena/issue5/runs/original-wbc-proof-r69/wbc-trace.jsonl": "e4b03fc7f123ea00968c81cd7fcd2fb6d3e6d752c37b8cb0047517f9fdffdcc9",
+    "/home/mmv/isaac_lab_arena/issue23/runs/hero-r4/wbc-result.json": "8345d754287dd2d416f487f627b7eb73283cbd132b26cbe127f829dc789c38b7",
+    "/home/mmv/isaac_lab_arena/issue23/runs/hero-r4/configuration-audit.json": "b803ca1addc9f945a2ac1e20fde56f6922c2e8a26f8134f1c38dd6b17f3b6f24"
+  },
+  "runtime": {
+    "arena": "12dd2bd73077ac3dd842202c74b152596a806014",
+    "lab": "e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4",
+    "manifest_files_checked": 6245,
+    "VERSION": "3.0.0",
+    "package": "28.0.0",
+    "sim": "6.2.0.0"
+  }
+}
