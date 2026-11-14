@@ -2,9 +2,9 @@
 
 Communicate with the user in Russian. The task is to install and use Isaac Lab 3.0
 on mlrig, add the actual GreenChallenge humanoid, and run 100 parallel factory
-simulations: walk 10 metres, then collect a banana, apple, drill and adjustable
-wrench into a basket. Collection order is unrestricted. All four must remain
-released and settled inside the basket at completion.
+simulations: walk 10 metres, then collect a rubber mallet, combination pliers, Phillips
+screwdriver and adjustable wrench into an open collection crate. Collection order is unrestricted. All four must remain
+released and settled inside the crate at completion.
 
 Only robot assets (geometry, joints, inertial properties) may be reused from
 `/home/mmv/dev/mmv-green-robotics/green_challenge_sim/assets/green_open_source`.
@@ -23,6 +23,17 @@ That source's root VERSION is 3.0.0; its Python package metadata version is
 28.0.0. Do not confuse these versions or upgrade dependencies arbitrarily.
 The pinned Arena lockfile uses Isaac Sim 6.2.0.0. Read upstream instructions
 and author-environment skill before implementing Arena integrations.
+
+## Current SimReady task (user update)
+
+The user changed the task to use ready-made assets from
+https://huggingface.co/datasets/nvidia/simready-assets . Use revision
+`7879e0e50423290300ac20ecd6e727325f680b60`. Exact chosen package/root IDs
+and acceptance criteria are in `docs/task-spec.md`. This supersedes the old
+banana/apple/drill/YCB asset set. Keep GreenChallenge, Lab 3.0, the 10-metre walk,
+real physical pickup/release, and 100 parallel environments. Scene Build #3 owns
+updating configs/green_factory_collect.json to this new specification; other
+workers must not restore the old object set while that PR is pending.
 
 ## Super Board
 

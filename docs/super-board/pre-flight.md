@@ -13,3 +13,5 @@ criterion requires simulator output on mlrig. The final run requires exactly
 100 active environments, measured walking and physical collection evidence.
 Do not count passive stepping, random actions, attachment hacks or teleportation
 as successful walking and collection. Record failures and success rates honestly.
+
+Current object-set specification: docs/task-spec.md (SimReady tool kitting).
