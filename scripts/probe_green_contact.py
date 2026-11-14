@@ -55,7 +55,7 @@ with SimulationAppContext(args):
     from green_probe.rotor import configure_rotors, REFERENCE_SHA256
     from green_probe.collision import CookedGeometry, CombinedGeometry, support_rays, world_bounds, tool_surface_points, lowest_left_contact
     from green_probe.material import configure_hand_material, material_audit
-    from green_probe.capture import configure_capture,prepare_capture,capture_sources,finish_capture
+    from green_probe.capture import configure_capture,prepare_capture,capture_sources,finish_capture,render_pose_audit
     from green_probe.limits import feasible_leader_limits, inward_command_bounds
     from green_probe.controller import make_controller, configure_drives, contact_stops
 
@@ -432,6 +432,8 @@ with SimulationAppContext(args):
                 no_robot_support=[not flag for flag in probe.brace_violations],bench_contact_telemetry=probe.bench_loads,
                 transmitted_contact=[{p:approach_started and probe.impulses[i][p]>1e-8 and probe.last_diagnostics[i]['hand_tool_contact'][p] for p in TOOL_PACKAGES.values()} for i in range(2)],
                 mimic_residual_rad=residuals, commanded_observation=observation.tolist())
+            if args.capture_video and step >= 40:
+                row['render_pose_audit'] = render_pose_audit(env,stage)
             rows.append(clean(row))
             measured('serialize', record_step, row)
             save('timings.json', TIMINGS)

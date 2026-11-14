@@ -105,15 +105,22 @@ def render_pose_audit(env,stage):
     from pxr import Usd,UsdPhysics
     from green_task.observations import tensor
     robot,report = env.scene['robot'],{}
+    from green_task.observations import TOOL_PACKAGES
     fabric = next(v for v in env.sim.visualizers if v.cfg.visualizer_type=='kit')._fabric.stage
-    for prim in Usd.PrimRange(stage.GetPrimAtPath('/World/envs/env_0/Robot')):
-        if prim.GetName() not in ('left_hand_base_link','right_hand_base_link','left_thumb_distal') or not prim.HasAPI(UsdPhysics.RigidBodyAPI):
+    for prim in Usd.PrimRange(stage.GetPrimAtPath('/World/envs/env_0')):
+        if not prim.HasAPI(UsdPhysics.RigidBodyAPI):
             continue
-        pose = tensor(robot.data.body_link_pose_w)[0,robot.body_names.index(prim.GetName())].tolist()
+        path = str(prim.GetPath())
+        asset = robot if '/Robot/' in path else next((env.scene[n] for n in TOOL_PACKAGES if path==f'/World/envs/env_0/{n}' or '/'+n+'/' in path),None)
+        if asset is None or (asset is robot and prim.GetName() not in ('left_hand_base_link','right_hand_base_link','left_thumb_distal')):
+            continue
+        pose = tensor(asset.data.body_link_pose_w)[0,asset.body_names.index(prim.GetName())].tolist()
         rendered = fabric.GetPrimAtPath(str(prim.GetPath()))
         attribute = rendered.GetAttribute('omni:fabric:worldMatrix')
         matrix = attribute.Get() if attribute else None
-        report[str(prim.GetPath())] = dict(physics_link_pose_W=pose,render_world_matrix=repr(matrix))
+        position = list(matrix.ExtractTranslation()) if matrix is not None else None
+        report[str(prim.GetPath())] = dict(physics_link_pose_W=pose,render_world_matrix=repr(matrix),
+            render_position_W=position,position_error_m=None if position is None else sum((a-b)**2 for a,b in zip(position,pose[:3]))**.5)
     return report
 
 
@@ -129,6 +136,8 @@ def finish_capture(env, output, rows, package):
         release = next((r for r in rows if r['step']>contact['step'] and r['evidence'][0]['released'][package] is True),None)
         assert release is not None
         for label,row in [('contact',contact),('separated',release),('dwell',rows[-1])]:
+            audit = row['render_pose_audit']
+            assert audit and all(v['position_error_m'] is not None and v['position_error_m']<1e-4 for v in audit.values()), 'Native/render pose mismatch at required frame'
             index = row['step']-offset
             assert 0<=index<len(recorder._frames), 'Required physical event outside native capture interval'
             name = f"{label}-step-{row['step']:04d}-env0.png"
