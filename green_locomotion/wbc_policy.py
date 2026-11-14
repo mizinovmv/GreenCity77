@@ -1,0 +1,59 @@
+"""Native leader-target owner: all25 WBC outputs plus16 wrist/finger targets."""
+import numpy as np
+from .old_wbc import GreenWBC, load_frozen, NATIVE_JOINT_MAP
+
+
+class NativeGreenWBC:
+    def __init__(self, env, freeze):
+        config, inference, self.provenance = load_frozen(freeze)
+        robot = env.scene['robot']
+        self.controller = GreenWBC(config, inference, env.num_envs)
+        if env.step_dt != self.controller.period:
+            raise ValueError('WBC requires explicit trained20ms period')
+        self.native_names = [NATIVE_JOINT_MAP.get(n, n) for n in self.controller.joint_names]
+        self.joint_ids = [robot.joint_names.index(n) for n in self.native_names]
+        self.leaders = list(env.cfg.actions.joints.joint_names)
+        if len(self.leaders) != 41 or not set(self.native_names).issubset(self.leaders):
+            raise ValueError('Expected full Green 41 leaders')
+        self.action_ids = [self.leaders.index(n) for n in self.native_names]
+        indices = [robot.joint_names.index(n) for n in self.leaders]
+        self.defaults = robot.data.default_joint_pos.torch.cpu().numpy()[:, indices].copy()
+        self.direct = self.defaults.copy()
+        self.limits = robot.data.joint_pos_limits.torch.cpu().numpy()[:, indices].copy()
+        self.last_targets = self.defaults.copy()
+        self.limit_clips = np.zeros(env.num_envs, np.int64)
+
+    def command(self, references, env_ids=None):
+        """WBC body refs use source commander convention; wrists/fingers physical radians."""
+        body = {n: v for n, v in references.items() if n in self.controller.command_names}
+        direct = {n: v for n, v in references.items() if n not in body}
+        ids = self.controller._ids(env_ids)
+        for name, value in direct.items():
+            if name not in self.leaders or name in self.native_names:
+                raise ValueError(f'Unknown direct wrist/finger target: {name}')
+            if not np.isfinite(value).all():
+                raise ValueError('Nonfinite direct target')
+        self.controller.command(body, ids)
+        for name, value in direct.items():
+            self.direct[ids, self.leaders.index(name)] = value
+
+    def reset(self, env_ids=None):
+        ids = self.controller._ids(env_ids)
+        self.controller.reset(ids)
+        self.direct[ids] = self.defaults[ids]
+        self.last_targets[ids] = self.defaults[ids]
+        self.limit_clips[ids] = 0
+
+    def action(self, env):
+        import torch
+        robot = env.scene['robot']
+        inputs = {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
+                  'dof_vel': robot.data.joint_vel.torch.cpu().numpy()[:, self.joint_ids],
+                  'projected_gravity': robot.data.projected_gravity_b.torch.cpu().numpy(),
+                  'base_ang_vel': robot.data.root_ang_vel_b.torch.cpu().numpy()}
+        targets = self.direct.copy()
+        targets[:, self.action_ids] = self.controller.step(inputs)
+        clipped = np.clip(targets, self.limits[:, :, 0], self.limits[:, :, 1])
+        self.limit_clips += np.any(clipped != targets, axis=1)
+        self.last_targets[:] = clipped
+        return torch.as_tensor(clipped, device=env.device)

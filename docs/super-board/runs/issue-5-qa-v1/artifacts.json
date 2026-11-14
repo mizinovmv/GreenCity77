@@ -1,0 +1,22 @@
+{
+  "r69": {
+    "remote_root": "/home/mmv/isaac_lab_arena/issue5/runs/original-wbc-proof-r69",
+    "sha256": {
+      "wbc-result.json": "f20bdba26f7004499a888d8a3dacefc5d61d546aaae7e2a4ac3cfe027252022d",
+      "wbc-trace.jsonl": "e4b03fc7f123ea00968c81cd7fcd2fb6d3e6d752c37b8cb0047517f9fdffdcc9",
+      "source.sha256": "48ce745074414491dc9395a0b377b981b0b790eb98d59d26e5d70ea3c84526b6",
+      "command.txt": "889def52832ba469d1b32b7cf24c763a97887c7d612e6e3919d4af60e8ae0fb4"
+    },
+    "command": "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/bin/python -m green_locomotion.probe_wbc --num_envs 2 --zero_seconds 2 --motion_seconds 90 --velocity .5 --ten_metre_proof --native_video --visualizer kit --device cuda:0 --kit_args=--/renderer/multiGpu/enabled=false "
+  },
+  "r70": {
+    "remote_root": "/home/mmv/isaac_lab_arena/issue5/runs/original-wbc-proof-r70",
+    "sha256": {
+      "wbc-result.json": "be733a9d376b81a51c9f1e595b71abd00c6acc4b1afefb72a9b052e97081e53a",
+      "wbc-trace.jsonl": "81023e3bbf07b7b75201fec1e57bae3289be1702717cb16bbe4cd1171558273c",
+      "source.sha256": "521cb569455b8d4736ca35d29eb8220cd685ba1220376ebc2bf6733d5cc7b564",
+      "command.txt": "b3471cf791fdb92f82ee6e8309d5ada4ea78583e5ebb99dc4554d012fe82fdb7"
+    },
+    "command": "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/bin/python -m green_locomotion.probe_wbc --num_envs 2 --zero_seconds 2 --motion_seconds 90 --velocity .5 --ten_metre_proof --proof_seeds 91 --native_video --visualizer kit --device cuda:0 --kit_args=--/renderer/multiGpu/enabled=false "
+  }
+}
