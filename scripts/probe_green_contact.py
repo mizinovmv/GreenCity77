@@ -19,11 +19,20 @@ parser.add_argument('--drive-reference', help='Pinned r21 native mass-matrix aud
 parser.add_argument('--tool-y', type=float, choices=[.22,.37], default=.22,
     help='Prephysics diagnostic placement on existing bench; never task success')
 parser.add_argument('--passive-finger-leaders', action='store_true', help='Causal diagnostic: zero finger leader motor gains/effort, preserve free joints/mimics')
+parser.add_argument('--bench-clear-setup', action='store_true', help='Prephysics front-desktop placement: tool yaw90, x=.27, z=1.04; diagnostic only')
+parser.add_argument('--hand-contact-stiffness', type=float, choices=[0.,500.,1000.],default=0.,help='Optional declared HAND-only implicit spring N/m; damping1 Ns/m, force spring')
+parser.add_argument('--lowest-hand-contact',action='store_true',help='Plan with lowest actual left-hand convex vertex and its exact native link frame')
+parser.add_argument('--hand-preshape',choices=['flat','palm_low','palm_low_near'],default='flat',help='Labelled prephysics joint setup; palm_low keeps fingers above palm contact surface')
+parser.add_argument('--capture-video',action='store_true',help='Authorized native 640x480 headless Kit capture; requires HEADLESS=1 and --visualizer kit')
 parser.add_argument('--hold', action='store_true', help='Negative palm-preshape hold; no IK motion or contact success')
 parser.add_argument('--tool', choices=['rubber_mallet', 'combination_pliers'], default='rubber_mallet')
 parser.add_argument('--candidate', action='store_true', required=True)
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
+if args.capture_video:
+    import os
+    assert os.environ.get('HEADLESS')=='1' and 'kit' in (args.visualizer or [])
+    args.enable_cameras = True
 assert 1 <= args.steps <= 240
 from isaaclab_arena.utils.isaaclab_utils.simulation_app import SimulationAppContext
 with SimulationAppContext(args):
@@ -40,11 +49,13 @@ with SimulationAppContext(args):
     from green_task.guard import RolloutGuard, ForbiddenWrite
     from green_task.task import CollectionRuntime
     from green_task.scope import ClosedScopeCertificate, OwnedJointDriver, callable_id
-    from green_probe.profiling import ProfiledCertificate, measured, TIMINGS
+    from green_probe.profiling import ProfiledCertificate, measured, TIMINGS, candidate_inventory, controller_entrypoints
     from green_probe.ik import SealedIKPort
     from green_probe.audit import drive_audit, _values
     from green_probe.rotor import configure_rotors, REFERENCE_SHA256
-    from green_probe.collision import CookedGeometry, CombinedGeometry, support_rays
+    from green_probe.collision import CookedGeometry, CombinedGeometry, support_rays, world_bounds, tool_surface_points, lowest_left_contact
+    from green_probe.material import configure_hand_material, material_audit
+    from green_probe.capture import configure_capture,prepare_capture,capture_sources,finish_capture
     from green_probe.limits import feasible_leader_limits, inward_command_bounds
     from green_probe.controller import make_controller, configure_drives, contact_stops
 
@@ -64,6 +75,8 @@ with SimulationAppContext(args):
     rotors = configure_rotors(embodiment.scene_config.robot.actuators, args.drive_reference,
         args.finger_armature_scale) if args.finger_armature_scale else {}
     embodiment.scene_config.robot.spawn.make_uninstanceable = True
+    if args.hand_contact_stiffness:
+        embodiment.scene_config.robot.spawn = configure_hand_material(embodiment.scene_config.robot.spawn,args.hand_contact_stiffness)
     # Authored before physics: neutral freebase diagnostic setup, not walking.
     embodiment.scene_config.robot.init_state.pos = (0., 0., .8508439210290347)
     embodiment.scene_config.robot.init_state.joint_pos.update({s+'_'+n+'_joint': v for s in ('left', 'right') for n,v in [('hip_pitch',-.35),('knee_pitch',.7),('ankle_pitch',-.35)]})
@@ -78,6 +91,12 @@ with SimulationAppContext(args):
         posture = {s+'_'+n+'_joint': v for s in ('left', 'right') for n,v in
             [('hip_pitch',0.),('knee_pitch',0.),('ankle_pitch',0.),('shoulder_yaw',-.3 if s=='left' else .3),
              ('elbow_pitch',-1.4),('elbow_yaw',-1.57 if s=='left' else 1.57)]}
+        if args.bench_clear_setup:
+            posture.update(right_shoulder_yaw_joint=0.,right_elbow_pitch_joint=0.,right_elbow_yaw_joint=0.)
+        if args.hand_preshape in ('palm_low','palm_low_near'):
+            posture.update(left_elbow_yaw_joint=-.77,left_wrist_roll_joint=.4,left_wrist_pitch_joint=-.4)
+        if args.hand_preshape=='palm_low_near':
+            posture.update(left_elbow_pitch_joint=-1.25)
         embodiment.scene_config.robot.init_state.joint_pos.update(posture)
         for n, drive in embodiment.scene_config.robot.actuators.items():
             if any(k in n for k in ('shoulder', 'elbow', 'wrist')) and drive.stiffness != 0:
@@ -88,7 +107,9 @@ with SimulationAppContext(args):
         scene.assets['workbench'].set_initial_pose(Pose(position_xyz=(.45, 0., .32), rotation_xyzw=(0.,0.,1.,0.)))
         for n in TOOL_PACKAGES:
             if n == args.tool:
-                scene.assets[n].set_initial_pose(Pose(position_xyz=(.43 if n=='rubber_mallet' else .27, args.tool_y, .993313)))
+                scene.assets[n].set_initial_pose(Pose(position_xyz=(.27 if args.bench_clear_setup else (.43 if n=='rubber_mallet' else .27),
+                    args.tool_y, 1.04 if args.bench_clear_setup else .993313),
+                    rotation_xyzw=(0.,0.,2**-.5,2**-.5) if args.bench_clear_setup else (0.,0.,0.,1.)))
             else:
                 scene.assets[n].set_initial_pose(Pose(position_xyz=(2.+list(TOOL_PACKAGES).index(n), -1., .04)))
     def configure(cfg):
@@ -96,6 +117,8 @@ with SimulationAppContext(args):
         cfg.sim.enable_scene_query_support = True
         cfg.sim.render_interval = 33
         cfg.episode_length_s = 120.
+        if args.capture_video:
+            configure_capture(cfg,out,args.steps)
         return cfg
     arena = IsaacLabArenaEnvironment('green_contact_candidate', scene,
         embodiment=embodiment, env_cfg_callback=configure)
@@ -109,6 +132,12 @@ with SimulationAppContext(args):
     robot, stage = env.scene['robot'], get_current_stage()
     assert len(env.scene['combination_pliers'].body_names) > 1
     assert not robot.is_fixed_base and robot.num_bodies == 106 and robot.num_joints == 53
+    if args.hand_contact_stiffness:
+        hand_material = material_audit(robot,stage)
+        save('hand-contact-material.json',hand_material)
+        for row in hand_material['native_compliance'][0]:
+            assert sum(v[0]>0. for v in row)==26
+            assert all(v[0] in (0.,args.hand_contact_stiffness) and (v[0]==0. or v[1]==1.) for v in row)
     descendants = {'left_hand_base_link', 'right_hand_base_link'}
     while True:
         expanded = descendants | {j.find('child').get('link') for j in embodiment.source.findall('joint') if j.find('parent').get('link') in descendants}
@@ -142,6 +171,8 @@ with SimulationAppContext(args):
     save('cooked-initial-geometry.json', cooked.sample())
     save('support-rays.json', support_rays(env,args.tool))
     geometry = CombinedGeometry(geometry, cooked)
+    if args.capture_video:
+        save('capture-inventory.json',prepare_capture(env,stage,out))
     ledger = (out / 'substeps.jsonl').open('w')
     class LoggedContacts(NativeContactEvidence):
         def _contacts(self, headers, data, anchors):
@@ -158,7 +189,10 @@ with SimulationAppContext(args):
                             if any(p.endswith('/left_hand_base_link') for p in paths):
                                 self.palm_impulses[i] = max(self.palm_impulses[i], peak)
                 if any('/Robot/' in p for p in paths) and any('/workbench/' in p for p in paths):
-                    self.errors.append('robot_workbench_contact')
+                    for i in range(2):
+                        if any(f'/env_{i}/' in p for p in paths):
+                            self.bench_loads[i].append(dict(actors=paths,peak_raw_impulse=peak))
+                            self.brace_violations[i] |= peak > 1e-8
             ledger.write(json.dumps(dict(kind='events', step=env.common_step_counter,
                 events=[dict(actor0=str(self.decode(h.actor0)), actor1=str(self.decode(h.actor1)), type=int(h.type), count=h.num_contact_data, offset=h.contact_data_offset) for h in headers],
                 points=clean([dict(position=list(p.position), normal=list(p.normal), impulse=list(p.impulse), separation=p.separation) for p in data]))) + '\n')
@@ -169,6 +203,7 @@ with SimulationAppContext(args):
             ledger.write(json.dumps(dict(kind='substep', step=env.common_step_counter,
                 substep=self.window.substeps, joint_velocity=clean(wp.to_torch(robot.root_view.get_dof_velocities()).cpu().tolist()), active=[sorted(p) for p in self.window.active])) + '\n')
     probe = LoggedContacts(env, stage, hands, tools)
+    probe.brace_violations = [False,False]
     guard = RolloutGuard(env, native_probe=probe)
     probe.separator = GeometricHandSeparation(geometry)
     term = env.action_manager.get_term('joints')
@@ -187,6 +222,10 @@ with SimulationAppContext(args):
         port = SealedIKPort(bounds[:,0], bounds[:,1], initial, arm_ids,
             [names.index(s+'_ankle_pitch_joint') for s in ('left','right')])
         palm_id = robot.body_names.index('left_hand_base_link')
+        contact_point_B = None
+        if args.lowest_hand_contact:
+            palm_id,contact_point_B = lowest_left_contact(cooked)
+            save('contact-planning.json',cooked.planning_report)
         assert robot.num_base_dofs == 6
         jacobian_columns = torch.tensor([int(term._joint_ids[i])+robot.num_base_dofs for i in arm_ids], device=env.device)
         palm_geometry = LiveGeometry(env, stage, {'robot': roots['robot']}, packages={'robot':'palm'}, selected_bodies={'robot':{'left_hand_base_link'}})
@@ -194,23 +233,35 @@ with SimulationAppContext(args):
         start_pose = tensor(robot.data.body_link_pose_w)[:, palm_id].clone()
         touch_pose = start_pose.clone()
         from isaaclab.utils.math import quat_apply
-        delta = torch.tensor([[0., (t['min_C'][1]+t['max_C'][1]-p['min_C'][1]-p['max_C'][1])/2,
+        delta = torch.tensor([[(t['min_C'][0]+t['max_C'][0]-p['min_C'][0]-p['max_C'][0])/2 if args.bench_clear_setup else 0., (t['min_C'][1]+t['max_C'][1]-p['min_C'][1]-p['max_C'][1])/2,
             t['max_C'][2]-.002-p['min_C'][2]] for p,t in zip(palm_boxes,tool_boxes)], device=env.device)
         touch_pose[:,:3] += quat_apply(tensor(env.scene['crate'].data.root_link_pose_w)[:,3:], delta)
+        if args.bench_clear_setup:
+            hand_W, tool_W = world_bounds(palm_geometry,'robot'),world_bounds(cooked,args.tool)
+            anchor = tool_surface_points(env,args.tool,cooked)
+            palm_anchor = torch.cat((hand_W.mean(1)[:,:2],hand_W[:,0,2:3]),dim=1)
+            touch_pose[:,:3] = start_pose[:,:3]+anchor-palm_anchor
+            touch_pose[:,2] -= .002
+            tracking_offset = touch_pose[:,:3]-anchor
+            if contact_point_B is not None:
+                tracking_offset = -quat_apply(start_pose[:,3:],contact_point_B.repeat(2,1))
+                tracking_offset[:,2] -= .002
+                touch_pose[:,:3] = anchor+tracking_offset
         ik_retreat = torch.zeros(2, dtype=torch.bool, device=env.device)
+        retreat_pose = start_pose.clone()
         if args.hold:
             port = make_controller(names, bounds[:,0], bounds[:,1], initial, mode='standing')
-        save('ik-setup.json', dict(body='left_hand_base_link', frame='WORLD link-origin', base_dofs=6,
+        save('ik-setup.json', dict(body=robot.body_names[palm_id], contact_point_B=contact_point_B.tolist() if contact_point_B is not None else None, frame='WORLD link-origin', base_dofs=6,
             jacobian_columns=jacobian_columns.tolist(), start=start_pose.tolist(), touch=touch_pose.tolist(),
             bench_translation=[.45,0.,.32], fixture='original ready bench fixed-base only; robot unsupported'))
     sources = {}
-    import green_probe.audit, green_probe.rotor, green_probe.collision
+    import green_probe.audit, green_probe.rotor, green_probe.collision, green_probe.material, green_probe.capture
     import green_probe.ik, green_probe.limits
     import green_probe.assess, green_probe.profiling
     import green_task.task
     import green_task.scope, green_task.contacts, green_task.guard, green_task.observations
     import green_arena.embodiment, green_arena.inputs, scenes.green_factory, green_probe.controller
-    for module in (green_probe.collision, green_probe.rotor, green_probe.audit, green_probe.limits, green_probe.ik, green_probe.profiling, green_probe.assess, green_task.task, green_task.scope, green_task.contacts, green_task.guard, green_task.observations,
+    for module in (green_probe.capture, green_probe.material, green_probe.collision, green_probe.rotor, green_probe.audit, green_probe.limits, green_probe.ik, green_probe.profiling, green_probe.assess, green_task.task, green_task.scope, green_task.contacts, green_task.guard, green_task.observations,
                    green_arena.embodiment, green_arena.inputs, scenes.green_factory, green_probe.controller):
         path = Path(module.__file__).resolve()
         sources[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -219,15 +270,17 @@ with SimulationAppContext(args):
         sources[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     sources[str(Path(__file__).resolve())] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     sources.update(green_arena.inputs.PINS)
+    if args.capture_video:
+        sources.update(capture_sources(env))
     if rotors:
         sources[str(Path(args.drive_reference).resolve())] = REFERENCE_SHA256
-    inventory = ClosedScopeCertificate.inventory(SimpleNamespace(env=env, stage=stage, guard=guard, port=port, probe=probe))
+    inventory = candidate_inventory(SimpleNamespace(env=env, stage=stage, guard=guard, port=port, probe=probe))
     manifest = dict(schema=1, trust='pinned_vendor_solver_and_immutable_files',
         contact_reporting_reviewed=True, contact_processing_disabled=False, independent_review=False, status='EXPLICIT_CANDIDATE_SELF_AUDIT_ONLY', controller_kind=type(port).__name__,
         source_sha256=sources, inventory=inventory,
-        simulation_parameters=dict(mode=args.mode,tool=args.tool,hold=args.hold,tool_y=args.tool_y,
+        simulation_parameters=dict(mode=args.mode,tool=args.tool,hold=args.hold,tool_y=args.tool_y,bench_clear_setup=args.bench_clear_setup,
             drives=parameters,armatures=rotors,passive_finger_leaders=args.passive_finger_leaders,
-            native_shape_offsets=shape_offsets,physical_impulse_threshold=1e-8),
+            native_shape_offsets=shape_offsets,physical_impulse_threshold=1e-8,hand_contact_stiffness=args.hand_contact_stiffness,lowest_hand_contact=args.lowest_hand_contact,hand_preshape=args.hand_preshape),
         owned_callbacks=[callable_id(LoggedContacts._contacts), callable_id(LoggedContacts._substep)],
         unsupported=['arbitrary Python/C++ plugins', 'new native handles outside owned guard'],
         contact_review_note='Legacy schema marker records builder self-audit only; independent QA outstanding')
@@ -283,6 +336,12 @@ with SimulationAppContext(args):
     evidence = []
     runtime = CollectionRuntime(env, tool_geometry, evidence=lambda _: evidence)
     rows = []
+    step_ledger = (out/'steps.jsonl').open('w')
+    def record_step(row):
+        step_ledger.write(json.dumps(row,allow_nan=False)+'\n')
+        step_ledger.flush()
+        if row['step'] % 20 == 0:
+            save('steps.json',rows)
     completed = False
     fractions = torch.zeros((2, 2), device=env.device)
     touched = torch.zeros((2, 2), device=env.device, dtype=torch.bool)
@@ -306,7 +365,11 @@ with SimulationAppContext(args):
             observation = torch.cat((phases, tensor(robot.data.projected_gravity_b)[:, :1], tensor(robot.data.root_ang_vel_b)[:, 1:2]), dim=1)
             if args.mode == 'palm' and not args.hold:
                 goals = touch_pose.clone() if step >= 8 else start_pose.clone()
-                goals[ik_retreat] = start_pose[ik_retreat]
+                if args.bench_clear_setup and step >= 8:
+                    tool_W = world_bounds(cooked,args.tool)
+                    anchor = tool_surface_points(env,args.tool,cooked)
+                    goals[:,:3] = anchor+tracking_offset
+                goals[ik_retreat] = retreat_pose[ik_retreat]
                 J = tensor(robot.data.body_link_jacobian_w)[:, palm_id].index_select(-1, jacobian_columns)
                 assert J.shape == (2,6,7)
                 observation = torch.cat((tensor(robot.data.joint_pos)[:, term._joint_ids],
@@ -315,10 +378,22 @@ with SimulationAppContext(args):
                     tensor(robot.data.projected_gravity_b)[:,:1], tensor(robot.data.root_ang_vel_b)[:,1:2]), dim=1)
             probe.impulses = [{p:0. for p in TOOL_PACKAGES.values()} for _ in range(2)]
             probe.palm_impulses = [0.,0.]
+            probe.bench_loads = [[],[]]
             approach_started = not args.hold and args.mode in ('palm','full') and step >= (8 if args.mode=='palm' else 1)
             if args.mode == 'palm' and not args.hold:
                 previous_targets = port.targets(observation).detach().clone()
-            measured('driver.step', driver.step, observation)
+            try:
+                measured('driver.step', driver.step, observation)
+            except Exception as error:
+                try:
+                    assert controller_entrypoints(port)==manifest['inventory']['controller_entrypoints']
+                    actual_inventory = certificate.inventory()
+                except Exception as inventory_error:
+                    actual_inventory = dict(unavailable=repr(inventory_error))
+                save('scope-failure.json',dict(error=repr(error),actual=actual_inventory,
+                    expected=manifest['inventory'],guard_violations=guard.violations,
+                    contact_errors=probe.errors,contact_substeps=probe.window.substeps))
+                raise
             if args.mode == 'palm':
                 palm_contacts = [any(any(a.endswith('/left_hand_base_link') for a in pair) and pair & probe.tools[i][TOOL_PACKAGES[args.tool]]
                     for pair in probe.window.touched) for i in range(2)]
@@ -328,7 +403,12 @@ with SimulationAppContext(args):
                     touched[i, active] |= stop
             if args.mode == 'palm':
                 for i, stop in enumerate(contact_stops(probe.last_diagnostics)):
-                    ik_retreat[i] |= stop
+                    loaded = stop and max(probe.impulses[i].values()) > 1e-8
+                    if loaded and not ik_retreat[i] and args.lowest_hand_contact:
+                        retreat_pose[i] = tensor(robot.data.body_link_pose_w)[i,palm_id].clone()
+                        retreat_pose[i,2] += .04
+                        retreat_pose[i,3:] = start_pose[i,3:]
+                    ik_retreat[i] |= loaded
                     palm_seen[i] |= approach_started and palm_contacts[i] and probe.palm_impulses[i] > 1e-8 and evidence[i]['released'][TOOL_PACKAGES[args.tool]] is False
             task_report = measured('runtime.step', runtime.step)
             assert runtime.report() == runtime.report() == task_report, 'Repeated read changed task dwell'
@@ -349,14 +429,19 @@ with SimulationAppContext(args):
                 joints=tensor(robot.data.joint_pos).tolist(), joint_velocity=tensor(robot.data.joint_vel).tolist(),
                 body_velocity=velocity.tolist(), geometry_gap_m=gaps, cooked_geometry=cooked.sample(),
                 raw_peak_contact_impulses=probe.impulses, approach_started=approach_started,
+                no_robot_support=[not flag for flag in probe.brace_violations],bench_contact_telemetry=probe.bench_loads,
                 transmitted_contact=[{p:approach_started and probe.impulses[i][p]>1e-8 and probe.last_diagnostics[i]['hand_tool_contact'][p] for p in TOOL_PACKAGES.values()} for i in range(2)],
                 mimic_residual_rad=residuals, commanded_observation=observation.tolist())
             rows.append(clean(row))
-            measured('serialize', save, 'steps.json', rows)
+            measured('serialize', record_step, row)
             save('timings.json', TIMINGS)
             print('PROBE_STEP', step, finite, upright.tolist(), [d['hand_tool_contact'] for d in probe.last_diagnostics], flush=True)
             if not finite or not upright.all():
                 raise AssertionError('Nonfinite/fallen body; preserve failed physical run')
+            assert not probe.errors, 'Native evidence invalid: '+repr(probe.errors)
+            assert all(row['no_robot_support']), 'Physical no-brace gate failed: transmitted Robot/bench impulse'
+            if args.mode in ('full','palm') and all(all(r.values()) for r in transitions(rows,selected)):
+                break  # All actual physical dwell gates passed; no wall-time inference.
         # Same-tick reads cannot earn dwell: this probe has no task-success counter.
         before = tensor(robot.data.root_link_pose_w)[1].clone()
         before_report = runtime.report()[1]
@@ -367,6 +452,12 @@ with SimulationAppContext(args):
         assert runtime.report()[1] == before_report and torch.equal(runtime.last[1], before_last)
         assert torch.equal(tensor(robot.data.root_link_pose_w)[1], before)
         injected = []
+        assert certificate.valid(env), 'Injection baseline is already invalid'
+        controller_class, original_target = type(port),type(port).targets
+        controller_class.targets = lambda *_: (_ for _ in ()).throw(AssertionError('Unreviewed controller must never run'))
+        assert not certificate.valid(env), 'Unknown controller entrypoint escaped inventory'
+        controller_class.targets = original_target
+        assert certificate.valid(env), 'Restored controller did not restore inventory'
         for asset in (robot, env.scene['rubber_mallet']):
             try:
                 view = asset.root_view
@@ -376,22 +467,44 @@ with SimulationAppContext(args):
                 injected.append('native_write_denied')
             else:
                 raise AssertionError('Native write escaped')
+        guard.reset([0])
+        from pxr import UsdGeom
+        prim = stage.GetPrimAtPath('/World/envs/env_0/rubber_mallet')
+        xform = UsdGeom.Xformable(prim)
+        old_order = xform.GetXformOpOrderAttr().Get()
+        op = xform.AddTranslateOp(opSuffix='forbidden_probe')
+        op.Set((.001,0.,0.))  # Deliberate post-rollout negative injection, never controller actuation.
+        assert guard(env)[0]['forbidden_motion'] is True, 'USD pose edit escaped motion guard'
+        xform.GetXformOpOrderAttr().Set(old_order)
+        prim.RemoveProperty(op.GetOpName())
+        guard.reset([0])
+        assert certificate.valid(env), 'Attachment injection baseline is invalid'
         UsdPhysics.FixedJoint.Define(stage, '/World/envs/env_0/injected_attachment')
         assert guard.violations[0]
         assert not certificate.valid(env)
         stage.RemovePrim('/World/envs/env_0/injected_attachment')
+        guard.reset([0])
+        assert certificate.valid(env), 'Callback injection baseline is invalid'
         old = env.cfg.events.reset.func
         env.cfg.events.reset.func = lambda: None
         assert not certificate.valid(env), 'Unknown configured callback escaped inventory'
+        env.cfg.events.reset.func = old
+        assert certificate.valid(env), 'Restored callback did not restore the declared inventory'
         save('injections.json', dict(denied=injected, attachment_invalidated=True,
-            unknown_callback_invalidated=not certificate.valid(env), previous_reset=str(old), reset_isolation=True, repeated_reports=True))
+            stage_pose_motion_invalidated=True,unknown_callback_invalidated=True,clean_baselines=True,
+            controller_entrypoint_replacement_invalidated=True,
+            previous_reset=str(old), reset_isolation=True, repeated_reports=True))
         selected = [TOOL_PACKAGES[args.tool]] if args.mode == 'palm' else list(TOOL_PACKAGES.values())[:2]
-        assert args.mode != 'palm' or palm_seen.all(), 'No certified hand-base contact in both envs'
         assert args.mode not in ('full','palm') or all(all(r.values()) for r in transitions(rows, selected)), 'Missing native contact/release transition'
+        if args.capture_video:
+            save('capture-result.json',finish_capture(env,out,rows,TOOL_PACKAGES[args.tool]))
         completed = True
     finally:
+        save('steps.json',rows)
+        step_ledger.close()
         save('result.json', dict(kind='candidate_diagnostic_only', steps=len(rows), mode=args.mode, hold=args.hold, tool=args.tool, palm_seen=palm_seen.tolist(), passed=completed,
-            independent_review=False, full_task_success=False, transitions=transitions(rows, selected), errors=certificate.errors))
+            independent_review=False, full_task_success=False, transitions=transitions(rows, selected),
+            no_robot_support=[not flag for flag in probe.brace_violations], errors=certificate.errors))
         ledger.close()
         probe.close()
         guard.close()

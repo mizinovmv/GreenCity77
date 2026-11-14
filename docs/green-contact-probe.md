@@ -1,9 +1,8 @@
 # Issue 19: candidate physical contact diagnostic
 
 This new bounded controller/probe is an implementation candidate, not an accepted
-walking or collection policy. All literal issue19 acceptance criteria remain open
-until both tools in both environments complete physical contact, withdrawal and
-release for ≥.5 s, with genuine video/frames and independent QA/Review. The full
+walking or collection policy. Mallet and articulated pliers have candidate native positive evidence;
+genuine synchronized video/frames and independent QA/Review are pending. The full
 objective remains a 10 m walk, collection of the actual rubber mallet, combination
 pliers, Phillips screwdriver and adjustable wrench into the open crate, and 100
 complete parallel episodes with all four released and settled.
@@ -19,8 +18,9 @@ The existing real SimReady workbench supports tools naturally. Its translation,
 tool placement and robot initial joint pose happen before physics and are labelled
 diagnostic setup, never walking/pickup success. No robot support/fixation, root or
 object pose/velocity writes during rollout, attachment, suction, proxy or old
-policy is used. The palm branch starts with neutral legs, root z=.905 and bent
-arms; its existing bench translation is (.45,0,.32). Actual hand-base links have
+policy is used. The successful front-desktop setup starts with neutral legs, root z=.905,
+bent left arm and neutral right arm, held by real drives; existing bench translation
+is (.45,0,.32). Tool yaw90, x=.27, y=.22, z=1.04 are prephysics placement only. Actual hand-base links have
 colliders; convenience palm frames do not. Initial all-hand/tool AABB gap must
 exceed 10 mm. Conservative bounds do not prove mesh penetration or native contact.
 
@@ -34,8 +34,12 @@ It uses pinned Lab DLS, λ=.05, bounded desired-joint increments .005 rad per .0
 leader bounds and ankle feedback .8×gravity-x + .15×body-angular-velocity-y.
 Freebase Jacobian columns are native joint IDs +6; body indices are unchanged.
 Both poses and Jacobian remain in WORLD coordinates. Rotating both together is
-covered by a numerical regression. A contact-triggered retreat reacts to any
-hand/tool contact, including an unplanned tool. Numerical tests are not physics
+covered by a numerical regression. A load-triggered retreat reacts to a nonzero native hand/tool point impulse,
+including an unplanned tool. Zero-force proximity still vetoes release but does
+not establish positive physical touch. Native raycasts filtered to the selected
+tool choose an occupied upward surface in WORLD coordinates; a global AABB top
+need not be occupied above the handle. Target observations follow the actual
+tool surface without writing its pose. Numerical tests are not physics
 validation. Fingers remain physically driven and open in the palm branch.
 
 `OwnedJointDriver` is the sole rollout controller port. Original PR18 guard and
@@ -72,7 +76,8 @@ or weakened scope/contact checks were introduced.
 
 ## Declared drive assumptions
 
-All values are simulation choices, **not hardware ratings**. Original URDF
+All values are simulation choices, **not hardware ratings**. Successful r38 uses
+finger kd=.01 and rotor scale4, not the default baseline kd=.2/armature0. Original URDF
 1e7 effort/velocity values are placeholders. Effort Nm / speed rad/s / kp / kd:
 
 | Group | Values |
@@ -111,16 +116,31 @@ diagnostic is neither an acceptance waiver nor a fixed/frozen-finger grasp.
 
 ## Runtime procedure and retained failures
 
-Use `scripts/probe_green_contact.py --candidate --mode palm --tool rubber_mallet
---steps 90 --cache CACHE --output NEW_DIR --visualizer none --device cpu` in a
-new immutable snapshot with dependency PYTHONPATH. `--hold --steps 20` isolates
-pre-shaped standing without IK; absence of positive contact makes it fail the
-physical acceptance gate even if standing stays finite. Use combination_pliers
-for the articulated-tool case. No larger job/video is implied by this command.
+Reproduce with a fresh immutable snapshot and the pinned dependency PYTHONPATH:
+
+```sh
+python scripts/probe_green_contact.py --candidate --mode palm --bench-clear-setup \
+  --tool-y .22 --finger-damping .01 --finger-armature-scale 4 \
+  --drive-reference /home/mmv/isaac_lab_arena/issue19/r21-drive-audit/output/drive-audit.json \
+  --tool rubber_mallet --steps 200 --cache CACHE --output NEW_DIR \
+  --visualizer none --device cpu --kit_args=--/renderer/multiGpu/enabled=false
+```
+
+The current code may stop once all actual physical dwell gates pass, before the
+maximum200 steps. `--hold` isolates standing without planned approach and cannot
+satisfy physical contact acceptance. Select combination_pliers for the articulated
+tool case. No larger job/video is implied by this command. Each step is durably
+appended to steps.jsonl; steps.json is a periodic/final complete snapshot. All
+contact substeps remain in substeps.jsonl. No physics or dwell samples are skipped.
+
+The separate no_robot_support physical gate rejects any Robot/bench raw impulse
+above1e-8. Zero-impulse positive-gap bench reports remain telemetry. A known support
+failure does not become an unknown callback/inventory/coverage error. Every hand/tool
+report, including zero impulse, still conservatively prevents release.
 
 Inspect exact previous PID/exit, tmux sessions and GPU memory before each launch.
-One own two-env renderer-none diagnostic at a time, thread caps2, ≤285 s plus
-15 s termination grace, ≤6 GB estimated VRAM, GPU0 used+estimate≤20 GB. GPU1 is
+One own two-env renderer-none diagnostic at a time, thread caps2, ≤585 s plus
+15 s termination grace (≤600 s total), ≤200 control steps, ≤6 GB estimated VRAM, GPU0 used+estimate≤20 GB. GPU1 is
 reserved for Scene3. Preserve source manifest, command/launcher, tests, log,
 exit, JSON and JSONL hashes outside Git. Never retry a timeout without inspecting
 the exact process. Never touch training, other jobs, packages or reverse tunnel.
@@ -177,5 +197,73 @@ not proof of an explicit integrator or a vendor defect. Input inertia realizabil
 checks passed but cannot establish native contact stability. No vendor patch,
 body inertia fabrication, finite masking or acceptance-gate relaxation is used.
 
+r38-surface-approach exited0 with110 finite/upright steps in both env. Actual
+post-approach transmitted mallet contact was observed in env0 steps37–45 and env1
+steps38–45. Final release tails were44/42 complete windows (1.452/1.386 s), minimum
+combined gaps6.209/6.873 mm, no Robot/bench transmitted impulse. Control-sample
+peak qdot≈1 rad/s and peak mimic residuals1.101e-6/6.184e-7 rad. Contact actors were
+finger descendants: palm_seen=False is retained and no palm-only success is claimed.
+Hand-contact material was unchanged. Result SHA256:
+774ec2909314dc83d31b49312bf47869cf6bd02c6804a41ae84d2cdcbd81e796;
+substep ledger SHA256:
+4cbf7c7e3646057dd384598591d78d37b9ddff33c9cc1921daf1604807b5f0f0.
+Full per-file/source hashes and positive-summary.json remain in the immutable run.
+The result's inventory-error entries belong to deliberate negative injections;
+all physical windows were covered. Later r43/r44 also passed stage-pose injection and clean independent
+negative baselines; no injection is used during physical contact/release.
+
+r33 initially found no ray hits because scene-query support defaults off; r34
+explicitly enabled it and measured table surface z=.988313 m. The prior mallet
+native lower envelope was z≈.957825 m, so prior bench placement was confounded.
+r35 uses the rotated, elevated prephysics placement:20 finite/upright steps with
+no hand/tool contact. r36 retained90 finite/upright steps and physical left-hand
+contact in both env, but real inactive right-finger/bench forces invalidated the
+no-brace condition. r37 neutral-right-arm case had90 finite/upright steps and no
+unknown windows/bench errors, but missed the occupied tool surface. All remain
+retained failures, not deleted or promoted to success.
+
+The optional hand-only implicit material experiment is not used in r38 and has
+not received native validation. It preserves the original Green spawner/mimic
+checks and offers500/1000 N/m, damping1 Ns/m, force spring on hand descendants
+only. Do not treat this dormant candidate path as accepted material evidence.
+
 No video/frames proving contact/release exist yet. Independent review is pending.
 The proposed IK boundary, native positive path and rotor assumption require review.
+
+## Current positive headless evidence and capture limitation
+
+r43-pliers-direction uses uniform infinity-norm scaling of DLS increments, keeping
+its direction while bounding every increment to .005 rad. It exited0 after146
+finite/upright rows in both environments, with no baseline errors or Robot/bench
+impulse. Actual palm/pliers contact: env0 steps81–88 (peak .2133822 N s), env1
+steps78–85 (peak .0151499 N s). Trailing certified release:16/21 complete windows,
+.528/.693 s. The original articulated tool retains two bodies and one DOF.
+Result SHA256: ecefbf90c1da48ceb01428be41c6b7aa1c2a97134612b4ea614663a1a449e065.
+Substeps SHA256: e6bd9844dd19cb0bf4bebc309e366f0eb73d454b921b1b8a00944d8d80dc5833.
+Use the command above with `--tool combination_pliers --lowest-hand-contact
+--hand-preshape palm_low_near` for this labelled diagnostic setup.
+
+r44-mallet-final exited0 after55 finite/upright rows, with actual transmitted
+hand-descendant contact and certified transitions in both environments. Palm-only
+contact is not required; palm_seen=False is retained. Result SHA256:
+6410dced09e1c6c200f4c30401548b8c32516225a6fdcd644e30b89ad671736f.
+Both cases passed native writer denial, transient stage pose/attachment and unknown
+callback invalidation, controller replacement rejection before invocation, clean
+baseline restoration, selected reset isolation and repeated-query checks. Their
+final error journals contain intentional injection entries; baseline rows are clean.
+
+r39/r40 failed the unchanged no-brace gate. r41 timed out with109 finite/upright
+rows but no force. r42 timed out with107 finite/upright rows and actual pliers
+force, before release; timeout is not numerical failure. These artifacts remain.
+
+Capture r45/r46 stopped at the first scheduled frame because RenderProduct ecoMode
+changed True→False, not because native contact decoding failed. Exact inventory
+diffs are retained. Warming the identical recorder path after play flushes this
+known renderer transition before scope freeze; no guard exemptions were added.
+r47 failed a prephysics import assumption, retained without enabling extensions.
+r48 exited0 and recorded106 frames, but native-vs-Fabric pose audit and the actual
+contact frame show a stale neutral working arm. Those frames are NOT accepted
+physical contact evidence. The pinned Lab PhysxManager already documents a
+post-resume articulation/Fabric re-sync workaround; its use is being checked in
+r49 before any positive video claim. Physical controller and acceptance gates
+remain unchanged. No manual pose animation or renderer-driven physical writes.

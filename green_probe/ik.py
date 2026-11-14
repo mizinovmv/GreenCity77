@@ -57,7 +57,10 @@ class SealedIKPort:
             controller.set_command(goal)
             target_arm = controller.compute(current[:, :3], current[:, 3:], jacobian, q[:, self.arm_ids])
             result = self.initial.repeat(values.shape[0], 1)
-            increment = (target_arm - q[:, self.arm_ids]).clamp(-.005, .005)
+            increment = target_arm - q[:, self.arm_ids]
+            # Preserve the resolved IK direction; independent clipping changes it.
+            largest = increment.abs().amax(dim=1,keepdim=True).clamp_min(1e-12)
+            increment *= (.005/largest).clamp_max(1.)
             result[:, self.arm_ids] = previous[:, self.arm_ids] + increment
             if self.balance_ids:
                 result[:, self.balance_ids] += .8 * values[:, -2:-1] + .15 * values[:, -1:]

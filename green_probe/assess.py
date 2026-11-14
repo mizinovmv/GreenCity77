@@ -14,7 +14,7 @@ def transitions(rows, packages, dt=.033, dwell=.5):
             contacted, elapsed, previous = False, 0., None
             for row in ordered:
                 diagnostic = row['contacts'][env]
-                valid = row['evidence'][env].get('forbidden_motion') is False and row['finite'] and row['upright'][env] and diagnostic['substeps'] == 33 and not diagnostic['errors']
+                valid = row['evidence'][env].get('forbidden_motion') is False and row['finite'] and row['upright'][env] and diagnostic['substeps'] == 33 and not diagnostic['errors'] and row.get('no_robot_support',[False]*count)[env] is True
                 if not valid:
                     contacted, elapsed = False, 0.
                 contact = diagnostic['hand_tool_contact'][package]

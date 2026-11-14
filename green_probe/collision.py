@@ -67,6 +67,9 @@ class CookedGeometry(LiveGeometry):
                         mesh_world, body_world = xforms.GetLocalToWorldTransform(prim), xforms.GetLocalToWorldTransform(body)
                         rotation, translation = body_world.ExtractRotation(), body_world.ExtractTranslation()
                         points = [tuple(rotation.GetInverse().TransformDir(mesh_world.Transform(Gf.Vec3d(*p))-translation)*unit) for p in vertices]
+                        if record.get('hulls'):
+                            record['hull_points_body_m'] = [tuple(rotation.GetInverse().TransformDir(mesh_world.Transform(Gf.Vec3d(*p))-translation)*unit)
+                                for hull in record['hulls'] for p in hull]
                         local[asset.body_names.index(body.GetName())].extend(points)
                         record['points_body_m'] = points
                         self.audit[record['path']] = record
@@ -98,8 +101,10 @@ class CombinedGeometry:
 def support_rays(env, name):
     """Read actual native bench surfaces before rollout; no guessed table height."""
     from omni.physx import get_physx_scene_query_interface
+    import torch
+    from isaaclab.utils.math import quat_apply
     query, rows = get_physx_scene_query_interface(), []
-    for i, position in enumerate(tensor(env.scene[name].data.root_pos_w).tolist()):
+    for i, pose in enumerate(tensor(env.scene[name].data.root_link_pose_w).tolist()):
         for dx,dy in product((-.16,0.,.16),(-.02,0.,.02)):
             hits = []
             def receive(hit):
@@ -109,7 +114,73 @@ def support_rays(env, name):
                     collision=str(value('collision')),body=str(value('rigid_body','rigidBody')),
                     distance=float(value('distance'))))
                 return True
-            origin = [position[0]+dx,position[1]+dy,3.]
+            offset = quat_apply(torch.tensor(pose[3:]).unsqueeze(0),torch.tensor([[dx,dy,0.]])).squeeze(0).tolist()
+            origin = [pose[0]+offset[0],pose[1]+offset[1],3.]
             query.raycast_all(origin,(0.,0.,-1.),4.,receive)
             rows.append(dict(env=i,origin=origin,hits=hits))
     return rows
+
+
+def world_bounds(geometry, name):
+    """Transform immutable local envelopes by actual native link poses in WORLD."""
+    import torch
+    from isaaclab.utils.math import quat_apply
+    poses = tensor(geometry.env.scene[name].data.body_link_pose_w)
+    points = []
+    for link, local in zip(geometry.body_indices[name],geometry.points[name]):
+        count = len(local)
+        q = poses[:,link,None,3:].expand(-1,count,-1)
+        world = quat_apply(q.reshape(-1,4),local.expand(geometry.env.num_envs,-1,-1).reshape(-1,3))
+        points.append(world.reshape(geometry.env.num_envs,count,3)+poses[:,link,None,:3])
+    points = torch.cat(points,dim=1)
+    assert torch.isfinite(points).all()
+    return torch.stack((points.amin(1),points.amax(1)),dim=1)
+
+
+def tool_surface_points(env, name, cooked):
+    """Observe upward native tool surfaces; choose highest actual hit in a 3x3 grid.
+
+    Unlike the global tool AABB top, these points lie on the actual tool surface.
+    Tool-only filtering excludes the supporting bench and the robot itself.
+    """
+    import torch
+    from omni.physx import get_physx_scene_query_interface
+    bounds, result = world_bounds(cooked,name), []
+    query = get_physx_scene_query_interface()
+    for i,(low,high) in enumerate(bounds.tolist()):
+        hits = []
+        for fx,fy in product((.2,.5,.8),repeat=2):
+            def receive(hit):
+                def value(key,legacy=None):
+                    return hit.get(legacy or key) if isinstance(hit,dict) else getattr(hit,key)
+                if f'/env_{i}/{name}/' in str(value('rigid_body','rigidBody')) and value('normal')[2]>.3:
+                    hits.append(list(value('position')))
+                return True
+            query.raycast_all((low[0]+fx*(high[0]-low[0]),low[1]+fy*(high[1]-low[1]),3.),(0.,0.,-1.),4.,receive)
+        assert hits, 'Missing native upward tool surface: '+str((i,name))
+        result.append(max(hits,key=lambda p:p[2]))
+    return torch.tensor(result,device=env.device,dtype=bounds.dtype)
+
+
+def lowest_left_contact(cooked):
+    """Choose an actual Green convex vertex for planning; it never proves contact."""
+    import torch
+    from isaaclab.utils.math import quat_apply
+    robot = cooked.env.scene['robot']
+    poses = tensor(robot.data.body_link_pose_w)
+    candidates = []
+    for path,record in cooked.audit.items():
+        if '/Robot/' not in path or not record['body'].startswith('left_'):
+            continue
+        assert record.get('hull_points_body_m'), 'No actual convex vertices for hand planning'
+        index = robot.body_names.index(record['body'])
+        local = torch.tensor(record['hull_points_body_m'],device=cooked.env.device,dtype=poses.dtype)
+        world = quat_apply(poses[0,index,3:].expand(len(local),-1),local)+poses[0,index,:3]
+        k = int(world[:,2].argmin())
+        candidates.append((float(world[k,2]),index,local[k]))
+    assert candidates
+    _,index,point = min(candidates,key=lambda item:item[0])
+    cooked.planning_report = dict(body=robot.body_names[index],point_B=point.tolist(),
+        min_z_by_body_W={robot.body_names[i]:z for z,i,_ in candidates},
+        meaning='Prephysics geometric planning only, never contact or task success')
+    return index,point.detach().clone()

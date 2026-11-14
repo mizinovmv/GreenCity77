@@ -33,7 +33,7 @@ class ControllerTests(unittest.TestCase):
     def test_diagnostic_requires_contact_before_continuous_release(self):
         from green_probe.assess import transitions
         def row(step, contact=False, release=True, upright=True):
-            return dict(step=step, time=(step+1)*.033, finite=True, upright=[upright],
+            return dict(step=step, time=(step+1)*.033, finite=True, upright=[upright],no_robot_support=[True],
                 evidence=[dict(forbidden_motion=False, released={'mallet': release})], transmitted_contact=[{'mallet':contact}],
                 contacts=[dict(hand_tool_contact={'mallet': contact}, substeps=33, errors=[])])
         self.assertFalse(transitions([row(i) for i in range(20)], ['mallet'])[0]['mallet'])
@@ -44,6 +44,8 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(transitions(history[:-1]+[row(16, upright=False)], ['mallet'])[0]['mallet'])
         proximity = [dict(r, transmitted_contact=[{'mallet':False}]) for r in history]
         self.assertFalse(transitions(proximity, ['mallet'])[0]['mallet'])
+        support = [dict(r,no_robot_support=[False]) for r in history]
+        self.assertFalse(transitions(support, ['mallet'])[0]['mallet'])
 
     def test_balance_feedback_is_bounded_joint_target(self):
         port = make_controller(['left_ankle_pitch_joint'], torch.tensor([-1.221]),
