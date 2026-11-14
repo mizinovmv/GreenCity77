@@ -134,3 +134,47 @@ all native finite/upright/contact/mimic/no-reset gates pass. It does not provide
 seed91 or selected native reset evidence. Native video604frames/25fps retained.
 The r70 continuation targets seed91 with the corrected handoff gate and native
 selected-reset audit; original r69 failure and raw trace remain untouched.
+
+Build runtime evidence is now complete for this card (independent QA/Review pending):
+
+| Seed |10m crossing s|Final dx m|Steps L/R|Alternations|Handoff tracking error shoulder/wrist rad|
+|---|---:|---:|---|---:|---|
+|17|22.68|10.085722|35/35|69|−.012879/.001213|
+|43|22.60|10.080967|35/34|68|−.009086/.001398|
+|91|22.64|10.124300|35/35|69|−.018027/.000895|
+
+Seeds17/43 are retained r69 native observations, re-evaluated against the corrected
+handoff definition; original native exit1/result remain unchanged. Derived audit:
+`/home/mmv/isaac_lab_arena/issue5/wbc-validation-20261114/r69-retained-handoff-audit.json`.
+This is a posthoc audit, not a new rollout or a claim that r69 exited successfully.
+
+Seed91 ran at committed source `e7b96a3442799027b971fa7cad94a6836438b236` in
+`original-wbc-proof-r70`, terminal0/PID406743/406744 absent.1207controls/24.14s;
+all finite/upright/support/mimic/no-auto-reset gates pass, min height.8644114m,
+max tilt.1174507rad,mimicpeak3.639e-7,no position-limit clips. After physical10m
+and1.5s SAME-episode body/wrist handoff, env0 began a NEW seed17 episode for the
+native selected-reset audit. Survivor env1 root pose/velocity and joint q/dq had
+EXACT zero change; its controller/reference buffers remained exactly unchanged.
+This reset was not used to reach10m or to transition into the handoff.
+
+r70 result SHA256 `be733a9d376b81a51c9f1e595b71abd00c6acc4b1afefb72a9b052e97081e53a`.
+Native video `video/green-native-wbc_0000.mp4`:640×480,25fps,603frames,24.12s;
+SHA256 `6d7fa1dcdfa1c0f6e66e99e6a95efc5228f8d7b87803c28521ef703c6151f27a`.
+Both feet and full robot are visible in the inspected10s frame. This is diagnostic
+native video; brighter cinematic/portrait presentation belongs to separate issue23.
+
+All19 runtime source/launcher hashes match the current Git source exactly, and
+remote source.sha256 verifies unchanged. Combined external receipt:
+`/home/mmv/isaac_lab_arena/issue5/wbc-validation-20261114/green-wbc-final-acceptance.json`.
+All105 cooked joint origins/axes/body relations/limits were independently compared
+to pinned prepared URDF from r66 runtime stage; max matrix discrepancy2.091e-6,
+within declared1e-5 USD-float tolerance. The stricter2e-6 diagnostic is retained;
+there is no claim of bitwise cooked floating-point geometry equivalence.
+
+Validation: local41tests pass with4 external-artifact tests explicitly skipped;
+all6 WBC tests actually pass on pinned mlrig runtime, including numerical parity,
+100-row isolation, all41-target routing, selected reset and handoff regressions.
+All changed Python/JSON/shell syntax checks pass. Builder self-review is not
+independent QA/Review and grants no merge approval. Root coordinates the normal
+exact-head gate using supervising auto-merge configuration (no400-line cap).
+Physical four-tool grasp/release/settling and100 factory episodes remain open.
