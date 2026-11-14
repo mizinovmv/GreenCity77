@@ -1,0 +1,42 @@
+{
+  "green-native-hero_0000.mp4": {
+    "sha256": "15f966c29af04037cd8a5ca9eb592ae14b30e2ac18ded59efcc4145fe5565f43",
+    "ffprobe": {
+      "programs": [],
+      "streams": [
+        {
+          "width": 720,
+          "height": 1280,
+          "r_frame_rate": "25/1",
+          "nb_read_frames": "175"
+        }
+      ],
+      "format": {
+        "duration": "7.000000"
+      }
+    }
+  },
+  "green-social1080-final.mp4": {
+    "sha256": "124d48e4bccf450c71eb856c573922637486822b0408a0629246fe1d216bb385",
+    "ffprobe": {
+      "programs": [],
+      "streams": [
+        {
+          "width": 1080,
+          "height": 1920,
+          "r_frame_rate": "25/1",
+          "nb_read_frames": "125"
+        }
+      ],
+      "format": {
+        "duration": "5.000000"
+      }
+    }
+  },
+  "independent_export_byte_identical": true,
+  "independent_extracted_frames": {
+    "before-frame99.png": "1e58205ec56dbcdceb61e22ebc89f9b575da829eb817fb7e5f53c4262e205a10",
+    "after-frame99.png": "386d9b3d16820f01ba87dadfddc945f6c82fadaa0066c93f495da25e896f140a",
+    "qa-contact.png": "2ba34a84cd37f85d3b0f88b6b932074e1be6f300af942986977f9ba7ccf4042f"
+  }
+}
