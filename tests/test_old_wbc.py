@@ -6,6 +6,14 @@ import unittest
 import numpy as np
 
 
+class ProofGateTest(unittest.TestCase):
+    def test_selected_reset_grace_does_not_exempt_survivor(self):
+        from green_locomotion.probe_wbc import support_gate
+        self.assertTrue(support_gate([[0., 0.], [300., 0.]], [1, 1200]))
+        self.assertFalse(support_gate([[0., 0.], [0., 0.]], [1, 1200]))
+        self.assertFalse(support_gate([[0., 0.], [300., 0.]], [16, 1200]))
+
+
 @unittest.skipUnless(os.environ.get('GREEN_WBC_FREEZE'), 'requires frozen authorized WBC artifacts')
 class OldWBCTest(unittest.TestCase):
     def controller(self, count=1, closed=False):

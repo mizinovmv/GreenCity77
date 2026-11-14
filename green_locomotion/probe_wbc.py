@@ -7,6 +7,11 @@ import numpy as np
 from .handoff import load_handoff
 
 
+def support_gate(foot_forces, episode_ages):
+    """Only a newly reset row gets the initial15-control contact grace."""
+    return all(age <= 15 or max(forces) > 5. for forces, age in zip(foot_forces, episode_ages, strict=True))
+
+
 def main():
     handoff = load_handoff()
     from isaaclab.app import add_launcher_args, launch_simulation
@@ -34,7 +39,7 @@ def main():
         args.enable_cameras = True  # Kit selects installed headless.rendering experience/Replicator.
         from isaaclab_visualizers.kit import KitVisualizerCfg
         from isaaclab.envs.utils.video_recorder_cfg import VideoRecorderCfg
-        cfg.sim.visualizer_cfgs = [KitVisualizerCfg(headless=True, eye=(2., -3., 1.5), lookat=(0., 0., .8),
+        cfg.sim.visualizer_cfgs = [KitVisualizerCfg(headless=True, eye=(2.5, -3.5, 1.), lookat=(0., 0., 0.),
             origin_type='asset', origin_env_index=0, origin_track_path='robot', window_width=640, window_height=480)]
         cfg.video_recorders = [VideoRecorderCfg(source='visualizer:kit', output_dir=str(Path('video').resolve()),
             video_length=5000, frame_stride=2, output_filename_prefix='green-native-wbc')]
@@ -153,7 +158,7 @@ def main():
                     trace.flush()
                     gates = {'finite': finite, 'no_reset': not bool((terminated | truncated).any()),
                              'upright': all(not r['fallen'] and r['min_height_m'] >= .8 and r['max_tilt_rad'] <= .35 for r in episodes),
-                             'support': step < 15 or bool((forces > 5.).any(1).all()), 'mimic': mimic < .05,
+                             'support': support_gate(forces.cpu().tolist(), age), 'mimic': mimic < .05,
                              'zero_drift': bool((((robot.data.root_pos_w.torch - initial)[:, :2].norm(dim=1) <= .15)
                                                 | torch.as_tensor(age > zero_controls, device=env.device)).all())}
                     report.update(controls=step + 1, gates=gates, results=episodes, peak_mimic_rad=peak_mimic)

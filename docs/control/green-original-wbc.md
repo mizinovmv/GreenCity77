@@ -60,6 +60,10 @@ ankle position. This retained prior fix avoids treating the initial spawn air ga
 as stance clearance. A step needs15mm rise,>=66ms unloaded and stable landing;
 height>=.8m/tilt<=.35 throughout. Position/displacement alone cannot prove walking.
 
+Native recording uses the installed rendering experience (`enable_cameras=True`).
+The selected-reset support grace uses each row's episode age, never the global step;
+a regression test ensures this does not exempt the survivor from contact checks.
+
 Remote artifacts in `/home/mmv/isaac_lab_arena/issue5/runs/`:
 
 - `original-wbc-r64`: terminal1 before physics; custom actuator rejected by default
@@ -73,6 +77,13 @@ Remote artifacts in `/home/mmv/isaac_lab_arena/issue5/runs/`:
   no joint-limit clipping, controller selected-reset isolation passes.
   Result SHA256 `db4b87c0bb34e7ee1e12f53b28a334848ab45c28fac8da53dbc28403a77f3f6e`.
   This proves a short gait, not10m or collection.
+- `original-wbc-proof-r67`: terminal1 before first step, Replicator was not enabled.
+- `original-wbc-proof-r68`: deliberately stopped own PID397463 with SIGINT after
+  identifying the per-env support-grace bug before reaching selected reset.
+  Terminal130 and PID397462/397463 absent;387controls/7.74s,dx2.70243/2.71783m,
+  steps[9,8],16alternations; native video193frames at640×480/25fps retained.
+  This prefix is neither a physical failure nor10m acceptance. Camera framing
+  was inspected and widened to include the feet for the next immutable run.
 
 `scripts/run_green_wbc.sh` requires fresh external GREEN_RUN_ROOT, immutable
 GREEN_CODE_ROOT, GREEN_WBC_FREEZE and GREEN_PHYSICS_HANDOFF; it snapshots/hashes
