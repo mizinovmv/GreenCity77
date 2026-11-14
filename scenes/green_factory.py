@@ -70,5 +70,6 @@ def simulation_configuration(device):
     from isaaclab_physx.physics import PhysxCfg
     runtime = json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']
     return sim.SimulationCfg(dt=runtime['physics_dt_s'], device=device, physics=PhysxCfg(
+        min_velocity_iteration_count=runtime.get('solver_min_velocity_iterations', 0),
         friction_correlation_distance=runtime['friction_correlation_distance_m'],
         gpu_collision_stack_size=runtime['gpu_collision_stack_size_bytes']))

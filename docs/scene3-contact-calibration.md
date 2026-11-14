@@ -294,3 +294,63 @@ No solver-order or stabilization flag is changed by this candidate. The
 [Sim6.2 geometry query documentation](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/py/source/deprecated/isaacsim.core.prims/docs/api.html)
 describes mesh-local SDF samples; source samples alone remain distinct from
 full native collision fidelity and physical retention.
+
+## Current-head fingerprint and batch100, c072479
+
+R108 selected-profile2env probe completed actual geometry extraction and
+source comparisons, then exited1 on a new finite-difference normal check at
+a curved knurl surface. This is a diagnostic observer calibration failure,
+not a settling verdict. Its log/snapshot/cooked export are preserved. The
+first flat-mesh calibrations establish that this installed SDF tensor ABI
+returns gradientXYZ followed by distance (component3), unlike the distance-
+first prose in the linked documentation. A curved/grid-feature finite-
+difference discrepancy is reported separately, without re-inferring the
+fixed ABI or changing a physics gate.
+
+R109 reuses that calibrated ABI and exits0: all source/prepared/composed
+point/index arrays match for six assets (393034 mesh vertices in total);
+all11 source SDF shapes are sampled at their vertices. Tool maximum absolute
+SDF samples: pliers0.430mm; wrench body0.337mm, jaw0.0315mm, knurl0.0151mm.
+Workbench table maximum3.227mm and other parts≤0.629mm are disclosed. These
+are vertex samples, not a continuous global surface bound. Convex cooked
+SHA remains d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e,
+exactly the R93 certificate input. The256 PH2 hull subset is also bit-identical
+to the old61f195 cooked witness (subset SHA
+bfd575720e376b41bd355dbf012e7db2367b5a659469906397b2fa4e0837ef55),
+so the old handle-hole certificate's reuse condition is satisfied.
+R109 report SHA: dc7af6e6f365c862356941a7e88f2d791304f6b1539b0332856d93720a05c7ef.
+
+Independent R111 compares R109 native mass/inertia against the preserved
+R80 source-reference inventory: exact equality for all six assets. Its
+report SHA7407eaa1585f4fb76bc0be4ea45688867570a8584c6e6607066250d7a10c7c41
+is source-property identity evidence, not settling acceptance.
+
+R110 completed48001 actual substeps in100env25m at c072479, exit1. SHA
+d2699970aa100a1fc55a2a87e7f48e7435947081b5ac0e7cf0d2da843ebefad9.
+Baseline has two wrench failures: env67 knurl0.295742rad/s while body/jaw
+peak0.013598; env86 whole wrench0.088099rad/s. Only env67 knurl persists
+post-impulse at0.295730rad/s. Every other tool passes both raw motion windows.
+Both windows contain2000 actual samples. Strict source-vertex containment
+of all400 tools, real wake/displacement, support/contact measurement and
+selected reset isolation pass. This is still a rejected profile, not Build
+PASS. Snapshot hashes match all seven committed source/config inputs.
+
+The next focused candidate changes only scene minimum velocity iterations
+0→16, retaining actor32/4, dt0.5ms, all physical materials/friction and
+geometry. Pinned PhysxCfg documents the clamp and recommends more velocity
+iterations for accuracy with enable_external_forces_every_iteration. This
+is a convergence experiment for the residual contact/bearing motion, not
+new hardware dissipation. R81's1ms/older-geometry velocity16 failure remains
+valid for that different profile; no result is inferred for this candidate.
+The witness now additionally reads native joint properties in every clone
+and preserves per-link post peaks and target support to localize any failure.
+Endpoint diagnostics use the same strict bounds as the already binding
+every-substep containment gate.
+
+[Official joint-friction model and units](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/110.0/dev_guide/rigid_bodies_articulations/articulations.html):
+the installed≥Sim5 API uses static/dynamic effort plus viscous resistance;
+these numerical values remain unchanged. The knurl's isolated Iyy reference
+1.280358e-6kgm² gives static-effort impulse scale0.781rad/s at0.5ms. This
+is only an isolated-axis scale, not a full articulated Jacobian proof or
+measured hardware calibration. No joint lock, limit edit or velocity clamp
+is introduced. Exact current-head100env evidence remains required.

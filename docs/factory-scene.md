@@ -16,11 +16,14 @@ acceleration=false. PH2 angular loss0.5/s; knurl passive friction2mNm static,
 1.5mNm dynamic,0.2mNm*s viscous; drive stiffness/damping0. Это явные
 неизмеренные model assumptions, не идентификация реального оборудования.
 
-Численный профиль: dt0.0005s, solver32/4, friction correlation1mm,
+Численный кандидат: dt0.0005s, actor solver32/4 с scene minimum
+velocity iterations16 (effective minimum16), friction correlation1mm,
 collisionStack512MiB,100 сред с origins25m. Парный опыт r103/r104 сохранял
 геометрию, материалы,12s baseline+12s decay и реальные impulse:
 r103@1ms FAIL4env; r104@0.5ms PASS4env/48001steps. Это обоснование кандидата,
-не принятие batch100. Green WBC на main имеет период1ms; интеграция должна
+не принятие batch100. R110@0.5ms/minVelocity0 завершил100env с
+двумя baseline/одним post wrench motion failures; минимум16 ещё проверяется.
+Green WBC на main имеет период1ms; интеграция должна
 делать два native substeps на один его шаг управления, без смены контроллера.
 
 `scenes.green_factory.simulation_configuration(device)` задаёт настройки

@@ -153,6 +153,19 @@ try:
         print('EFFECTIVE', n, 'mass', a.data.body_mass.torch[0].tolist(), 'inertia', a.data.body_inertia.torch[0].tolist(), flush=True)
         if hasattr(a.root_view, 'get_material_properties'):
             print('MATERIALS', n, a.root_view.get_material_properties().numpy()[0].tolist(), flush=True)
+    native_joint_properties = {}
+    joint_getters = ['get_dof_friction_properties', 'get_dof_limits', 'get_dof_stiffnesses',
+                     'get_dof_dampings', 'get_dof_armatures', 'get_dof_max_forces', 'get_dof_max_velocities']
+    for name in ['combination_pliers', 'adjustable_wrench', 'workbench']:
+        asset = scene[name]
+        properties = {}
+        for getter in joint_getters:
+            values = getattr(asset.root_view, getter)().numpy()
+            assert values.shape[0] == N and (values == values[:1]).all(), (name, getter, 'native clone property mismatch')
+            properties[getter] = values.tolist()
+        native_joint_properties[name] = {'joint_names': asset.joint_names, 'properties': properties}
+    native_friction = native_joint_properties['adjustable_wrench']['properties']['get_dof_friction_properties']
+    assert all(all(abs(a - b) < 1e-9 for a, b in zip(row[knurl], expected_friction)) for row in native_friction), 'native bearing friction differs in an environment'
     a = scene['rubber_mallet']
     expected_mass = torch.tensor([0.5847614407539368], device=args.device)
     expected_I = torch.tensor([0.0013347793137654662, 0.0, 0.0, 0.0, 0.03410467877984047, 0.0, 0.0, 0.0, 0.0348493792116642], device=args.device)
@@ -161,6 +174,9 @@ try:
     print('MALLET_NATIVE_MASS_INERTIA_UNCHANGED_ALL_ENVS', flush=True)
     native_scene_attributes = {str(p.GetPath()): {a.GetName(): str(a.Get()) for a in p.GetAuthoredAttributes()} for p in stage.Traverse() if p.IsA(UsdPhysics.Scene)}
     print('NATIVE_SCENE_ATTRIBUTES', native_scene_attributes, flush=True)
+    scene_prim = stage.GetPrimAtPath('/physicsScene')
+    assert scene_prim.GetAttribute('physxScene:minVelocityIterationCount').Get() == config['runtime'].get('solver_min_velocity_iterations', 0)
+    print('NATIVE_JOINT_PROPERTIES_IDENTICAL_ALL_ENVS', N, flush=True)
     scene.update(DT)
     initial = scene.get_state(is_relative=True)
     contacts = {n: torch.zeros(N, device=args.device) for n in tools}
@@ -188,10 +204,16 @@ try:
     weights = {n: float(scene[n].data.body_mass.torch[0].sum()) * 9.81 for n in tools}
     floor_guard = 0.003918815473583245 - 0.001
 
-    def filtered_force(n):
+    def contact_force_by_link(n):
         values = [scene[key].data.normal_force_matrix_w for key in contact_ids[n]]
-        assert all((v is not None for v in values)), (n, 'missing filtered force')
-        return sum((v.torch.reshape(N, -1, 3).sum(dim=1) for v in values))
+        assert all(v is not None for v in values), (n, 'missing filtered force')
+        return torch.stack([v.torch.reshape(N, -1, 3).sum(dim=1) for v in values], dim=1)
+
+    def filtered_force(n):
+        return contact_force_by_link(n).sum(dim=1)
+
+    contact_body_names = {n: [path.rsplit('/', 1)[-1] for path in audit['assets'][n]['inspection']['rigid_bodies']] for n in tools}
+    link_support = {phase: {n: torch.zeros((N, len(contact_ids[n])), device=args.device) for n in tools} for phase in ['baseline', 'post']}
     print('STRICT_SUPPORT_GATE every source rigid link separate sensor (pinned filtered API singlebody/env);1s signed upward mean>.1weight; source floor front>=3.918815mm so every tool mesh vertex>=2.918815mm to reject ground-under-box support', contact_ids, weights, flush=True)
     import numpy as np
     observation = {}
@@ -332,10 +354,12 @@ try:
                 v = scene[name].data.body_vel_w.torch.reshape(N, -1, 6)
                 base_speeds[name] = torch.maximum(base_speeds.get(name, torch.zeros_like(v[:, :, :2])), torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1))
         for name in tools:
-            force = filtered_force(name)
+            force_links = contact_force_by_link(name)
+            force = force_links.sum(dim=1)
             contacts[name] = torch.maximum(contacts[name], force.abs().amax(dim=1))
             if step >= START:
                 support_sum[name] += force[:, 2]
+                link_support['baseline'][name] += force_links[:, :, 2]
             if step >= START:
                 v = scene[name].data.body_vel_w.torch.reshape(N, -1, 6)
                 link_speeds[name] = torch.maximum(link_speeds.get(name, torch.zeros_like(v[:, :, :2])), torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1))
@@ -362,7 +386,7 @@ try:
             if args.layout == 'container':
                 inv = quat_inv(crate[:, 3:])[:, None, :].expand(-1, K, -1).reshape(-1, 4)
                 local = quat_apply(inv, (world - crate[:, None, :3]).reshape(-1, 3)).reshape(N, K, 3)
-                inside &= ((local >= low - 0.003) & (local <= high + 0.003)).all(dim=(1, 2)) & (local[:, :, 2] >= floor_guard).all(dim=1)
+                inside &= ((local >= low) & (local <= high)).all(dim=(1, 2)) & (local[:, :, 2] >= floor_guard).all(dim=1)
                 bounds.append((body, local.amin(dim=1).tolist(), local.amax(dim=1).tolist()))
             else:
                 inside &= (world[:, :, 2] > 0.62).all(dim=1)
@@ -414,6 +438,7 @@ try:
     wake_pass = all((wake[n]['peak_linear_m_s'] > 0.01 for n in tools)) and wake['crate']['peak_linear_m_s'] > 0.005 and (abs(wake['knurl_joint_velocity_rad_s']) > 0.05)
     post = {n: torch.zeros((N, 2), device=args.device) for n in tools}
     post_base = {}
+    post_link_speeds = {}
     post_samples = 0
     for step in range(TOTAL):
         flush_active_external_only()
@@ -436,8 +461,12 @@ try:
                 v = scene[n].data.body_vel_w.torch.reshape(N, -1, 6)
                 post_base[n] = torch.maximum(post_base.get(n, torch.zeros_like(v[:, :, :2])), torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1))
             for n in tools:
-                post_support[n] += filtered_force(n)[:, 2]
+                force_links = contact_force_by_link(n)
+                post_support[n] += force_links.sum(dim=1)[:, 2]
+                link_support['post'][n] += force_links[:, :, 2]
                 v = scene[n].data.body_vel_w.torch.reshape(N, -1, 6)
+                rates = torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1)
+                post_link_speeds[n] = torch.maximum(post_link_speeds.get(n, torch.zeros_like(rates)), rates)
                 post[n] = torch.maximum(post[n], torch.stack((v[:, :, :3].norm(dim=-1).amax(dim=1), v[:, :, 3:].norm(dim=-1).amax(dim=1)), dim=1))
         if step % DWELL == 0:
             print('POST_IMPULSE_STEP', step, flush=True)
@@ -456,14 +485,14 @@ try:
             world = quat_apply(pose[:, None, 3:].expand(-1, count, -1).reshape(-1, 4), points[None].expand(N, -1, -1).reshape(-1, 3)).reshape(N, count, 3) + pose[:, None, :3]
             if args.layout == 'container':
                 local = quat_apply(quat_inv(crate_after[:, 3:])[:, None, :].expand(-1, count, -1).reshape(-1, 4), (world - crate_after[:, None, :3]).reshape(-1, 3)).reshape(N, count, 3)
-                inside &= ((local >= low - 0.003) & (local <= high + 0.003)).all(dim=(1, 2)) & (local[:, :, 2] >= floor_guard).all(dim=1)
+                inside &= ((local >= low) & (local <= high)).all(dim=(1, 2)) & (local[:, :, 2] >= floor_guard).all(dim=1)
                 post_bounds[n].append((body, local.amin(dim=1).tolist(), local.amax(dim=1).tolist()))
             else:
                 inside &= (world[:, :, 2] > 0.62).all(dim=1)
         post_inside[n] = inside
     for e in per_env:
         for n in tools:
-            e['objects'][n].update(post_impulse_mean_upward_target_support_n=float(post_support[n][e['env']] / DWELL), post_impulse_last_second_linear_angular=post[n][e['env']].tolist(), post_impulse_bounds=[(body, lo[e['env']], hi[e['env']]) for (body, lo, hi) in post_bounds[n]], post_impulse_final_body_pose_w=scene[n].data.body_pose_w.torch[e['env']].tolist(), post_impulse_final_body_vel_w=scene[n].data.body_vel_w.torch[e['env']].tolist(), post_impulse_final_joint_state={k: getattr(scene[n].data, k).torch[e['env']].tolist() for k in ['joint_pos', 'joint_vel']} if hasattr(scene[n].data, 'joint_pos') else {}, post_impulse_contained_or_supported=bool(post_inside[n][e['env']]))
+            e['objects'][n].update(post_impulse_mean_upward_target_support_n=float(post_support[n][e['env']] / DWELL), post_impulse_last_second_linear_angular=post[n][e['env']].tolist(), post_impulse_bounds=[(body, lo[e['env']], hi[e['env']]) for (body, lo, hi) in post_bounds[n]], post_impulse_per_link_peak_linear_angular=dict(zip(scene[n].body_names, post_link_speeds[n][e['env']].tolist())), post_impulse_final_body_pose_w=scene[n].data.body_pose_w.torch[e['env']].tolist(), post_impulse_final_body_vel_w=scene[n].data.body_vel_w.torch[e['env']].tolist(), post_impulse_final_joint_state={k: getattr(scene[n].data, k).torch[e['env']].tolist() for k in ['joint_pos', 'joint_vel']} if hasattr(scene[n].data, 'joint_pos') else {}, post_impulse_contained_or_supported=bool(post_inside[n][e['env']]))
     pose_motion = {n: float(v) for (n, v) in pose_motion.items()}
     knurl_position_motion = float(knurl_position_motion)
     wake['actual_max_position_displacement_m'] = pose_motion
@@ -485,7 +514,7 @@ try:
     dwell_strict_pass = all((bool(v.all()) for phase in dwell_inside.values() for v in phase.values()))
     contact_measurement_pass = contact_error_max < 0.02 and contact_capacity_max < 0.9
     passed = baseline_pass and wake_pass and post_pass and dwell_strict_pass and contact_measurement_pass
-    report = {'pose_observer': {phase: {n: {'body_names': scene[n].body_names, **{k: v.tolist() for (k, v) in values.items()}} for (n, values) in group.items()} for (phase, group) in observation.items()}, 'strict_dwell_containment': {phase: {n: v.tolist() for (n, v) in group.items()} for (phase, group) in dwell_inside.items()}, 'strict_dwell_containment_pass': dwell_strict_pass, 'detailed_contact_samples': contact_samples, 'contact_measurement_pass': contact_measurement_pass, 'contact_reference_scope': 'Sampled actual native tensors; raw motion and source-vertex containment observed at every substep of final1s. No identified hardware contact law.', 'selected_material_authored': material_audit, 'selected_material_native': native_material, 'base_post_peak_linear_angular': {n: t.tolist() for (n, t) in post_base.items()}, 'render_during_stepping': False, 'source_head': args.source_head, 'source_manifest': {str(path.relative_to(project)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.glob('configs/*.json'))}, 'native_scene_attributes': native_scene_attributes, 'native_body_properties': native_body_properties, 'gpu_collision_stack_size_bytes': config['runtime']['gpu_collision_stack_size_bytes'], 'capacity_basis': '512MiB reserved for additional128 mallet hulls/env, not a force/contact criterion change; reject any overflow warning', 'geometry_profile_sha256': model['usd_sha256'], 'post_impulse_steps': TOTAL, 'post_impulse_dwell_steps': DWELL, 'motion_window_samples': {'baseline': baseline_samples, 'post': post_samples}, 'baseline_pass': baseline_pass, 'acceptance_scope': '100env scene-only when num_envs=100; no robot collection claim', 'friction_correlation_distance_m': config['runtime']['friction_correlation_distance_m'], 'arena_automatic_contact_activation': False, 'sleep_threshold_edits': False, 'manual_contact_report_api_threshold': 0, 'passive_submission_mode': 'No baseline/post joint-target or effort flush; real external composers flushed once only. Native source drives unchanged.', 'external_flush_counts': external_flush_counts, 'native_drive_properties': native_drive_properties, 'native_sleep_before_kick': native_sleep_before_kick, 'wake_counter': 'not exposed by pinned public tensor API; native is_sleeping sampled', 'contact_validation': 'Every rigid link sensed separately, signed upward target support throughout final1s averaged>.1weight; full-mesh floor guard. Vel/dwell unchanged.', 'floor_guard_body_local_m': floor_guard, 'layout': args.layout, 'env_spacing_m': config['runtime']['env_spacing_m'], 'env_origins': scene.env_origins.tolist(), 'num_envs': N, 'steps': 2 * TOTAL + 1, 'dt_s': DT, 'baseline_steps': TOTAL, 'velocity_dwell_steps': DWELL, 'impulse_wake': wake, 'impulse_decay': decay, 'wake_pass': wake_pass, 'post_impulse_settling_pass': post_pass, 'physics': True, 'policy_completion': False, 'base_link_peak_linear_angular': {n: dict(zip(scene[n].body_names, t.amax(dim=0).tolist())) for (n, t) in base_speeds.items()}, 'reset_isolation': True, 'pass': passed, 'acceptance_pass': passed and N == 100, 'per_env': per_env}
+    report = {'pose_observer': {phase: {n: {'body_names': scene[n].body_names, **{k: v.tolist() for (k, v) in values.items()}} for (n, values) in group.items()} for (phase, group) in observation.items()}, 'strict_dwell_containment': {phase: {n: v.tolist() for (n, v) in group.items()} for (phase, group) in dwell_inside.items()}, 'strict_dwell_containment_pass': dwell_strict_pass, 'detailed_contact_samples': contact_samples, 'contact_measurement_pass': contact_measurement_pass, 'contact_reference_scope': 'Sampled actual native tensors; raw motion and source-vertex containment observed at every substep of final1s. No identified hardware contact law.', 'selected_material_authored': material_audit, 'selected_material_native': native_material, 'base_post_peak_linear_angular': {n: t.tolist() for (n, t) in post_base.items()}, 'render_during_stepping': False, 'source_head': args.source_head, 'source_manifest': {str(path.relative_to(project)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.glob('configs/*.json'))}, 'native_scene_attributes': native_scene_attributes, 'native_body_properties': native_body_properties, 'native_joint_properties': native_joint_properties, 'per_link_target_support': {phase: {n: {'contact_body_names': contact_body_names[n], 'mean_upward_N': (v / DWELL).tolist()} for n, v in group.items()} for phase, group in link_support.items()}, 'gpu_collision_stack_size_bytes': config['runtime']['gpu_collision_stack_size_bytes'], 'capacity_basis': '512MiB reserved for additional128 mallet hulls/env, not a force/contact criterion change; reject any overflow warning', 'geometry_profile_sha256': model['usd_sha256'], 'post_impulse_steps': TOTAL, 'post_impulse_dwell_steps': DWELL, 'motion_window_samples': {'baseline': baseline_samples, 'post': post_samples}, 'baseline_pass': baseline_pass, 'acceptance_scope': '100env scene-only when num_envs=100; no robot collection claim', 'friction_correlation_distance_m': config['runtime']['friction_correlation_distance_m'], 'arena_automatic_contact_activation': False, 'sleep_threshold_edits': False, 'manual_contact_report_api_threshold': 0, 'passive_submission_mode': 'No baseline/post joint-target or effort flush; real external composers flushed once only. Native source drives unchanged.', 'external_flush_counts': external_flush_counts, 'native_drive_properties': native_drive_properties, 'native_sleep_before_kick': native_sleep_before_kick, 'wake_counter': 'not exposed by pinned public tensor API; native is_sleeping sampled', 'contact_validation': 'Every rigid link sensed separately, signed upward target support throughout final1s averaged>.1weight; full-mesh floor guard. Vel/dwell unchanged.', 'floor_guard_body_local_m': floor_guard, 'layout': args.layout, 'env_spacing_m': config['runtime']['env_spacing_m'], 'env_origins': scene.env_origins.tolist(), 'num_envs': N, 'steps': 2 * TOTAL + 1, 'dt_s': DT, 'baseline_steps': TOTAL, 'velocity_dwell_steps': DWELL, 'impulse_wake': wake, 'impulse_decay': decay, 'wake_pass': wake_pass, 'post_impulse_settling_pass': post_pass, 'physics': True, 'policy_completion': False, 'base_link_peak_linear_angular': {n: dict(zip(scene[n].body_names, t.amax(dim=0).tolist())) for (n, t) in base_speeds.items()}, 'reset_isolation': True, 'pass': passed, 'acceptance_pass': passed and N == 100, 'per_env': per_env}
     Path(args.output).write_text(json.dumps(report, indent=2) + '\n')
     print('RESULT', json.dumps({k: report[k] for k in ['pass', 'num_envs', 'dt_s', 'steps', 'wake_pass', 'post_impulse_settling_pass', 'strict_dwell_containment_pass', 'reset_isolation']}), flush=True)
     assert passed, 'Physics acceptance failed; inspect per-env JSON'
