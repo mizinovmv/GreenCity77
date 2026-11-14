@@ -1,0 +1,64 @@
+{
+  "report_sha256": "7e2d933957d70264bd1ff818d6c0ce69435502b2ee17b176e02e84d4326a7949",
+  "importer": "3.11.12",
+  "independent_counts": {
+    "links": 106,
+    "joints": 105,
+    "meshes": 132,
+    "collisions": 58,
+    "mimics": 12
+  },
+  "independent_numeric_errors": {
+    "mass_relative": 4.595571212462346e-08,
+    "com_absolute_m": 6.100654592611221e-09,
+    "tensor_relative_max_component": 5.733500981538668e-08
+  },
+  "builder_audit_status": "passed",
+  "mutations": [
+    {
+      "mutation": "mass",
+      "rejected": true,
+      "reason": "USD audit pelvis_link:mass: 42.0 != 11.0382"
+    },
+    {
+      "mutation": "COM",
+      "rejected": true,
+      "reason": "USD audit pelvis_link:COM: (1, 2, 3) != [-1.95436e-04 -6.96177e-05 -4.62446e-02]"
+    },
+    {
+      "mutation": "tensor",
+      "rejected": true,
+      "reason": "USD audit pelvis_link:inertia: [[ 2.99985842e+00  6.14964730e-04 -1.18915224e-02]\n [ 6.14964730e-04  1.00000866e+00  2.90651474e-03]\n [-1.18915224e-02  2.906514"
+    },
+    {
+      "mutation": "limit",
+      "rejected": true,
+      "reason": "USD audit left_thumb_intermediate_joint:limits: [0.0, 0.0] != [ 0.         45.83662361]"
+    },
+    {
+      "mutation": "axis",
+      "rejected": true,
+      "reason": "USD audit left_thumb_intermediate_joint:axis: [1. 0. 0.] != [ 0.  0. -1.]"
+    },
+    {
+      "mutation": "frame",
+      "rejected": true,
+      "reason": "USD audit left_thumb_intermediate_joint:joint frame: [[ 1.  0.  0.]\n [ 0. -1.  0.]\n [ 0.  0. -1.]] != [[1. 0. 0.]\n [0. 1. 0.]\n [0. 0. 1.]]"
+    },
+    {
+      "mutation": "mimic_multiplier",
+      "rejected": true,
+      "reason": "USD audit left_thumb_intermediate_joint:mimic multiplier: 0.0 != 1.334"
+    },
+    {
+      "mutation": "collision_disabled",
+      "rejected": true,
+      "reason": "USD audit disabled/invalid collision: /green_open/Geometry/root/pelvis_link/left_hip_pitch_link/left_hip_roll_link/left_hip_yaw_link/left_knee_pitch_link/left_a"
+    },
+    {
+      "mutation": "mass_units",
+      "rejected": true,
+      "reason": "USD audit kilograms: 1000.0 != 1"
+    }
+  ]
+}

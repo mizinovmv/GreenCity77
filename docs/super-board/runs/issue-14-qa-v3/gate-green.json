@@ -1,0 +1,30 @@
+[
+  {
+    "case": "valid",
+    "exit": 0
+  },
+  {
+    "case": "missing_report",
+    "exit": 1
+  },
+  {
+    "case": "missing_pass",
+    "exit": 1
+  },
+  {
+    "case": "corrupt_pass",
+    "exit": 1
+  },
+  {
+    "case": "stale_pass",
+    "exit": 1
+  },
+  {
+    "case": "invalidated_report",
+    "exit": 1
+  },
+  {
+    "case": "both_report_and_pass_missing",
+    "exit": 1
+  }
+]

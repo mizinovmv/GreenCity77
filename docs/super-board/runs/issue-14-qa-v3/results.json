@@ -1,0 +1,169 @@
+{
+  "product_head": "a3dfb568e44038ce548812de5d6b570e8db397bf",
+  "prior_head": "8eb9ebfc5e6c34882a37ce31fbf559e8a9349700",
+  "source_sha256": "f7a8e1b4b0c7dfaca6553fc3051f92fef4f5a258c4381cca0438d1603c1086f2",
+  "product_sha256": "b9eb3b912965a7f9e8fb6649d3c409c787ec0b482e22f0b31dca1201a346bae5",
+  "results": {
+    "red-tests": {
+      "exit": 1,
+      "log_sha256": "12189f24b13addaf29f2d39694e7b89091131ad926126b4b4fd6dc7ca8893d21"
+    },
+    "green-tests": {
+      "exit": 0,
+      "log_sha256": "ec2a4e439f167f823bede674e81d479df79fdd6c1d58a5326977dff63d7dc151"
+    },
+    "original-red": {
+      "exit": 1,
+      "log_sha256": "75ae10a6c831617abb93989a2a88f71f67b3d652c1a5074d6b381a044235d193"
+    },
+    "original-green": {
+      "exit": 0,
+      "log_sha256": "8b2cbb1610571d427fd4c7dba21d7033b2f9158e280a61b52da759055158623c"
+    },
+    "edges": {
+      "exit": 0,
+      "log_sha256": "f18008a275def24dce7ba3c9b31b77810c78e9917b513024593981a93332b0e2"
+    },
+    "fresh": {
+      "exit": 0,
+      "log_sha256": "9ccb2c7026a4cc8b096923d4e333b8aa0db7b3846b4c9b3d0a3fd25227976c43",
+      "conversion_json": true,
+      "audit_pass": true,
+      "report_sha256": "195b1d4d84fc2609cd6a0351811b7d7e944122411cacd1ff42a7bfa153fa02e3",
+      "usd_sha256": "a51a429fe3d2f8cb809421302d2db1b97485c5578906cf6d86038cb8531b4c88",
+      "packages": {
+        "isaacsim": "6.2.0.0",
+        "isaaclab": "28.0.0",
+        "isaaclab_arena": "0.3.0",
+        "torch": "2.11.0+cu130"
+      },
+      "importer_version": "3.11.12",
+      "options": {
+        "urdf_path": "/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf",
+        "usd_path": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/fresh",
+        "merge_fixed_joints": false,
+        "merge_mesh": false,
+        "debug_mode": false,
+        "collision_from_visuals": false,
+        "collision_type": "Convex Hull",
+        "allow_self_collision": false,
+        "ros_package_paths": [],
+        "robot_type": "Default",
+        "fix_base": false,
+        "link_density": null,
+        "joint_drive_type": null,
+        "joint_target_type": null,
+        "override_joint_stiffness": null,
+        "override_joint_damping": null,
+        "run_asset_transformer": true,
+        "run_multi_physics_conversion": true
+      }
+    },
+    "old-fixed": {
+      "exit": 0,
+      "log_sha256": "a8c80a348ceefc84dc80f60248786623d33956cad44ff1ccd060c5dd2d04447c",
+      "conversion_json": true,
+      "audit_pass": true,
+      "report_sha256": "8be9e8af2e47416260a5f5ab98c75d24dab4c1a0d7b3f534cf50cd7adb0a60e1",
+      "usd_sha256": "178524b80394049f3a7bedbb2b84a015e2b0d2f326a0fc48045a3b07aa789f6d",
+      "packages": {
+        "isaacsim": "6.2.0.0",
+        "isaaclab": "28.0.0",
+        "isaaclab_arena": "0.3.0",
+        "torch": "2.11.0+cu130"
+      },
+      "importer_version": "3.11.12",
+      "options": {
+        "urdf_path": "/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf",
+        "usd_path": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/old-fixed",
+        "merge_fixed_joints": false,
+        "merge_mesh": false,
+        "debug_mode": false,
+        "collision_from_visuals": false,
+        "collision_type": "Convex Hull",
+        "allow_self_collision": false,
+        "ros_package_paths": [],
+        "robot_type": "Default",
+        "fix_base": false,
+        "link_density": null,
+        "joint_drive_type": null,
+        "joint_target_type": null,
+        "override_joint_stiffness": null,
+        "override_joint_damping": null,
+        "run_asset_transformer": true,
+        "run_multi_physics_conversion": true
+      },
+      "witness": {
+        "kind": "fixed",
+        "joint": "/green_open/Physics/pelvis_fixed",
+        "enabled": false,
+        "usd": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/old-fixed/green_arena/green_arena.usda"
+      }
+    },
+    "old-revolute": {
+      "exit": 0,
+      "log_sha256": "be56f82a2ba199950bbe9c14077cf148cd3011528d9770fbd364eef894a5a77a",
+      "conversion_json": true,
+      "audit_pass": true,
+      "report_sha256": "f8bbda2110815f374e64eb6d708ee6ffde06d21fc421fd928ecb183f8c6833fb",
+      "usd_sha256": "eb0559293d0cb49775b578af154090bbeb45872b998985cea33797b977b094ae",
+      "packages": {
+        "isaacsim": "6.2.0.0",
+        "isaaclab": "28.0.0",
+        "isaaclab_arena": "0.3.0",
+        "torch": "2.11.0+cu130"
+      },
+      "importer_version": "3.11.12",
+      "options": {
+        "urdf_path": "/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf",
+        "usd_path": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/old-revolute",
+        "merge_fixed_joints": false,
+        "merge_mesh": false,
+        "debug_mode": false,
+        "collision_from_visuals": false,
+        "collision_type": "Convex Hull",
+        "allow_self_collision": false,
+        "ros_package_paths": [],
+        "robot_type": "Default",
+        "fix_base": false,
+        "link_density": null,
+        "joint_drive_type": null,
+        "joint_target_type": null,
+        "override_joint_stiffness": null,
+        "override_joint_damping": null,
+        "run_asset_transformer": true,
+        "run_multi_physics_conversion": true
+      },
+      "witness": {
+        "kind": "revolute",
+        "joint": "/green_open/Physics/left_hip_pitch_joint",
+        "enabled": false,
+        "usd": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/old-revolute/green_arena/green_arena.usda"
+      }
+    },
+    "new-fixed": {
+      "exit": 1,
+      "log_sha256": "fcd1980e83f1db184077077aacf49a10b56d6738837adb860c30435c3404116d",
+      "conversion_json": false,
+      "audit_pass": false,
+      "witness": {
+        "kind": "fixed",
+        "joint": "/green_open/Physics/pelvis_fixed",
+        "enabled": false,
+        "usd": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/new-fixed/green_arena/green_arena.usda"
+      }
+    },
+    "new-revolute": {
+      "exit": 1,
+      "log_sha256": "9fe8198ebf73eb2d2ce14e90d07214ca0b8a02e9f0acafe55c2a9885b147818c",
+      "conversion_json": false,
+      "audit_pass": false,
+      "witness": {
+        "kind": "revolute",
+        "joint": "/green_open/Physics/left_hip_pitch_joint",
+        "enabled": false,
+        "usd": "/home/mmv/isaac_lab_arena/issue14/qa-v3-independent/new-revolute/green_arena/green_arena.usda"
+      }
+    }
+  }
+}
