@@ -1,6 +1,6 @@
-# Green walking controller — issue #5
+# Green walking controller — issue #5 (WIP)
 
-Fresh PPO uses pinned Lab MDP with full Green, 41 leaders and 12 passive mimics. Reset events alone initialize poses/velocities; no interval pushes.
+Fresh PPO uses full Green, 41 leaders and 12 passive mimics. Actual10m acceptance is still failing; learning continues externally. Only reset events initialize poses/velocities.
 PhysX dt=.001 and articulation solver32/4 match the parent's executed native PASS.
 
 PR16 commit872927d58a1d9f999674f9ce037f0a22ed22cac1 matches immutable
