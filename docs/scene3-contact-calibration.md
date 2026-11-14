@@ -393,3 +393,58 @@ sleep state. Pinned Lab schemas_cfg.py exposes sleep_threshold in mass-
 normalized energy units for both PhysxRigidBodyCfg and PhysxArticulationCfg.
 The runtime experiment, rather than documentation alone, must establish
 whether this candidate resolves the measured residual. No100env PASS yet.
+
+
+## Completed active-integration test and bearing diagnostics
+
+R113, source head e628db429d5464b38dc8701809ea29bf28da55de,
+completed96001 substeps/100env, exit1. Both raw windows contain2000 actual
+samples. Only wrench env67 fails: baseline angular peak .2957301736rad/s,
+post .2957944274rad/s. Other399 tools pass raw motion in both phases; all400
+pass strict source-vertex containment. Contact measurement, signed support,
+physical impulse/displacement and native selected-reset isolation pass.
+Detailed/aggregate force maximum difference2.28882e-5N, maximum contact
+buffer fraction .20703125. This remains a rejected profile. Report SHA256:
+74322aaf5d52f8585c692b5a3aa8e749a16b04718b6b933f78806dda2a978458.
+Native readback confirms1700 rigid/root energy thresholds0, unchanged
+mass/inertia/joint properties across100clones and cooked geometry d976a35...
+All seven snapshot inputs match the source head. Canonical JSON mapping
+(relative seven input paths→SHA256, sorted keys, compact separators, no
+trailing newline) SHA256 is
+f7e79596718941a0381f48ecb84f91e91472077aeaa2ba1654c3285b6cbafaa6.
+
+The default-deactivation and active-integration results do not support
+sleeping as the explanation for the persistent peak. The24s horizon fixes
+the former whole-wrench env86 failure, but not env67. No raw gate is waived.
+The vendor explicitly documents sleepThreshold0 as keeping rigid bodies
+awake: https://nvidia-omniverse.github.io/PhysX/ovphysx/latest/simulation_setup/physics_scene.html .
+
+R116 read-only source inspection, repeated by R119 with explicit session-
+layer PhysX=Enabled, finds no authored friction/stiffness/damping attributes
+on either source joint. R119 also confirms PhysX was already Enabled before
+the session-layer selection. Prepared wrapper SHA766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09
+is unchanged. These are authored-attribute inspections, not native fallback
+value or hardware-friction measurements. R116 SHAeca335776e62e4c3cb6668897230b94af29594e891e400d03b3388321d6ce735;
+R119 SHA9091e088f49e5e364b6611c930a5bea67272023948539384e8ab41789468e43d.
+
+R114 was deliberately stopped before scoring (exit143); its overlong24+24s
+one-environment diagnostic was replaced with12s baseline/3s post. The abort
+reason, log and source snapshot remain intact. R115/R118 one-environment
+Coulomb-ablation launchers were prepared but never executed or adopted.
+R117 completed30001 substeps/1env with the original profile and initial
+world placement corresponding to env67. It does not reproduce the failure:
+baseline wrench angular peak .00345096rad/s; the shorter post window fails
+PH2 .449982rad/s. Strict containment/contact/wake pass; a selected reset
+executes, but1env cannot establish environment isolation. This is not
+acceptance. Relative knurl/root angular speed and |revolute qdot| agree
+within2.12e-10rad/s in the observed windows. Report SHA256:
+d662b3e9f8858676db7e6c190d5191123fa0e29d9d044b3a1d191c6512e43f01.
+
+R120 therefore retains the original100env placement and pre-window contact
+reads, adding synchronized knurl/root relative angular speed and |qdot|
+observation for env67. This magnitude relation needs no axis sign/frame
+choice; it does not replace any raw all-link criterion. Initial PH2 samples
+at2000/4000 substeps exactly match R113 across all100clones. The planned
+controlled ablation removes only Coulomb static/dynamic bearing effort,
+retaining the same viscous coefficient. Both12s/3s diagnostic variants force
+acceptance_pass=false; final24s/24s batch100 acceptance remains separate.

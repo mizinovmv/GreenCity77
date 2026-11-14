@@ -17,23 +17,30 @@ acceleration=false. PH2 angular loss0.5/s; knurl passive friction2mNm static,
 неизмеренные model assumptions, не идентификация реального оборудования.
 
 Численный кандидат: dt0.0005s, actor solver32/4 с scene minimum
-velocity iterations16 (effective minimum16), friction correlation1mm,
+velocity iterations0 (effective4), automatic rigid/articulation sleep energy0,
+friction correlation1mm,
 collisionStack512MiB,100 сред с origins25m. Парный опыт r103/r104 сохранял
 геометрию, материалы,12s baseline+12s decay и реальные impulse:
 r103@1ms FAIL4env; r104@0.5ms PASS4env/48001steps. Это обоснование кандидата,
 не принятие batch100. R110@0.5ms/minVelocity0 завершил100env с
-двумя baseline/одним post wrench motion failures; минимум16 ещё проверяется.
+двумя baseline/одним post wrench motion failures. R112/min16 отклонён:
+294/293 motion failures. R113/min0/energy0/24s фаз завершён96001steps,
+exit1: один knurl failure env67 в обеих фазах; все400 strict containment,
+contact/support/wake/reset пройдены. Automatic-deactivation гипотеза не
+подтвердилась. Идёт отдельная диагностика Coulomb bearing model; текущий
+профиль ещё не принят.
 Green WBC на main имеет период1ms; интеграция должна
 делать два native substeps на один его шаг управления, без смены контроллера.
 
 `scenes.green_factory.simulation_configuration(device)` задаёт настройки
 профиля. `scripts/check_factory_physics.py --cache <cache> --layout container
 --num-envs 100 --source-head <SHA> --output <outside-git.json>` проверяет
-12s baseline, физический force/torque impulse,12s decay, строгие raw
+24s baseline, физический force/torque impulse,24s decay, строгие raw
 v<.01m/s,w<.05rad/s для всех links на каждом substep последней секунды,
 полную source-vertex containment, signed support, ground guard и isolated
 native reset. `--layout table` отдельно проверяет опору исходной раскладки.
-Четыре среды имеют только diagnostic pass; `acceptance_pass` требует100.
+Малые и сокращённые опыты — diagnostic only; приёмка требует100 сред
+с полными24s фазами на одном опубликованном профиле/head.
 `scripts/check_factory_scene.py` остаётся ограниченным structural check.
 
 Box стоит на полу XY(10.76,1.15), вне верстака и прохода10m; fixed root
