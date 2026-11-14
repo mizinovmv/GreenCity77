@@ -3,43 +3,147 @@
   "root": "simready_usd/sm_box_cardboard_open_a01_01.usd",
   "frame": "prepared /Asset, identical to rigid-body frame (identity transform)",
   "opening_xy_m": [
-    0.56,
-    0.44
+    0.552,
+    0.436
   ],
-  "usable_height_m": 0.108,
-  "floor_triangle_max_z_m": 0.008372615091502666,
-  "floor_projection_sweep_sections": 1359,
-  "floor_projection_uncovered_sections": 0,
-  "insertion_prism_obstructing_triangles": 0,
-  "visual_and_collision_same_mesh": true,
-  "collision_path": "/RootNode/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00",
-  "method": "All projected floor triangle vertices/edge crossings and intervening slab midpoints; merged horizontal coverage. Whole insertion prism checked against triangle AABBs. Source geometry only, not PhysX.",
-  "analysis_script_sha256": "28df6e022681e6464c112a9f93372e0258d415dc1fc9fe183139fcb3af1c6d36",
-  "free_insertion_prism_bounds_m": [
-    [
-      -0.28,
-      -0.22,
-      0.012
-    ],
-    [
-      0.28,
-      0.22,
-      0.3024
-    ]
-  ],
+  "usable_height_m": 0.106,
   "containment_bounds_m": [
     [
-      -0.28,
-      -0.22,
+      -0.276,
+      -0.218,
       0
     ],
     [
-      0.28,
-      0.22,
+      0.276,
+      0.218,
       0.12
     ]
   ],
-  "notes": "Containment includes the support-floor surface; the free prism starts above it. Bounds are conservative and do not imply cooked PhysX retention.",
+  "free_insertion_prism_bounds_m": [
+    [
+      -0.276,
+      -0.218,
+      0.014
+    ],
+    [
+      0.276,
+      0.218,
+      0.32
+    ]
+  ],
+  "collision_representation": "Native convex decomposition of unchanged source mesh;512hulls,0.01percent error,64Mvoxels,0.1mm min thickness,shrinkwrap",
+  "cooked_container_certificate": {
+    "kind": "task-critical cooked container certificate; not a global surface Hausdorff claim",
+    "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+    "source_sha256": "e9752a7085745789b3d95c6d2ec23e7d35978483882551b4bfe1d75bc31a1634",
+    "native_hulls": 512,
+    "frame": "source /Asset == rigid body, exported source mesh transform applied",
+    "source_transform": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "containment_bounds_m": [
+      [
+        -0.276,
+        -0.218,
+        0
+      ],
+      [
+        0.276,
+        0.218,
+        0.12
+      ]
+    ],
+    "free_insertion_prism_m": [
+      [
+        -0.276,
+        -0.218,
+        0.014
+      ],
+      [
+        0.276,
+        0.218,
+        0.32
+      ]
+    ],
+    "box_rest_offset_m": 0.001,
+    "skin_free_prism_intrusions": [],
+    "floor_triangles": 670,
+    "floor_selected_max_z_m": 0.010552063584327698,
+    "bare_floor_uncovered_area_m2": 7.054420381328447e-05,
+    "bare_hole_max_inscribed_diameter_m": 0.0008653845845984614,
+    "skin_floor_uncovered_area_m2": 0.0,
+    "original_thin_shaft_diameter_m": 0.0046,
+    "method": "All actual cooked face triangles below12mm projected; polygon union and conservative inscribed32-quadrant Minkowski skin buffer. Skin free-prism tested against outer-bound shifted convex hull halfspaces. No added floor mesh. Bare gaps disclosed separately.",
+    "pass_floor": true,
+    "pass_opening": true
+  },
+  "source_geometry_evidence": {
+    "package": "box_cardboard_open_a01",
+    "root": "simready_usd/sm_box_cardboard_open_a01_01.usd",
+    "frame": "prepared /Asset, identical to rigid-body frame (identity transform)",
+    "opening_xy_m": [
+      0.56,
+      0.44
+    ],
+    "usable_height_m": 0.108,
+    "floor_triangle_max_z_m": 0.008372615091502666,
+    "floor_projection_sweep_sections": 1359,
+    "floor_projection_uncovered_sections": 0,
+    "insertion_prism_obstructing_triangles": 0,
+    "visual_and_collision_same_mesh": true,
+    "collision_path": "/RootNode/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00",
+    "method": "All projected floor triangle vertices/edge crossings and intervening slab midpoints; merged horizontal coverage. Whole insertion prism checked against triangle AABBs. Source geometry only, not PhysX.",
+    "analysis_script_sha256": "28df6e022681e6464c112a9f93372e0258d415dc1fc9fe183139fcb3af1c6d36",
+    "free_insertion_prism_bounds_m": [
+      [
+        -0.28,
+        -0.22,
+        0.012
+      ],
+      [
+        0.28,
+        0.22,
+        0.3024
+      ]
+    ],
+    "containment_bounds_m": [
+      [
+        -0.28,
+        -0.22,
+        0
+      ],
+      [
+        0.28,
+        0.22,
+        0.12
+      ]
+    ],
+    "notes": "Containment includes the support-floor surface; the free prism starts above it. Bounds are conservative and do not imply cooked PhysX retention.",
+    "source_geometry_usd_sha256": "97069f98052f67ea6e895450aa38ac02aa85d97a527e6ca80268edbae9e16873"
+  },
   "old_container_risk": {
     "rubber_mallet": {
       "dimensions_m": [
@@ -210,5 +314,6 @@
     "crate_gray_a20": "mesh also perforated; center vertical ray has no floor hit",
     "crate_plywood_a04": "closed lid and 1.215 x 1.219 m footprint"
   },
-  "source_geometry_usd_sha256": "97069f98052f67ea6e895450aa38ac02aa85d97a527e6ca80268edbae9e16873"
+  "notes": "Conservative rigid-body-local bounds; containment includes support floor. Native 1mm rest skin closes disclosed submillimetre compound seams; no added floor geometry. Cooked opening certified through z=.32. Global surface fidelity and100env physics remain separate gates.",
+  "certificate_script_sha256": "8fd27b8e710868121d1bb91bbb4c5ac93b39f352aa8e0bed0cd4f49184e1a35f"
 }

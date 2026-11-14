@@ -1,0 +1,98 @@
+#usda 1.0
+(
+    defaultPrim = "Profiles"
+)
+
+def Scope "Profiles"
+{
+    def Xform "crate"
+    {
+        over "Geometry"
+        {
+            over "sm_box_a01_obj_00" (
+                instanceable = false
+            )
+            {
+                over "sm_box_a01_mesh_00" (
+                    prepend apiSchemas = ["PhysicsMeshCollisionAPI", "PhysxConvexDecompositionCollisionAPI"]
+                )
+                {
+                    uniform token physics:approximation = "convexDecomposition"
+                    float physxConvexDecompositionCollision:errorPercentage = 0.01
+                    int physxConvexDecompositionCollision:hullVertexLimit = 128
+                    int physxConvexDecompositionCollision:maxConvexHulls = 512
+                    float physxConvexDecompositionCollision:minThickness = 0.0001
+                    bool physxConvexDecompositionCollision:shrinkWrap = 1
+                    int physxConvexDecompositionCollision:voxelResolution = 64000000
+                }
+            }
+        }
+
+        over "PhysicsMaterials"
+        {
+            over "physics_mat_opaque__cardboard__white_standard_a" (
+                prepend apiSchemas = ["PhysxMaterialAPI"]
+            )
+            {
+                bool physxMaterial:compliantContactAccelerationSpring = 0
+                float physxMaterial:compliantContactDamping = 300
+                float physxMaterial:compliantContactStiffness = 20000
+            }
+
+            over "physics_mat_opaque__cardboard__brown_standard_a" (
+                prepend apiSchemas = ["PhysxMaterialAPI"]
+            )
+            {
+                bool physxMaterial:compliantContactAccelerationSpring = 0
+                float physxMaterial:compliantContactDamping = 300
+                float physxMaterial:compliantContactStiffness = 20000
+            }
+
+            over "physics_mat_opaque__paper__unique_decal_a" (
+                prepend apiSchemas = ["PhysxMaterialAPI"]
+            )
+            {
+                bool physxMaterial:compliantContactAccelerationSpring = 0
+                float physxMaterial:compliantContactDamping = 300
+                float physxMaterial:compliantContactStiffness = 20000
+            }
+
+            over "physics_mat_opaque__cardboard__unique_edges_a" (
+                prepend apiSchemas = ["PhysxMaterialAPI"]
+            )
+            {
+                bool physxMaterial:compliantContactAccelerationSpring = 0
+                float physxMaterial:compliantContactDamping = 300
+                float physxMaterial:compliantContactStiffness = 20000
+            }
+        }
+    }
+
+    def Xform "phillips_screwdriver"
+    {
+        over "Geometry"
+        {
+            over "screwdriver_01_obj_00" (
+                prepend apiSchemas = ["PhysxRigidBodyAPI"]
+                instanceable = false
+            )
+            {
+                float physxRigidBody:angularDamping = 0.5
+
+                over "screwdriver_01_mesh_00" (
+                    prepend apiSchemas = ["PhysicsMeshCollisionAPI", "PhysxConvexDecompositionCollisionAPI"]
+                )
+                {
+                    uniform token physics:approximation = "convexDecomposition"
+                    float physxConvexDecompositionCollision:errorPercentage = 0.01
+                    int physxConvexDecompositionCollision:hullVertexLimit = 128
+                    int physxConvexDecompositionCollision:maxConvexHulls = 256
+                    float physxConvexDecompositionCollision:minThickness = 0.0001
+                    bool physxConvexDecompositionCollision:shrinkWrap = 1
+                    int physxConvexDecompositionCollision:voxelResolution = 64000000
+                }
+            }
+        }
+    }
+}
+

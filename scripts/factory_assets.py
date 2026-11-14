@@ -106,7 +106,11 @@ def prepare(cache, audit, inspect=True):
     if cache == ROOT or ROOT in cache.parents:
         raise ValueError('Heavy cache must be outside Git')
     source = json.loads(CONFIG.read_text())['asset_source']
-    report = {'repo_id': source['repo_id'], 'revision': source['revision'],
+    model = json.loads((ROOT / 'configs/factory_contact_profile.generated.json').read_text())
+    (cache / 'arena').mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'configs/factory_contact_profile.generated.usda', cache / 'arena/contact_profile.usda')
+    assert hashlib.sha256((cache / 'arena/contact_profile.usda').read_bytes()).hexdigest() == model['usd_sha256']
+    report = {'contact_profile': model, 'repo_id': source['repo_id'], 'revision': source['revision'],
               'inspector': 'OpenUSD 25.11; source inspection only, not PhysX execution',
               'attribution': 'NVIDIA SimReady Assets, CC-BY-4.0; original geometry unchanged.', 'assets': {}}
     for name, asset in source['assets'].items():
@@ -120,6 +124,8 @@ def prepare(cache, audit, inspect=True):
             prepared.parent.mkdir(exist_ok=True)
             stage = Usd.Stage.CreateNew(str(prepared))
             root = stage.DefinePrim('/Asset', 'Xform')
+            if name in model['usd_assets']:
+                root.GetReferences().AddReference('contact_profile.usda', '/Profiles/' + name)
             root.GetReferences().AddReference('../' + asset['package'] + '/' + asset['root'])
             stage.SetDefaultPrim(root)
             UsdGeom.SetStageMetersPerUnit(stage, 1)
@@ -128,6 +134,8 @@ def prepare(cache, audit, inspect=True):
                 UsdPhysics.ArticulationRootAPI.Apply(stage.GetPrimAtPath('/Asset/Geometry/table_01_obj_00') if name == 'workbench' else root)
             stage.GetRootLayer().Save()
             record['prepared_sha256'] = hashlib.sha256(prepared.read_bytes()).hexdigest()
+            record['prepared_inspection'] = inspect_asset(prepared)
+            assert record['prepared_inspection']['dimensions_m'] == record['inspection']['dimensions_m'] and sorted(record['prepared_inspection']['rigid_bodies'].values()) == sorted(record['inspection']['rigid_bodies'].values()), name
         report['assets'][name] = record
         print(name, len(record['files']), 'verified files', flush=True)
         Path(audit).write_text(json.dumps(report, indent=2) + '\n')

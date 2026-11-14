@@ -1,6 +1,30 @@
 {
+  "contact_profile": {
+    "generator": "Actual native Sim6.2 profile extraction; no vertices, masses, inertias, source joints or materials copied/replaced",
+    "source_revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+    "usd_assets": [
+      "crate",
+      "phillips_screwdriver"
+    ],
+    "usd_sha256": "5a263b92f16df174181a9f6cf9b69b70cf289fdbcd5f1b22b9c48fba5893e4ec",
+    "dt_s": 0.001,
+    "solver_position_iterations": 32,
+    "solver_velocity_iterations": 4,
+    "knurl": {
+      "static_friction_Nm": 0.0020000000949949026,
+      "dynamic_friction_Nm": 0.001500000013038516,
+      "viscous_friction_Nm_s_rad": 0.00019999999494757503
+    },
+    "validation_status": "Candidate contact-model configuration; acceptance tracked by current-head Build/QA evidence in issue3/PR8, not implied by metadata",
+    "assumptions": [
+      "Cardboard implicit force spring20kN/m, damping300Ns/m: submillimetre load deflection and near-critical/overdamped normal contact; not measured material identification.",
+      "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",
+      "Knurl2mNm static/1.5mNm kinetic/.2mNm*s viscous: conservative passive thread/bearing resistance, requires torque-above-breakaway wake test."
+    ]
+  },
   "repo_id": "nvidia/simready-assets",
   "revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+  "inspector": "OpenUSD 25.11; source inspection only, not PhysX execution",
   "attribution": "NVIDIA SimReady Assets, CC-BY-4.0; original geometry unchanged.",
   "assets": {
     "rubber_mallet": {
@@ -342,7 +366,43 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "18241e0b78f6469245761652227e1918da9a29120da93c1c2ccab4ab12bfaef3"
+      "prepared_sha256": "18241e0b78f6469245761652227e1918da9a29120da93c1c2ccab4ab12bfaef3",
+      "prepared_inspection": {
+        "initial_joints": {},
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.20482613146305084,
+            -0.06555066257715225,
+            7.718799376450758e-06
+          ],
+          [
+            0.18926292657852173,
+            0.06552382558584213,
+            0.07099223136689659
+          ]
+        ],
+        "dimensions_m": [
+          0.39408905804157257,
+          0.13107448816299438,
+          0.07098451256752014
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/hammer_01_obj_00": 0.5847614407539368
+        },
+        "joints": {},
+        "colliders": {
+          "/Asset/Geometry/hammer_01_obj_00/hammer_01_mesh_00": "sdf"
+        },
+        "native_mdl_modules": []
+      }
     },
     "combination_pliers": {
       "package_id": "simready.hf.nvidia.simready-assets.handTool_pliers_combination_a01.2026.10.09_052020857739",
@@ -575,7 +635,55 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "2ec17280c7a5abea20385c4ac9c6a38b8c92949b5244079f477868236a8e74d6"
+      "prepared_sha256": "2ec17280c7a5abea20385c4ac9c6a38b8c92949b5244079f477868236a8e74d6",
+      "prepared_inspection": {
+        "initial_joints": {
+          "joint_handle_02_joint_00": {
+            "limits_si": [
+              -0.7312301326155091,
+              0.0
+            ],
+            "position_si": -1e-05
+          }
+        },
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.10260884836512085,
+            -0.03450668975710869,
+            7.015973096713424e-05
+          ],
+          [
+            0.08684830367565155,
+            0.034394076094031334,
+            0.026426494118181494
+          ]
+        ],
+        "dimensions_m": [
+          0.1894571520407724,
+          0.06890076585114002,
+          0.02635633438721436
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/handle_02_obj_00": 0.15877535939216614,
+          "/Asset/Geometry/handle_01_obj_00": 0.16577543318271637
+        },
+        "joints": {
+          "/Asset/Joints/joint_handle_02_joint_00": "PhysicsRevoluteJoint"
+        },
+        "colliders": {
+          "/Asset/Geometry/handle_02_obj_00/handle_02_mesh_00": "sdf",
+          "/Asset/Geometry/handle_01_obj_00/handle_01_mesh_00": "sdf"
+        },
+        "native_mdl_modules": []
+      }
     },
     "phillips_screwdriver": {
       "package_id": "simready.hf.nvidia.simready-assets.handTool_screwdriver_phillips_ph2_a01.2026.10.09_052630270290",
@@ -796,7 +904,43 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "3ea388e605ff07fb016b94ff259b0edd4dea844c9dcb7049d547c5adc6ef03a6"
+      "prepared_sha256": "74bdafec2bfc46a38c35bbbf578cda97d84d11ea74b16f393a81b8801aded9d6",
+      "prepared_inspection": {
+        "initial_joints": {},
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.05041960999369621,
+            -0.016926970332860947,
+            0.00017119571566581726
+          ],
+          [
+            0.1375298649072647,
+            0.017017710953950882,
+            0.032566141337156296
+          ]
+        ],
+        "dimensions_m": [
+          0.18794947490096092,
+          0.03394468128681183,
+          0.03239494562149048
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/screwdriver_01_obj_00": 0.0799679234623909
+        },
+        "joints": {},
+        "colliders": {
+          "/Asset/Geometry/screwdriver_01_obj_00/screwdriver_01_mesh_00": "convexDecomposition"
+        },
+        "native_mdl_modules": []
+      }
     },
     "adjustable_wrench": {
       "package_id": "simready.hf.nvidia.simready-assets.handTool_wrench_adjustable_a01.2026.10.09_053653402939",
@@ -1159,7 +1303,65 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09"
+      "prepared_sha256": "766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09",
+      "prepared_inspection": {
+        "initial_joints": {
+          "joint_knurl_01_joint_00": {
+            "limits_si": [
+              null,
+              null
+            ],
+            "position_si": 0
+          },
+          "joint_jaw_01_joint_00": {
+            "limits_si": [
+              -0.011506999842822552,
+              0.0
+            ],
+            "position_si": -1e-05
+          }
+        },
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.09219092130661011,
+            -0.03020503930747509,
+            0.000299587846029457
+          ],
+          [
+            0.11738189309835434,
+            0.03340492080226928,
+            0.014220796060044226
+          ]
+        ],
+        "dimensions_m": [
+          0.20957281440496445,
+          0.06360996010974437,
+          0.013921208214014769
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/body_01_obj_00": 0.5894132852554321,
+          "/Asset/Geometry/jaw_01_obj_00": 0.07977814972400665,
+          "/Asset/Geometry/knurl_01_obj_00": 0.042099952697753906
+        },
+        "joints": {
+          "/Asset/Joints/joint_knurl_01_joint_00": "PhysicsRevoluteJoint",
+          "/Asset/Joints/joint_jaw_01_joint_00": "PhysicsPrismaticJoint"
+        },
+        "colliders": {
+          "/Asset/Geometry/body_01_obj_00/body_01_mesh_00": "sdf",
+          "/Asset/Geometry/jaw_01_obj_00/jaw_01_mesh_00": "sdf",
+          "/Asset/Geometry/knurl_01_obj_00/knurl_01_mesh_00": "sdf"
+        },
+        "native_mdl_modules": []
+      }
     },
     "crate": {
       "package_id": "simready.hf.nvidia.simready-assets.box_cardboard_open_a01.2026.10.09_202002310748",
@@ -1384,7 +1586,43 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "ca9e1199eb0e93848a7fd4dfb3c8d3bd3f0b5f8f8e0d74d7152d247ffe26ea57"
+      "prepared_sha256": "f65d988a1b66f51962e684c69b9094610aca5459ebe82cc0f1fcae3a0237b5b2",
+      "prepared_inspection": {
+        "initial_joints": {},
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.3178897500038147,
+            -0.2559243440628052,
+            0.0
+          ],
+          [
+            0.3178897500038147,
+            0.2559248208999634,
+            0.30237919092178345
+          ]
+        ],
+        "dimensions_m": [
+          0.6357795000076294,
+          0.5118491649627686,
+          0.30237919092178345
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/sm_box_a01_obj_00": 1.1681177616119385
+        },
+        "joints": {},
+        "colliders": {
+          "/Asset/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00": "convexDecomposition"
+        },
+        "native_mdl_modules": []
+      }
     },
     "workbench": {
       "package_id": "simready.hf.nvidia.simready-assets.furniture_workbench_standard_e01.2026.10.09_051237481210",
@@ -2017,8 +2255,95 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "f077a3da9d4e183591a74ff5b4e6c77779e9a62832d3c34d8dad72eadd3f12dc"
+      "prepared_sha256": "f077a3da9d4e183591a74ff5b4e6c77779e9a62832d3c34d8dad72eadd3f12dc",
+      "prepared_inspection": {
+        "initial_joints": {
+          "joint_drawersB_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_drawersC_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_drawersA_01_joint_00": {
+            "limits_si": [
+              0.0,
+              0.2518160045146942
+            ],
+            "position_si": 1e-05
+          },
+          "joint_drawersD_01_joint_00": {
+            "limits_si": [
+              2.8312206268310547e-07,
+              0.2518162727355957
+            ],
+            "position_si": 1.0283122062683106e-05
+          },
+          "joint_door_01_joint_00": {
+            "limits_si": [
+              0.0,
+              1.5707963267948966
+            ],
+            "position_si": 1e-05
+          }
+        },
+        "meters_per_unit": 1.0,
+        "kilograms_per_unit": 1.0,
+        "up_axis": "Z",
+        "bounds_m": [
+          [
+            -0.2758277952671051,
+            -0.7656801342964172,
+            0.0
+          ],
+          [
+            0.2572632133960724,
+            0.7656801342964172,
+            1.3841009140014648
+          ]
+        ],
+        "dimensions_m": [
+          0.5330910086631775,
+          1.5313602685928345,
+          1.3841009140014648
+        ],
+        "variants": {
+          "MuJoCo": "Disabled",
+          "Newton": "Disabled",
+          "PhysX": "Enabled"
+        },
+        "rigid_bodies": {
+          "/Asset/Geometry/table_01_obj_00": 30.0,
+          "/Asset/Geometry/drawersD_01_obj_01": 3.0,
+          "/Asset/Geometry/door_01_obj_01": 2.0,
+          "/Asset/Geometry/drawersA_01_obj_01": 2.0,
+          "/Asset/Geometry/drawersB_01_obj_01": 2.0,
+          "/Asset/Geometry/drawersC_01_obj_01": 3.0
+        },
+        "joints": {
+          "/Asset/Joints/joint_drawersB_01_joint_00": "PhysicsPrismaticJoint",
+          "/Asset/Joints/joint_drawersC_01_joint_00": "PhysicsPrismaticJoint",
+          "/Asset/Joints/joint_drawersA_01_joint_00": "PhysicsPrismaticJoint",
+          "/Asset/Joints/joint_drawersD_01_joint_00": "PhysicsPrismaticJoint",
+          "/Asset/Joints/joint_door_01_joint_00": "PhysicsRevoluteJoint"
+        },
+        "colliders": {
+          "/Asset/Geometry/table_01_obj_00/table_01_mesh_00": "sdf",
+          "/Asset/Geometry/drawersD_01_obj_01/drawersD_01_mesh_01": "sdf",
+          "/Asset/Geometry/door_01_obj_01/door_01_mesh_01": "sdf",
+          "/Asset/Geometry/drawersA_01_obj_01/drawersA_01_mesh_01": "sdf",
+          "/Asset/Geometry/drawersB_01_obj_01/drawersB_01_mesh_01": "sdf",
+          "/Asset/Geometry/drawersC_01_obj_01/drawersC_01_mesh_01": "sdf"
+        },
+        "native_mdl_modules": []
+      }
     }
-  },
-  "inspector": "OpenUSD 25.11; source inspection only, not PhysX execution"
+  }
 }

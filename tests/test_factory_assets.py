@@ -52,6 +52,8 @@ class TaskContractTests(unittest.TestCase):
         self.assertEqual({(a['package'], a['root']) for a in config['asset_source']['assets'].values()}, pairs)
         audit = json.loads((root / 'configs/factory_asset_sources.generated.json').read_text())
         self.assertTrue(all((lo is None or lo < j['position_si']) and (hi is None or j['position_si'] < hi) for r in audit['assets'].values() for j in r['inspection']['initial_joints'].values() for lo, hi in [j['limits_si']]))
+        profile = json.loads((root / 'configs/factory_contact_profile.generated.json').read_text())
+        self.assertEqual(config['runtime']['physics_dt_s'], profile['dt_s'])
         task = config['task']
         self.assertEqual(set(task['objects']), {'rubber_mallet', 'combination_pliers', 'phillips_screwdriver', 'adjustable_wrench'})
         self.assertEqual(task['destination'], 'crate')

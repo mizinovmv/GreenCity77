@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_scene(cache):
     import isaaclab.sim as sim
+    from isaaclab.actuators import ImplicitActuatorCfg
     from isaaclab_physx.sim.schemas import PhysxArticulationCfg, PhysxCollisionCfg, PhysxRigidBodyCfg
     from isaaclab_arena.assets.object import Object
     from isaaclab_arena.assets.object_type import ObjectType
@@ -16,6 +17,9 @@ def make_scene(cache):
 
     cache = Path(cache).resolve()
     audit = json.loads((ROOT / 'configs/factory_asset_sources.generated.json').read_text())
+    model = audit['contact_profile']
+    if hashlib.sha256((cache / 'arena/contact_profile.usda').read_bytes()).hexdigest() != model['usd_sha256']:
+        raise ValueError('Contact profile hash mismatch')
     assets = [Object(name='floor', object_type=ObjectType.BASE,
                      spawner_cfg=sim.CuboidCfg(size=(16, 4, .1), collision_props=sim.CollisionPropertiesCfg()),
                      initial_pose=Pose(position_xyz=(6, 0, -.05))),
@@ -26,15 +30,17 @@ def make_scene(cache):
         if hashlib.sha256(prepared.read_bytes()).hexdigest() != record['prepared_sha256']:
             raise ValueError(f'{name}: prepared reference layer hash mismatch')
         assembly = len(record['inspection']['rigid_bodies']) > 1
-        addons = {'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=16, solver_velocity_iteration_count=4)]}
+        addons = {'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=32, solver_velocity_iteration_count=4)]}
         if assembly:
-            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=16, solver_velocity_iteration_count=4)]},
+            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=32, solver_velocity_iteration_count=4)]},
                           fix_root_link=(name == 'workbench'))
         item = Object(name=name, usd_path=str(prepared),
                       object_type=ObjectType.ARTICULATION if assembly else ObjectType.RIGID,
                       spawn_cfg_addon=addons)
         if assembly:
             item.object_cfg.init_state.joint_pos = {n: j['position_si'] for n, j in record['inspection']['initial_joints'].items()}
+        if name == 'adjustable_wrench':
+            item.object_cfg.actuators = {'bearing': ImplicitActuatorCfg(joint_names_expr=['joint_knurl_01_joint_00'], stiffness=0, damping=0, friction=model['knurl']['static_friction_Nm'], dynamic_friction=model['knurl']['dynamic_friction_Nm'], viscous_friction=model['knurl']['viscous_friction_Nm_s_rad'])}
         low, high = item.get_bounding_box().get_axis_aligned_bounds()
         low, high = low[0].tolist(), high[0].tolist()
         if name == 'workbench':

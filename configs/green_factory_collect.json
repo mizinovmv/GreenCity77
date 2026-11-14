@@ -6,7 +6,10 @@
     "arena_revision": "12dd2bd73077ac3dd842202c74b152596a806014",
     "isaacsim_version": "6.2.0.0",
     "num_envs": 100,
-    "headless": true
+    "headless": true,
+    "physics_dt_s": 0.001,
+    "solver_position_iterations": 32,
+    "solver_velocity_iterations": 4
   },
   "robot": {
     "name": "GreenChallenge",
@@ -47,30 +50,12 @@
     "repo_id": "nvidia/simready-assets",
     "revision": "7879e0e50423290300ac20ecd6e727325f680b60",
     "assets": {
-      "rubber_mallet": {
-        "package": "handTool_hammer_rubberMallet_a01",
-        "root": "simready_usd/sm_handTool_hammer_rubberMallet_a01_01.usd"
-      },
-      "combination_pliers": {
-        "package": "handTool_pliers_combination_a01",
-        "root": "simready_usd/sm_handTool_pliers_combination_a01_01.usd"
-      },
-      "phillips_screwdriver": {
-        "package": "handTool_screwdriver_phillips_ph2_a01",
-        "root": "simready_usd/sm_handTool_screwdriver_phillips_ph2_a01_01.usd"
-      },
-      "adjustable_wrench": {
-        "package": "handTool_wrench_adjustable_a01",
-        "root": "simready_usd/sm_handTool_wrench_adjustable_a01_01.usd"
-      },
-      "crate": {
-        "package": "box_cardboard_open_a01",
-        "root": "simready_usd/sm_box_cardboard_open_a01_01.usd"
-      },
-      "workbench": {
-        "package": "furniture_workbench_standard_e01",
-        "root": "simready_usd/sm_furniture_workbench_standard_e01_01.usd"
-      }
+      "rubber_mallet": {"package": "handTool_hammer_rubberMallet_a01", "root": "simready_usd/sm_handTool_hammer_rubberMallet_a01_01.usd"},
+      "combination_pliers": {"package": "handTool_pliers_combination_a01", "root": "simready_usd/sm_handTool_pliers_combination_a01_01.usd"},
+      "phillips_screwdriver": {"package": "handTool_screwdriver_phillips_ph2_a01", "root": "simready_usd/sm_handTool_screwdriver_phillips_ph2_a01_01.usd"},
+      "adjustable_wrench": {"package": "handTool_wrench_adjustable_a01", "root": "simready_usd/sm_handTool_wrench_adjustable_a01_01.usd"},
+      "crate": {"package": "box_cardboard_open_a01", "root": "simready_usd/sm_box_cardboard_open_a01_01.usd"},
+      "workbench": {"package": "furniture_workbench_standard_e01", "root": "simready_usd/sm_furniture_workbench_standard_e01_01.usd"}
     }
   }
 }

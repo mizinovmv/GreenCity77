@@ -1,0 +1,23 @@
+{
+  "generator": "Actual native Sim6.2 profile extraction; no vertices, masses, inertias, source joints or materials copied/replaced",
+  "source_revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+  "usd_assets": [
+    "crate",
+    "phillips_screwdriver"
+  ],
+  "usd_sha256": "5a263b92f16df174181a9f6cf9b69b70cf289fdbcd5f1b22b9c48fba5893e4ec",
+  "dt_s": 0.001,
+  "solver_position_iterations": 32,
+  "solver_velocity_iterations": 4,
+  "knurl": {
+    "static_friction_Nm": 0.0020000000949949026,
+    "dynamic_friction_Nm": 0.001500000013038516,
+    "viscous_friction_Nm_s_rad": 0.00019999999494757503
+  },
+  "validation_status": "Candidate contact-model configuration; acceptance tracked by current-head Build/QA evidence in issue3/PR8, not implied by metadata",
+  "assumptions": [
+    "Cardboard implicit force spring20kN/m, damping300Ns/m: submillimetre load deflection and near-critical/overdamped normal contact; not measured material identification.",
+    "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",
+    "Knurl2mNm static/1.5mNm kinetic/.2mNm*s viscous: conservative passive thread/bearing resistance, requires torque-above-breakaway wake test."
+  ]
+}

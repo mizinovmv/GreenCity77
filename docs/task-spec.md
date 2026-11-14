@@ -26,8 +26,8 @@ Download only selected packages with their supporting files, not the 490GB datas
 | Factory workbench | `furniture_workbench_standard_e01` | `simready_usd/sm_furniture_workbench_standard_e01_01.usd` |
 
 The empty collection box stands on the factory floor beside the workbench.
-Source triangle coverage proves a continuous bottom over a 0.56 x 0.44 m
-usable rectangle and an unobstructed opening. This does not prove PhysX
+Source triangle coverage proves a continuous bottom; the conservative cooked 0.552 x 0.436 m
+usable rectangle accounts for native contact skin and edge folds. This does not prove PhysX
 retention. Thin tools must
 not fall through the bottom or a collision simplification, and a single convex
 hull must not seal the opening. Use the physics variants required by the packages
