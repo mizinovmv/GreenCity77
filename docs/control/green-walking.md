@@ -1,7 +1,7 @@
 # Green walking controller — issue #5 (WIP)
 
-Fresh PPO uses full Green, 41 leaders and 12 passive mimics. Standing passes5.016s; OWN model150 fails3 seeded10m trials. Learning continues externally; only reset events initialize poses/velocities.
-PhysX dt=.001 and articulation solver32/4 match the parent's executed native PASS.
+Fresh PPO uses full Green, 41 leaders and 12 passive mimics. Standing passes5.016s; OWN model150 fails3 seeded10m trials. Learning continues in256env resume-r30 from OWN model250 (optimizer5040→5060); only reset events initialize poses/velocities.
+PhysX dt=.001 and articulation solver32/4 match the parent's native PASS. Separate256env3-update benchmarks report207/211/212envsteps/s, finite96controls; these are not walking proof.
 
 PR16 commit872927d58a1d9f999674f9ce037f0a22ed22cac1 matches immutable
 external dependency: issue2/logs/green-20261114T000149Z-100032.source.
@@ -25,4 +25,4 @@ Weights/configs remain under external logs/rsl_rl/green_walk_fresh_physx.
 After training use the same launcher with `eval --checkpoint /absolute/model.pt --output /external/rollouts.json --seeds 17 43 91 --visualizer none --device cuda:0`.
 Evaluation freezes each first-episode outcome, captures pre-reset physics, requires
 10m forward displacement and repeated contacts on both actual ankle-roll bodies.
-Report/digest and rejection precede Kit teardown. Native play needs --train_env_cfg (terrain-free task); video preflight is not walking proof.
+Report/digest and rejection precede Kit teardown. External balance-r28 failed3.300s during crouch; coordinated joint-target slew is under test in r29, not accepted locomotion. Native play needs --train_env_cfg (terrain-free task); video preflight is not walking proof.
