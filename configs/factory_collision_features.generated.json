@@ -1,0 +1,177 @@
+{
+  "kind": "Task-critical native collision features and contact-skin fidelity provenance; no full global Hausdorff claim",
+  "source_revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+  "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+  "frame": "Source export /Asset and native body frames coincide; transforms explicitly recorded in each result",
+  "container_certificate": "configs/container_boundary.generated.json",
+  "features": {
+    "handle_hole": {
+      "result": {
+        "kind": "native cooked screwdriver task-critical feature diagnostic, not global fidelity",
+        "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+        "source_sha256": "f528a38eef5ac42af7b0aeb74de0fac5f74ef37a972ddc5dddf38be933e8350e",
+        "native_hulls": 256,
+        "frame": "exported source /Asset == body coordinates, matrix applied",
+        "source_transform": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "projections": {
+          "[0, 1]": {
+            "holes": [
+              {
+                "bounds": [
+                  -0.03941725194454193,
+                  -0.0023878188803792,
+                  -0.028845446184277534,
+                  0.002478565787896514
+                ],
+                "source_area_m2": 4.5209532939844904e-05,
+                "cooked_remaining_area_m2": 3.076014493156277e-05,
+                "cooked_skin_remaining_area_m2": 1.094475866457455e-05,
+                "source_inscribed_diameter_m": 0.004865614532404756,
+                "cooked_skin_inscribed_diameter_m": 0.0017822965777011008
+              }
+            ],
+            "source_area_m2": 0.0028594089863130546,
+            "cooked_area_m2": 0.0027713222871421288,
+            "undercoverage_m2": 0.00011335099563665293,
+            "overcoverage_m2": 2.5264296465726447e-05
+          },
+          "[0, 2]": {
+            "holes": [],
+            "source_area_m2": 0.002814765669881311,
+            "cooked_area_m2": 0.0026907559952461233,
+            "undercoverage_m2": 0.0001335370096918421,
+            "overcoverage_m2": 9.527335056654094e-06
+          },
+          "[1, 2]": {
+            "holes": [],
+            "source_area_m2": 0.0008691452693794721,
+            "cooked_area_m2": 0.000871268305592931,
+            "undercoverage_m2": 8.775989473987594e-06,
+            "overcoverage_m2": 1.0899025687446058e-05
+          }
+        },
+        "shaft_full_disk_containment": {
+          "axis_yz_m": [
+            0.0,
+            0.0163655
+          ],
+          "radius_m": 0.002,
+          "domain_m": [
+            0.04,
+            0.1
+          ],
+          "certified_intervals_m": [
+            [
+              0.04,
+              0.04445823146410455
+            ]
+          ],
+          "method": "Each interval certifies full radial disk inside a native convex hull by its exact halfspaces, no contact skin assumed. Union intervals merge."
+        }
+      },
+      "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r36-screwdriver-features.json",
+      "artifact_sha256": "47edb1fc87789f92c4a836f08d077768b6d44a9cbd16d4aa6899b312b109f0db",
+      "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_screwdriver_features_r36.py",
+      "helper_sha256": "ab9c6bf9b90fee4e79b6ea463905e14d88f50b71525b9fb11763a18a840695f4"
+    },
+    "continuous_shaft": {
+      "result": {
+        "kind": "continuous cylindrical shaft surface coverage by native convex contact skin; sufficient directed certificate, not global fidelity",
+        "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+        "source_sha256": "f528a38eef5ac42af7b0aeb74de0fac5f74ef37a972ddc5dddf38be933e8350e",
+        "cylinder_x_m": [
+          0.04,
+          0.1
+        ],
+        "axis_yz_m": [
+          0,
+          0.0163655
+        ],
+        "radius_m": 0.002302,
+        "sampled_max_distance_to_cooked_volume_surface_m": 0.0008791131366923489,
+        "sample_count": 153856,
+        "lipschitz_cover_radius_m": 5.742865700817254e-05,
+        "continuous_distance_upper_bound_m": 0.0009365417937005215,
+        "native_rest_offset_m": 0.001,
+        "pass": true,
+        "worst_point": [
+          0.0567,
+          -0.00022563545703864813,
+          0.014074584759200605
+        ],
+        "proof": "Distance to closed union is 1-Lipschitz; nearest point on any native hull triangle belongs to union, hence surface distance upper-bounds distance to volume. Parameter grid covers entire cylinder surface within stated radius, no skin invented. Does not certify global convex overfill/handle surfaces."
+      },
+      "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r41-shaft-volume.json",
+      "artifact_sha256": "f4fd17f2eb6e86ecb8d1cab4f75185b717f2257a5f830e302fed226d5825899e",
+      "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_shaft_skin_volume.py",
+      "helper_sha256": "2936a4df910da4a5f8eb6ab3bdf152e7f54c2ea08ccf11c7ba7c05923221f6ee"
+    },
+    "continuous_opposing_grasp_patch": {
+      "result": {
+        "kind": "continuous native1mm-contact-skin/source external grasp-patch envelope certificate",
+        "source_sha256": "f528a38eef5ac42af7b0aeb74de0fac5f74ef37a972ddc5dddf38be933e8350e",
+        "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+        "frame": "body/source Asset, exported matrices identity",
+        "patch_x_m": [
+          -0.02,
+          -0.01
+        ],
+        "patch_z_m": [
+          0.01,
+          0.022
+        ],
+        "approach_axis": "both +/-Y",
+        "cell_pitch_m": 0.0005,
+        "cells": 480,
+        "projection_coverage_tolerance_m": 1e-10,
+        "max_surface_gap_bound_m": 0.0016077886279270044,
+        "native_rest_offset_m": 0.001,
+        "max_effective_contact_standoff_bound_m": 0.0016077886279270044,
+        "proof": "Cooked lower bound uses conservative inscribed0.5mm projected dilation plus sqrt(1mm^2-.5mm^2) outward Y; upper bound1mm dilation plus1mm Y. Existing contact skin only. Every projected triangle clipped exactly per cell; affine Y minima/maximum bound each patch. Descending triangle-min-height union covers entire cell, giving certified lower front envelope; max of all clipped heights gives upper. Source/cooked interval differences bound every outer grasp point continuously, including cell interiors. Not a global concavity certificate. Handle hole certified separately."
+      },
+      "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r45-grasp-contact.json",
+      "artifact_sha256": "c98d66d49d13bb9d67c7f8a9e77e32daabb08d74ac1b3d222687f2c4aae4b071",
+      "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_grasp_contact_patch_r45.py",
+      "helper_sha256": "b7db6435ebacbe3228881918a377044bb58c26e8e1fb7f0d065bd319cc61d0ce"
+    }
+  },
+  "limitations": [
+    "Bare convex shaft is thinner than visual mesh; source/cooked section underfit reaches0.856mm and is disclosed, not hidden. Existing1mm rest skin continuously covers retained4.604mm shaft cylinder.",
+    "Bare convex grasp facets have partition seams. Certified grasp contact envelope explicitly includes existing1mm rest skin and differs from visual mesh by at most1.608mm on the declared opposing10x12mm patch.",
+    "Handle hanging-hole passage remains open with skin; geometry outside declared critical patches is not certified by a global Hausdorff tolerance.",
+    "Normal-contact compliance and rotational-loss assumptions still require actual100env retained settling/contact/impulse-wake/reset acceptance; these numerical certificates do not establish physics success."
+  ],
+  "helper_regression": {
+    "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r46-feature-regressions.log",
+    "result": "Analytic exact grasp-cube contact envelope and positive/negative shaft-coverage regressions PASS; mathematical checks only"
+  },
+  "invalid_witnesses": [
+    "Old r28 union outlier outside the complete native AABB was invalid arithmetic; retained in remote logs. Fresh r28d immutable bounded-intersection helper report replaces it as diagnostic only.",
+    "r40 shaft nearest-surface-only sufficiency failed for points deep INSIDE convex volume. r41 correctly checks exact convex-volume membership before exterior distance; old r40 retained."
+  ]
+}
