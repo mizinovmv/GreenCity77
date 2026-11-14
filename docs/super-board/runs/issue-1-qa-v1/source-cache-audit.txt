@@ -1,0 +1,15 @@
+ARCHIVE_BYTES_MATCH IsaacLab-Arena-pinned.zip regular_files 1488 sha256 7c10243e68d58943e7d7baee0eed02ba22069f002f2278f2c710fd30753cd73a
+ARCHIVE_BYTES_MATCH IsaacLab-pinned.tar.gz regular_files 4553 sha256 3c85f8a2914bd0e8ef75cd7c4a739e5f6546a055f6c8b9e12e19bd4c9811a508
+ARCHIVE_BYTES_MATCH Isaac-GR00T-pinned.tar.gz regular_files 203 sha256 9d4716387e27ca9d76d8b8bbe141e6536f3704a5ea41ea9726b5b1bbcf0438be
+GR00T_ORIGINAL_METADATA [{"name": "gr00t", "version": "0.1.0", "requires-dist": ["msgpack==1.1.0", "numpy==2.3.1", "pyzmq==27.0.1"]}]
+DEPENDENCY_GROUPS {"isaaclab-from-source": ["isaaclab-dev[isaacsim,ov,mimic,teleop,rsl-rl,rerun]", "isaaclab", "isaaclab-assets", "isaaclab-contrib", "isaaclab-experimental", "isaaclab-mimic", "isaaclab-newton", "isaaclab-ov", "isaaclab-physx", "isaaclab-ppisp", "isaaclab-rl", "isaaclab-tasks", "isaaclab-tasks-experimental", "isaaclab-teleop", "isaaclab-visualizers", "torch==2.11.0", "torchvision==0.26.0", {"include-group": "openpi"}], "openpi": ["openpi-client"], "gr00t-client": ["gr00t==0.1.0"]}
+LOCK_GR00T [{"name": "gr00t", "version": "0.1.0", "source": {"editable": "submodules/Isaac-GR00T"}, "dependencies": [{"name": "msgpack"}, {"name": "numpy"}, {"name": "pyzmq"}], "metadata": {"requires-dist": [{"name": "msgpack", "specifier": "==1.1.0"}, {"name": "numpy", "specifier": "==2.3.1"}, {"name": "pyzmq", "specifier": "==27.0.1"}]}}]
+CACHE_HASH_AND_REFERENCE_CLOSURE 29 files 89268061 bytes
+AUTHORED_REFERENCES_MATCH_MANIFEST; archive/source USD bytes never rewritten
+CACHE_COMPOSITION Isaac/Props/Mounts/SeattleLabTable/table_instanceable.usd meshes 2 bounds [(-0.45950022624059983, -0.5541269178511143, -1.03982488215361)...(1.2000000494718535, 0.8645551106805698, 0.7151359398260126)]
+CACHE_COMPOSITION Isaac/Props/Blocks/DexCube/dex_cube_instanceable.usd meshes 1 bounds [(-0.03, -0.03, -0.03)...(0.03, 0.03, 0.03)]
+CACHE_COMPOSITION Isaac/IsaacLab/Robots/FrankaEmika/Legacy/panda_instanceable.usd meshes 22 bounds [(-0.1540856003593145, -0.12938326173909154, -1.4901161193847656e-8)...(0.18140522493331107, 0.12992306389086394, 1.1146631080716973)]
+CACHE_COMPOSITION Isaac/Props/Mounts/Stand/stand_instanceable.usd meshes 2 bounds [(-0.1620000443156826, -0.1620000443156826, -0.6180000293534249)...(0.1620000443156826, 0.1620000443156826, 2.6822091422906702e-11)]
+REAL_ARCHIVES_REFUSAL existing-root exit 73 sentinel preserved
+REAL_ARCHIVES_REFUSAL locked exit 75 sentinel preserved
+AUDIT_PASS

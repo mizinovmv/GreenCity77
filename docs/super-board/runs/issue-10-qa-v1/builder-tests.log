@@ -1,0 +1,13 @@
+test_copy_failure_never_publishes (test_prepare_green_robot.PreparationTests) ... ok
+test_existing_destination_is_untouched (test_prepare_green_robot.PreparationTests) ... ok
+test_missing_mesh (test_prepare_green_robot.PreparationTests) ... ok
+test_preserves_model_and_only_copies_robot_inputs (test_prepare_green_robot.PreparationTests) ... ok
+test_racing_destination_is_not_replaced (test_prepare_green_robot.PreparationTests) ... ok
+test_unexpected_world_attachment (test_prepare_green_robot.PreparationTests) ... ok
+test_unsafe_references_and_symlinks (test_prepare_green_robot.PreparationTests) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.019s
+
+OK
+{"prepared_urdf": "/tmp/tmp6r2rqpds/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
