@@ -31,6 +31,7 @@ def main():
     cfg.scene.num_envs = args.num_envs
     cfg.episode_length_s = args.zero_seconds + args.motion_seconds + 2.
     if args.native_video:
+        args.enable_cameras = True  # Kit selects installed headless.rendering experience/Replicator.
         from isaaclab_visualizers.kit import KitVisualizerCfg
         from isaaclab.envs.utils.video_recorder_cfg import VideoRecorderCfg
         cfg.sim.visualizer_cfgs = [KitVisualizerCfg(headless=True, eye=(2., -3., 1.5), lookat=(0., 0., .8),
