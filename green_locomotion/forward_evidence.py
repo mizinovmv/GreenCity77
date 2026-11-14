@@ -32,6 +32,8 @@ class GaitEpisode:
             return
         stable = height >= .8 and tilt <= .35
         for foot in range(2):
+            if stable and contact[foot]:
+                self.foot_reference_m[foot] = min(self.foot_reference_m[foot], feet_z[foot])
             clearance = feet_z[foot] - self.foot_reference_m[foot]
             self.max_clearance_m[foot] = max(self.max_clearance_m[foot], clearance)
             if not stable:

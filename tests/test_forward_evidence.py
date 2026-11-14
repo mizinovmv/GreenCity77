@@ -111,3 +111,11 @@ class GaitEvidenceTests(unittest.TestCase):
         self.assertEqual(event['lift_s'], .1)
         self.assertEqual(event['landing_s'], .2)
         self.assertEqual(event['foot'], 0)
+
+    def test_initial_air_gap_does_not_hide_later_ground_referenced_step(self):
+        run = GaitEpisode(0., [.10, .10])
+        run.sample(.1, .0, .9, .03, [True, True], [.06, .06], False, True)
+        run.sample(.2, .1, .9, .03, [False, True], [.08, .06], False, True)
+        run.sample(.3, .2, .9, .03, [True, True], [.06, .06], False, True)
+        self.assertEqual(run.steps, [1, 0])
+        self.assertAlmostEqual(run.step_events[0]['clearance_m'], .02)

@@ -60,7 +60,7 @@ def write_diagnostic(env):
               'completed': getattr(env, 'green_forward_completed', []),
               'active': [r.report() for r in getattr(env, 'green_forward_runs', [])],
               'walking_acceptance': False, 'finite_state': getattr(env, 'green_forward_state_finite', False),
-              'clearance_definition': 'ankle link z rise >=15mm from first control sample, no contact then landing; diagnostic only'}
+              'clearance_definition': 'ankle link rise >=15mm above lowest stable supported sample, unloaded >=66ms then stable landing; diagnostic only'}
     Path('forward-runtime.json').write_text(json.dumps(report, indent=2))
 
 
