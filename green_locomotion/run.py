@@ -30,8 +30,9 @@ def main():
     args = parser.parse_args()
     from .task import GreenWalkCfg, GreenPPOCfg, make_env
     import torch
-    from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
+    from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner, handle_deprecated_rsl_rl_cfg, check_rsl_rl_version
     cfg, agent = GreenWalkCfg(), GreenPPOCfg()
+    agent = handle_deprecated_rsl_rl_cfg(agent, check_rsl_rl_version())
     cfg.scene.num_envs = 1
     cfg.observations.policy.enable_corruption = False
     cfg.commands.base_velocity.ranges.lin_vel_x = (.5, .5)
@@ -66,7 +67,6 @@ def main():
     Path(args.output).write_text(json.dumps(report, indent=2))
     if len(set(args.seeds)) < 3 or not all(x['success'] for x in results):
         raise RuntimeError('Multi-seed 10m acceptance failed; evidence retained')
-
 
 if __name__ == '__main__':
     main()
