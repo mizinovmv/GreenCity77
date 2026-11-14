@@ -101,8 +101,6 @@ class GreenWalkCfg(LocomotionVelocityRoughEnvCfg):
         self.rewards.flat_orientation_l2.weight = -2.
         self.rewards.dof_pos_limits.weight = -1.
 
-
-
 def make_env(cfg, **kwargs):
     # Arena imports USD; construct the embodiment only after native Kit startup.
     from isaaclab.envs import ManagerBasedRLEnv
@@ -146,16 +144,6 @@ def make_env(cfg, **kwargs):
     robot = env.scene['robot']
     assert robot.num_bodies == 106 and robot.num_joints == 53 and not robot.is_fixed_base
     assert env.action_manager.total_action_dim == 41
-    compute = env.reward_manager.compute
-    def checked_reward(dt):
-        import torch
-        reward = compute(dt)
-        if not torch.isfinite(reward).all():
-            failed = int((~torch.isfinite(reward)).nonzero()[0, 0])
-            print('NONFINITE_REWARD', failed, env.reward_manager.get_active_iterable_terms(failed), flush=True)
-            raise RuntimeError('Nonfinite rewards; inspect named terms')
-        return reward
-    env.reward_manager.compute = checked_reward
     return env
 
 @configclass

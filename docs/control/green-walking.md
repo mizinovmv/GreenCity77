@@ -5,10 +5,8 @@ PhysX dt=.001 and articulation solver32/4 match the parent's executed native PAS
 
 PR16 commit872927d58a1d9f999674f9ce037f0a22ed22cac1 matches immutable
 external dependency: issue2/logs/green-20261114T000149Z-100032.source.
-embodiment.py SHA256 d32cce0b30db15b7537379eb1c7bd60ea8072735829b2ec47d5987d91aa92954.
-inputs.py SHA256 94589a92877c512e603310890862fa2db078807aad7fe4f6304d9d37d0956192.
-The external handoff JSON records copied source paths/hashes, log/hash, exit file,
-peak residual, two-env count, backend, solver iterations, dt and GPU0 release.
+Exact embodiment/inputs hashes are pinned in handoff.py and the external handoff.
+The handoff records source/log hashes, exit status, residual, backend, solver, dt and GPU0 release.
 
 Simulation actuator assumptions (Nm, rad/s, Kp, Kd): hip/knee120/6/60/4,
 ankle60/6/40/3, torso80/4/60/4, shoulder/elbow35/6/20/1,
@@ -24,8 +22,7 @@ train --num_envs 64 --max_iterations 5000 --seed 17 --visualizer none --device c
 --rl_library rsl_rl --kit_args=--/renderer/multiGpu/enabled=false`.
 The launcher saves source hashes, handoff, command, run.log and exit.status.
 Weights/configs remain under external logs/rsl_rl/green_walk_fresh_physx.
-After training use the same launcher with `eval --checkpoint /absolute/model.pt
---output /external/rollouts.json --seeds 17 43 91 --visualizer none --device cuda:0`.
+After training use the same launcher with `eval --checkpoint /absolute/model.pt --output /external/rollouts.json --seeds 17 43 91 --visualizer none --device cuda:0`.
 Evaluation freezes each first-episode outcome, captures pre-reset physics, requires
 10m forward displacement and repeated contacts on both actual ankle-roll bodies.
-Report time, displacement, foot contacts and fall/timeout/success per seed.
+Report metrics and checkpoint digest before Kit teardown; reject any failed seed before closing.

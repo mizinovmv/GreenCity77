@@ -1,5 +1,6 @@
 """First-episode evidence; simulation outputs stay outside Git."""
 import hashlib
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,3 +35,12 @@ class Episode:
         elif self.displacement >= 10. and min(self.contacts) >= 2:
             self.success = True
             self.outcome = 'success'
+
+
+def write_report(output, checkpoint, handoff, results):
+    checkpoint = Path(checkpoint).resolve()
+    report = {'checkpoint': str(checkpoint), 'checkpoint_sha256': hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+              'physics_handoff': handoff, 'results': results}
+    Path(output).write_text(json.dumps(report, indent=2))
+    if len({r['seed'] for r in results}) < 3 or not all(r['success'] for r in results):
+        raise RuntimeError('Multi-seed 10m acceptance failed; evidence retained')

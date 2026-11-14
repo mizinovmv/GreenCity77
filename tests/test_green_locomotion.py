@@ -1,7 +1,8 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from green_locomotion.evidence import Episode, verify_files
+from green_locomotion.evidence import Episode, verify_files, write_report
 
 
 class EvidenceTests(unittest.TestCase):
@@ -29,3 +30,14 @@ class EvidenceTests(unittest.TestCase):
             p.write_text('changed')
             with self.assertRaises(ValueError):
                 verify_files({str(p): '0' * 64})
+
+    def test_failed_rollouts_saved_before_rejection(self):
+        with tempfile.TemporaryDirectory() as d:
+            checkpoint = Path(d) / 'model.pt'
+            checkpoint.write_bytes(b'fixture')
+            output = Path(d) / 'report.json'
+            with self.assertRaises(RuntimeError):
+                write_report(output, checkpoint, {}, [{'seed': s, 'success': False} for s in (17, 43, 91)])
+            report = json.loads(output.read_text())
+            self.assertEqual(len(report['results']), 3)
+            self.assertEqual(report['checkpoint_sha256'], 'f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d')

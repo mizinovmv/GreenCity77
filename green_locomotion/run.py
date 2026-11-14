@@ -1,12 +1,10 @@
 """Train fresh via native Lab entrypoint, or evaluate first episodes on three seeds."""
 import argparse
-import hashlib
 import json
 import sys
 from dataclasses import asdict
-from pathlib import Path
 from .handoff import load_handoff
-from .evidence import Episode
+from .evidence import Episode, write_report
 
 
 def main():
@@ -59,14 +57,9 @@ def main():
                     run.outcome = 'timeout'
                 results.append({'seed': seed, **asdict(run)})
                 print('GREEN_ROLLOUT', json.dumps(results[-1]), flush=True)
+            write_report(args.output, args.checkpoint, handoff, results)
         finally:
             env.close()
-    report = {'checkpoint': str(Path(args.checkpoint).resolve()),
-              'checkpoint_sha256': hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest(),
-              'physics_handoff': handoff, 'results': results}
-    Path(args.output).write_text(json.dumps(report, indent=2))
-    if len(set(args.seeds)) < 3 or not all(x['success'] for x in results):
-        raise RuntimeError('Multi-seed 10m acceptance failed; evidence retained')
 
 if __name__ == '__main__':
     main()
