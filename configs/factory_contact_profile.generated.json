@@ -19,5 +19,7 @@
     "Cardboard implicit force spring20kN/m, damping300Ns/m: submillimetre load deflection and near-critical/overdamped normal contact; not measured material identification.",
     "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",
     "Knurl2mNm static/1.5mNm kinetic/.2mNm*s viscous: conservative passive thread/bearing resistance, requires torque-above-breakaway wake test."
-  ]
+  ],
+  "gpu_collision_stack_size_bytes": 268435456,
+  "capacity_basis": "Actual100env r34 GPU narrowphase demanded>=146688640 bytes; default64MiB dropped contacts and run was rejected.256MiB provides margin."
 }

@@ -17,7 +17,7 @@ try:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scenes.green_factory import make_scene
     description = make_scene(args.cache)
-    simulation = sim.SimulationContext(sim.SimulationCfg(dt=.001, device=args.device, physics=PhysxCfg()))
+    simulation = sim.SimulationContext(sim.SimulationCfg(dt=.001, device=args.device, physics=PhysxCfg(gpu_collision_stack_size=268435456)))
     cfg = InteractiveSceneCfg(num_envs=100, env_spacing=20, replicate_physics=False)
     for name, asset in description.assets.items():
         setattr(cfg, name, asset.object_cfg)
