@@ -1,0 +1,9 @@
+{
+  "fresh_report_sha256": "9b6392c7d8d6f79b872da1b7964a604a6bd09617a52a9807bdbcdfd0ae95966d",
+  "fresh_exit": "0",
+  "failure_exit": "1",
+  "failure_report_exists": false,
+  "failure_sentinel_exists": false,
+  "immutable_inputs_rechecked": true,
+  "script_sha256": "72313df95ea0a755143d523a11acb0c901df2b196039f6418c17357db4aead6c"
+}
