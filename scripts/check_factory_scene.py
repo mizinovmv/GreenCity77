@@ -1,4 +1,4 @@
-"""Structural physics diagnostic only: no robot policy or task-success claim."""
+"""Structural diagnostic: final-frame every-link velocity only; full dwell/contact/retention require separate physics harness; no robot policy claim."""
 import argparse
 import sys
 from pathlib import Path
@@ -34,7 +34,7 @@ try:
         for name, state in settled[kind].items():
             assert torch.isfinite(state['root_pose']).all(), name
             assert (state['root_pose'][:, 2] > (-.02 if name in ['workbench', 'crate'] else .60)).all(), (name, 'lost support')
-            assert (state['root_velocity'].abs() < .05).all(), (name, 'not settled')
+            assert (scene[name].data.body_vel_w.torch[..., :3].norm(dim=-1) < .01).all() and (scene[name].data.body_vel_w.torch[..., 3:].norm(dim=-1) < .05).all(), (name, 'not settled')
     # Reset only env0 using the native state API; every other environment must be unchanged.
     selected = {k: {n: {field: tensor[:1].clone() for field, tensor in state.items()}
                     for n, state in group.items()} for k, group in initial.items()}

@@ -1,0 +1,51 @@
+{
+  "kind": "Read-only complete selected-package/dependency audit; not physics evidence",
+  "revision": "7879e0e50423290300ac20ecd6e727325f680b60",
+  "manifest_sha256": "4d927e8c2e8eb7cea6fe646b1af1512b5cb4cd88255b3e13b611c4b47cec293a",
+  "assets": {
+    "rubber_mallet": {
+      "verified_package_files": 74,
+      "resolved_dependency_files": 24,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "combination_pliers": {
+      "verified_package_files": 44,
+      "resolved_dependency_files": 19,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "phillips_screwdriver": {
+      "verified_package_files": 44,
+      "resolved_dependency_files": 19,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "adjustable_wrench": {
+      "verified_package_files": 74,
+      "resolved_dependency_files": 24,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "crate": {
+      "verified_package_files": 45,
+      "resolved_dependency_files": 25,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    "workbench": {
+      "verified_package_files": 134,
+      "resolved_dependency_files": 34,
+      "unresolved": [],
+      "all_resolved_in_verified_bom": true,
+      "license_sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    }
+  },
+  "verified_files": 415,
+  "pass": true
+}
