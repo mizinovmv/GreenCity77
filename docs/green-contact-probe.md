@@ -2,7 +2,7 @@
 
 This new bounded controller/probe is an implementation candidate, not an accepted
 walking or collection policy. Mallet and articulated pliers have candidate native positive evidence;
-genuine synchronized video/frames and independent QA/Review are pending. The full
+same-step native capture is recorded, and independent QA/Review are pending. The full
 objective remains a 10 m walk, collection of the actual rubber mallet, combination
 pliers, Phillips screwdriver and adjustable wrench into the open crate, and 100
 complete parallel episodes with all four released and settled.
@@ -227,8 +227,9 @@ not received native validation. It preserves the original Green spawner/mimic
 checks and offers500/1000 N/m, damping1 Ns/m, force spring on hand descendants
 only. Do not treat this dormant candidate path as accepted material evidence.
 
-No video/frames proving contact/release exist yet. Independent review is pending.
-The proposed IK boundary, native positive path and rotor assumption require review.
+The first synchronized visible capture is r50; same-step pose correlation passed
+in r51. Independent review is pending.
+The candidate IK boundary, native positive path and rotor assumption require independent review.
 
 ## Current positive headless evidence and capture limitation
 
@@ -264,6 +265,85 @@ r47 failed a prephysics import assumption, retained without enabling extensions.
 r48 exited0 and recorded106 frames, but native-vs-Fabric pose audit and the actual
 contact frame show a stale neutral working arm. Those frames are NOT accepted
 physical contact evidence. The pinned Lab PhysxManager already documents a
-post-resume articulation/Fabric re-sync workaround; its use is being checked in
-r49 before any positive video claim. Physical controller and acceptance gates
+post-resume articulation/Fabric re-sync workaround; r49 checked its use before any positive video claim. Physical controller and acceptance gates
 remain unchanged. No manual pose animation or renderer-driven physical writes.
+
+
+The r49 post-resume re-sync alone still showed stale setup transforms, so the
+worker stopped its own process deliberately (exit143); no physics failure or
+positive capture is inferred. The pinned PhysX UI's `set_simulation_output`
+requires separate Fabric enable/update switches. r50 applies its exact Fabric CPU
+settings before scope freeze: fabricEnabled=True, fabricUseGPUInterop=False,
+fabricUpdateTransformations=True, fabricUpdatePoints=True, updateToUsd=False.
+These read-only render-output settings are part of the immutable inventory;
+original guard/controller mutation checks remain active. No physics poses are
+written for filming. Pinned PhysxManager's post-resume re-sync is applied before
+freeze, and its source file is hashed with the renderer and recorder.
+
+r50-fabric-output exited0 after146 finite/upright steps, recording106 native
+640×480 frames. Active hand is visibly at the pliers on step81, separated on130,
+with final dwell on145. MP4 SHA256:
+8d7e139b878facb3253139d9c83788f9ff6c7676d89cd8c1ea7d15a78f6f0246.
+Setup native/Fabric left-hand positions match, unlike r48/r49. Final source adds
+per-recorded-step native/Fabric body-pose audit and refuses required video frames
+with >.1 mm positional mismatch; r51 passed that exact source. This is a visual
+publication check, not a new physics/SDK acceptance substitute. Unmeasured or
+occluded frames never establish physical pickup.
+
+
+## Final-source capture
+
+r51-frame-pose-proof executes owned Python bytes from `2798024ddb87cd053abd39d295212030db495e06`.
+It exited0,146 finite/upright/no-brace rows and4818 complete native substeps.
+Env0 transmitted contact steps81–85,87–88, peak .2133821795 N s; env1 steps78–85,
+peak .0151498740 N s. Certified final release tails16/21 windows (.528/.693 s),
+minimum combined gaps5.5500/5.4728 mm. Both physical transitions pass. Per environment,
+all38 hand-descendant actors (including12 empty frames) map to26 actual native
+colliders; the full authored/native collision-map sets match.
+
+All106 recorded frames carry same-step native/Fabric pose audit for10 bodies:
+three Green hand links and all seven bodies of the four tools. Maximum position
+error1.8133e-14 m; offline independent-formula matrix comparison gives maximum
+rotation-matrix element error1.3323e-15. Contact81, separation130 and dwell145 PNGs
+are actual frames; video SHA is the same as r50 because the rendering/physics
+sequence is unchanged. The audit was executed in r51, **not** retroactively in r50.
+Result SHA256: ecefbf90c1da48ceb01428be41c6b7aa1c2a97134612b4ea614663a1a449e065.
+Substeps SHA256: 7ddfb212d0f8c0cbc1e24e91e9deb6ab7bc4dcdf5e5b80044910088b41b474fc.
+Steps SHA256: 850104eca20dd911b3638b3d7c5ca3be5b55331da87f1e6fc1982906dd78b940.
+
+For authorized capture, use the pliers command above with `HEADLESS=1`,
+`CUDA_VISIBLE_DEVICES=0`, `--capture-video --visualizer kit` instead of
+`--visualizer none`. Actual snapshot launch.sh supplies thread caps2, pinned
+PYTHONPATH, timeout585s+15s grace, unit-test log and exit trap. Inspect jobs,
+terminal/PID and GPU0 headroom first; no simultaneous own simulators. Camera is
+640×480, env0; no physics poses/velocities are written for capture. Render switches,
+camera/product attributes, extension and recorder/callback source inventory freeze
+before rollout; unknown changes still invalidate the candidate. All artifacts,
+including seal helper/source proof and videos, remain external to Git.
+
+
+## Same-source rigid-tool parity and handoff
+
+r52-mallet-current executes the **same17 owned Python files** as r51, with capture
+disabled, flat prephysics hand setup and `--tool rubber_mallet`. It exited0 after55
+finite/upright/no-brace rows and1815 complete substeps. Env0 transmitted contact
+steps14–25, peak .3348238363 N s; env1 steps14–26, peak .0143533576 N s. Final
+release tails16/18 windows (.528/.594 s), minimum gaps8.0240/5.8930 mm. Both
+transitions pass; palm_seen=False is compatible with actual audited finger contacts.
+Result SHA256: 6410dced09e1c6c200f4c30401548b8c32516225a6fdcd644e30b89ad671736f.
+Substeps SHA256: adf64b069e1a1071cf22cf903bd48a40cf6fe2be6f197eca17cad69bef3434f0.
+The same complete38-actor/26-collider map and all negative injections pass.
+
+Both final snapshots passed16 behavioral tests. All changed Python compiles;
+launch.sh syntax and Git whitespace checks pass. No GitHub CI checks are configured
+on PR20. `SOURCE_SHA256SUMS` matches the final Git-owned Python byte hashes, with
+external `issue19-git-source.json`, per-run `sealed-summary.json` and full
+`SEALED_SHA256SUMS`; final documentation-only commits do not change executed code.
+Runtime captures and outputs are excluded from Git. Prior failed/timeout/stale
+snapshots r1–r50 remain intact; none is relabelled as a positive physical transition.
+
+Build evidence is complete for the issue19 scoped diagnostic and is handed to
+fresh independent QA. Candidate remains independently unapproved. No physical
+pickup/carry, crate collection,10m walk, four-tool completion,100 episodes or final
+Scene3 fidelity is established here; those original requirements remain in #4/#6
+and their dependencies. No upstream PR is merged or closed by this worker.
