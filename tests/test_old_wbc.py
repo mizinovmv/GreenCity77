@@ -7,6 +7,15 @@ import numpy as np
 
 
 class ProofGateTest(unittest.TestCase):
+    def test_handoff_tracks_native_target_from_either_gait_arm_phase(self):
+        from green_locomotion.probe_wbc import handoff_metrics
+        # Actual r69 seed17: shoulder was already ahead of its next command at10m.
+        result = handoff_metrics([.1640157253, .0066056494], [.1299127042, .0812134594], [.1427912861, .08])
+        self.assertTrue(result['pass'])
+        self.assertLess(result['shoulder_wrist_delta_rad'][0], 0)
+        self.assertFalse(handoff_metrics([.164, .0066], [.164, .0066], [.164, .0066])['pass'])
+        self.assertFalse(handoff_metrics([.164, .0066], [.13, .081], [.3, .08])['pass'])
+
     def test_selected_reset_grace_does_not_exempt_survivor(self):
         from green_locomotion.probe_wbc import support_gate
         self.assertTrue(support_gate([[0., 0.], [300., 0.]], [1, 1200]))
@@ -31,6 +40,50 @@ class OldWBCTest(unittest.TestCase):
                 np.testing.assert_allclose(controller.last_obs[0], row['packed_obs'], atol=2e-6, rtol=0)
                 np.testing.assert_allclose(target[0], row['target'], atol=2e-6, rtol=0)
                 np.testing.assert_allclose(controller.actions[0], row['previous_raw_action_after'], atol=2e-6, rtol=0)
+
+    def test_native_owner_routes25body_and16direct_targets_and_selected_reset(self):
+        from types import SimpleNamespace as NS
+        import xml.etree.ElementTree as ET
+        import torch
+        from green_locomotion.old_wbc import NATIVE_JOINT_MAP
+        from green_locomotion.wbc_policy import NativeGreenWBC
+        body = self.controller()
+        source = ET.parse('/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf').getroot()
+        joints = [j for j in source.findall('joint') if j.get('type') != 'fixed']
+        names = [j.get('name') for j in reversed(joints)]
+        leaders = [j.get('name') for j in joints if j.find('mimic') is None]
+        self.assertEqual((len(names), len(leaders)), (53, 41))
+        row = json.loads(Path(os.environ['GREEN_WBC_PARITY']).read_text())['rows'][0]
+        native_body = [NATIVE_JOINT_MAP.get(n, n) for n in body.joint_names]
+        q, dq = np.zeros((2, 53), np.float32), np.zeros((2, 53), np.float32)
+        for i, name in enumerate(native_body):
+            q[:, names.index(name)] = row['input']['dof_pos'][i]
+            dq[:, names.index(name)] = row['input']['dof_vel'][i]
+        limits_by_name = {j.get('name'): [float(j.find('limit').get(k)) for k in ('lower', 'upper')] for j in joints}
+        def buffer(value):
+            return NS(torch=torch.tensor(value, dtype=torch.float32))
+        data = NS(default_joint_pos=buffer(q), joint_pos=buffer(q), joint_vel=buffer(dq),
+                  joint_pos_limits=buffer(np.tile([limits_by_name[n] for n in names], (2, 1, 1))),
+                  projected_gravity_b=buffer(np.tile(row['input']['projected_gravity'], (2, 1))),
+                  root_ang_vel_b=buffer(np.tile(row['input']['base_ang_vel'], (2, 1))))
+        env = NS(num_envs=2, step_dt=.02, scene={'robot': NS(joint_names=names, data=data)},
+                 cfg=NS(actions=NS(joints=NS(joint_names=leaders))), device='cpu')
+        policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+        policy.command({'left_shoulder_pitch_joint': .2, 'left_wrist_pitch_joint': .12, 'lin_vel_x': .5}, [0])
+        target = policy.action(env).numpy()
+        np.testing.assert_allclose(target[1, [leaders.index(n) for n in native_body]], row['target'], atol=2e-6, rtol=0)
+        self.assertAlmostEqual(target[0, leaders.index('left_wrist_pitch_joint')], .12, places=6)
+        self.assertEqual(target[1, leaders.index('left_wrist_pitch_joint')], 0.)
+        self.assertEqual(policy.controller.last_obs[0, body.joint_names.index('left_shoulder_pitch_joint')], np.float32(.2))
+        before = {n: getattr(policy, n).copy() for n in ('direct', 'last_targets', 'limit_clips')}
+        history = {n: getattr(policy.controller, n).copy() for n in ('commands', 'actions', 'last_obs', 'last_target')}
+        policy.reset([0])
+        for name, value in before.items():
+            np.testing.assert_array_equal(getattr(policy, name)[1], value[1])
+        for name, value in history.items():
+            np.testing.assert_array_equal(getattr(policy.controller, name)[1], value[1])
+        self.assertTrue(np.all(policy.controller.actions[0] == 0))
+        np.testing.assert_array_equal(policy.direct[0], policy.defaults[0])
 
     def test_same_batch_survivors_are_independent_of_env1_and_reset(self):
         baseline, changed = self.controller(100), self.controller(100)

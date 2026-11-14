@@ -101,6 +101,11 @@ Seeds17/43 walk10m then transition to named shoulder/wrist goals in the SAME
 live episode. Only after that, env0 starts a NEW seed91 episode through selected
 initial reset; native and controller survivor state is checked. Seed91 then repeats
 10m and handoff. All root write entry points are guarded during each rollout.
+For an independent continuation seed, `--proof_seeds 91` walks only env0 while
+env1 holds its stance; the completed episode is followed by a selected initial
+reset audit. The result acceptance covers its explicitly requested seed list,
+not an implicit three-seed or factory acceptance.
+
 Optional `--native_video` uses the native Kit recorder at640×480,stride2,automatic
 fps (25 at50Hz), tracking robot env0; physics telemetry remains independent.
 
@@ -113,3 +118,19 @@ Docs read from pinned installed sources: Arena README, developer/author-environm
 Lab actuator_pd.py/actuator_base_cfg.py/schemas_actuators.py and VideoRecorderCfg.
 They establish native composition, explicit custom actuator execution, gain/limit
 fields and frame_stride/fps semantics. No dependency versions were changed.
+
+Runtime r69 at source82abcf7 terminated1 at1209controls because the initial
+handoff gate incorrectly required positive shoulder displacement. Actual seed17
+shoulder moved .1640157→.1299127rad while its WBC target was.1427913rad
+(error−.0128786rad); wrist moved.0066056→.0812135rad for target.08.
+Moving toward a new target from the current gait arm phase can be negative.
+The corrected gate requires actual motion in either direction and <.05rad
+tracking error for both joints; a regression uses this retained real witness
+and rejects frozen or incorrectly tracked joints. Controller/dynamics unchanged.
+
+r69 still provides real10m evidence for seeds17/43: crossing at22.68/22.60s,
+final dx10.085722/10.080967m, steps[35,35]/[35,34],69/68alternations,
+all native finite/upright/contact/mimic/no-reset gates pass. It does not provide
+seed91 or selected native reset evidence. Native video604frames/25fps retained.
+The r70 continuation targets seed91 with the corrected handoff gate and native
+selected-reset audit; original r69 failure and raw trace remain untouched.

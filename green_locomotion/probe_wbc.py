@@ -12,18 +12,30 @@ def support_gate(foot_forces, episode_ages):
     return all(age <= 15 or max(forces) > 5. for forces, age in zip(foot_forces, episode_ages, strict=True))
 
 
-def main():
+def handoff_metrics(initial_q, observed_q, target_q):
+    """A gait-phase arm can approach the new target from either direction."""
+    initial_q, observed_q, target_q = [np.asarray(v, np.float32) for v in (initial_q, observed_q, target_q)]
+    delta, error = observed_q - initial_q, observed_q - target_q
+    valid = all(v.shape == (2,) and np.isfinite(v).all() for v in (initial_q, observed_q, target_q))
+    return {'shoulder_wrist_delta_rad': delta.tolist(), 'shoulder_wrist_tracking_error_rad': error.tolist(),
+            'pass': bool(valid and np.all(np.abs(delta) > .01) and np.all(np.abs(error) < .05))}
+
+
+def main(configure_visuals=None):
     handoff = load_handoff()
     from isaaclab.app import add_launcher_args, launch_simulation
     parser = argparse.ArgumentParser()
     parser.add_argument('--num_envs', type=int, default=2)
     parser.add_argument('--zero_seconds', type=float, default=2.)
     parser.add_argument('--motion_seconds', type=float, default=3.)
+    parser.add_argument('--proof_seeds', type=int, nargs='+', default=[17, 43, 91])
     parser.add_argument('--ten_metre_proof', action='store_true')
     parser.add_argument('--native_video', action='store_true')
     parser.add_argument('--velocity', type=float, default=.2)
     add_launcher_args(parser)
     args = parser.parse_args()
+    if len(args.proof_seeds) not in (1, 2, 3) or len(set(args.proof_seeds)) != len(args.proof_seeds):
+        raise ValueError('Request1–3 distinct proof seeds')
     motion_limit = 98. if args.ten_metre_proof else 5.
     if args.num_envs not in (1, 2) or (args.ten_metre_proof and args.num_envs != 2) or not 0 < args.zero_seconds <= 5 or not 0 <= args.motion_seconds <= motion_limit or not 0 <= args.velocity <= .5 or (args.zero_seconds + args.motion_seconds) / .02 > 5000:
         raise ValueError('Scoped WBC diagnostic requires1–2env, <=5s zero, <=5000controls, <=.5m/s')
@@ -44,16 +56,19 @@ def main():
         cfg.video_recorders = [VideoRecorderCfg(source='visualizer:kit', output_dir=str(Path('video').resolve()),
             video_length=5000, frame_stride=2, output_filename_prefix='green-native-wbc')]
 
+    if configure_visuals is not None:
+        configure_visuals(cfg)
+    initial_seeds = (args.proof_seeds[:2] + [43])[:args.num_envs] if args.ten_metre_proof else [17, 43][:args.num_envs]
     report = {'full_model': [106, 53, 41], 'dt': .001, 'decimation': 20,
               'physics_handoff': handoff, 'walking_acceptance': False, 'zero_nav_accepted': False,
-              'execution_error': None, 'seeds': [17, 43, 91] if args.ten_metre_proof else [17, 43][:args.num_envs],
+              'execution_error': None, 'seeds': args.proof_seeds if args.ten_metre_proof else initial_seeds,
               'ten_metre_proof': args.ten_metre_proof, 'native_video': args.native_video, 'completed_seed_proofs': []}
     with launch_simulation(cfg, args):
         env = make_env(cfg)
         error = None
         try:
             robot = env.scene['robot']
-            for index, seed in enumerate(report['seeds'][:args.num_envs]):
+            for index, seed in enumerate(initial_seeds):
                 env.reset(env_ids=torch.tensor([index], device=env.device), seed=seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             report['provenance'] = policy.provenance
@@ -112,7 +127,8 @@ def main():
             zero_controls = round(args.zero_seconds / env.step_dt)
             total = zero_controls + round(args.motion_seconds / env.step_dt)
             peak_mimic = 0.
-            live_seeds = report['seeds'][:args.num_envs].copy()
+            live_seeds = initial_seeds.copy()
+            participating = [i < len(args.proof_seeds) for i in range(env.num_envs)] if args.ten_metre_proof else [True] * env.num_envs
             age = np.zeros(env.num_envs, np.int64)
             reached = [None] * env.num_envs
             handoff_done = [False] * env.num_envs
@@ -127,7 +143,7 @@ def main():
                 for step in range(total):
                     moving = step >= zero_controls
                     for index in range(env.num_envs):
-                        nav = args.velocity if age[index] >= zero_controls else 0.
+                        nav = args.velocity if participating[index] and age[index] >= zero_controls else 0.
                         ramp = 0.
                         if reached[index] is not None:
                             nav = 0.
@@ -170,21 +186,24 @@ def main():
                         print('GREEN_WBC_ZERO_PASS', json.dumps(episodes), flush=True)
                     if args.ten_metre_proof:
                         for index, episode in enumerate(episodes):
-                            if reached[index] is None and episode['walking_success']:
+                            if participating[index] and reached[index] is None and episode['walking_success']:
                                 reached[index] = step
                                 handoff_q[index] = q[index, hand_ids].cpu().numpy().copy()
                                 print('GREEN_WBC_10M', live_seeds[index], json.dumps(episode), flush=True)
                             if reached[index] is not None and not handoff_done[index] and step - reached[index] >= 75:
-                                delta = q[index, hand_ids].cpu().numpy() - handoff_q[index]
-                                handoff = {'duration_s': (step - reached[index]) * env.step_dt,
-                                           'shoulder_wrist_delta_rad': delta.tolist(), 'no_episode_reset': True,
-                                           'body_ref_rad': .1, 'direct_wrist_ref_rad': .08,
-                                           'pass': bool(np.all(delta > .01))}
+                                observed = q[index, hand_ids].cpu().numpy()
+                                hand_targets = policy.last_targets[index, [policy.leaders.index(n) for n in
+                                                                           ('left_shoulder_pitch_joint', 'left_wrist_pitch_joint')]]
+                                handoff = handoff_metrics(handoff_q[index], observed, hand_targets)
+                                handoff.update(duration_s=(step - reached[index]) * env.step_dt,
+                                               no_episode_reset=True, body_ref_rad=.1, direct_wrist_ref_rad=.08)
                                 if not handoff['pass']:
-                                    raise RuntimeError('Named body/wrist physical handoff did not move both joints')
+                                    report['failed_handoff'] = {'seed': live_seeds[index], **handoff}
+                                    raise RuntimeError('Named body/wrist handoff failed motion/target tracking checks')
                                 completed.append({'seed': live_seeds[index], 'env': index, 'episode': episode, 'handoff': handoff, 'limit_clip_controls': int(policy.limit_clips[index])})
                                 handoff_done[index] = True
-                        if all(handoff_done) and not selected_reset_done:
+                        if all(done or not active for done, active in zip(handoff_done, participating)) and not selected_reset_done:
+                            reset_seed = args.proof_seeds[2] if len(args.proof_seeds) == 3 else 17
                             # This is the INITIAL reset of a NEW episode in env0, never a mid-episode root write.
                             survivor = {n: getattr(robot.data, n).torch[1].clone() for n in
                                         ('root_pose_w', 'root_vel_w', 'joint_pos', 'joint_vel')}
@@ -194,7 +213,7 @@ def main():
                             try:
                                 for name, method in root_methods.items():
                                     setattr(robot, name, method)
-                                env.reset(env_ids=torch.tensor([0], device=env.device), seed=91)
+                                env.reset(env_ids=torch.tensor([0], device=env.device), seed=reset_seed)
                                 policy.reset([0])
                             finally:
                                 for name in root_methods:
@@ -202,14 +221,15 @@ def main():
                             differences = {n: float((getattr(robot.data, n).torch[1] - value).abs().max()) for n, value in survivor.items()}
                             state_isolated = all(np.array_equal(getattr(policy.controller, n)[1], value) for n, value in controller_survivor.items())
                             state_isolated = state_isolated and np.array_equal(policy.direct[1], direct_survivor)
-                            report['native_selected_reset'] = {'reset_env': 0, 'new_seed': 91, 'survivor_env': 1,
+                            report['native_selected_reset'] = {'reset_env': 0, 'new_seed': reset_seed, 'survivor_env': 1,
                                 'survivor_max_errors': differences, 'controller_exactly_unchanged': state_isolated}
                             if not state_isolated or max(differences.values()) > 2e-6:
                                 raise RuntimeError('Native selected reset affected survivor environment')
                             initial[0] = robot.data.root_pos_w.torch[0]
-                            live_seeds[0], age[0], reached[0], handoff_done[0] = 91, 0, None, False
+                            if len(args.proof_seeds) == 3:
+                                live_seeds[0], age[0], reached[0], handoff_done[0] = reset_seed, 0, None, False
                             selected_reset_done = True
-                        if len(completed) == 3:
+                        if len(completed) == len(args.proof_seeds):
                             report['walking_acceptance'] = True
                             break
                     if step % 50 == 0:
@@ -217,7 +237,7 @@ def main():
                         print('GREEN_WBC_PROGRESS', step, json.dumps(brief), flush=True)
 
             report['walking_acceptance'] = (args.ten_metre_proof and report['zero_nav_accepted']
-                and len(completed) == 3 and all(p['episode']['walking_success'] and p['handoff']['pass'] for p in completed))
+                and len(completed) == len(args.proof_seeds) and all(p['episode']['walking_success'] and p['handoff']['pass'] for p in completed))
             report['position_limit_clip_controls'] = policy.limit_clips.tolist()
             # Same-path survivor check plus selected reset of all owned controller buffers.
             before = {n: getattr(policy.controller, n).copy() for n in ('commands', 'actions', 'last_obs', 'last_target')}
