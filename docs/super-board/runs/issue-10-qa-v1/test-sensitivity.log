@@ -1,0 +1,180 @@
+=== corrupt_copy_not_checked: exit 1 ===
+{"prepared_urdf": "/tmp/tmpe3t2zxb6/ready/green_arena.urdf", "num_joints": 2, "num_meshes": 2}
+test_corrupt_copy_never_publishes (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_corrupt_copy_never_publishes (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-lzo1gcl1/tests/test_prepare_green_robot_qa.py", line 110, in test_corrupt_copy_never_publishes
+    self.assert_failure_preserves_inputs(ValueError, 'Copy hash mismatch')
+  File "/tmp/green-qa-mutant-lzo1gcl1/tests/test_prepare_green_robot_qa.py", line 55, in assert_failure_preserves_inputs
+    with self.assertRaisesRegex(error, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.006s
+
+FAILED (failures=1)
+=== post_write_validation_not_checked: exit 1 ===
+{"prepared_urdf": "/tmp/tmpjpnze0t5/ready/green_arena.urdf", "num_joints": 2, "num_meshes": 2}
+test_post_write_validation_failure_never_publishes (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_post_write_validation_failure_never_publishes (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-71tkbrzp/tests/test_prepare_green_robot_qa.py", line 121, in test_post_write_validation_failure_never_publishes
+    self.assert_failure_preserves_inputs(ValueError, 'semantic model change')
+  File "/tmp/green-qa-mutant-71tkbrzp/tests/test_prepare_green_robot_qa.py", line 55, in assert_failure_preserves_inputs
+    with self.assertRaisesRegex(error, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (failures=1)
+=== nonidentity_origin_accepted: exit 1 ===
+{"prepared_urdf": "/tmp/tmp1ld8467x/ready/green_arena.urdf", "num_joints": 2, "num_meshes": 2}
+test_nonidentity_or_physical_world_is_rejected (test_prepare_green_robot_qa.IndependentPreparationTests) ...
+======================================================================
+FAIL: test_nonidentity_or_physical_world_is_rejected (test_prepare_green_robot_qa.IndependentPreparationTests) (case=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-icbuqjf5/tests/test_prepare_green_robot_qa.py", line 131, in test_nonidentity_or_physical_world_is_rejected
+    self.assert_failure_preserves_inputs(ValueError, 'world|floating|origin')
+  File "/tmp/green-qa-mutant-icbuqjf5/tests/test_prepare_green_robot_qa.py", line 55, in assert_failure_preserves_inputs
+    with self.assertRaisesRegex(error, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.011s
+
+FAILED (failures=1)
+=== ambiguous_mesh_accepted: exit 1 ===
+{"prepared_urdf": "/tmp/tmp25ycrukc/ready/green_arena.urdf", "num_joints": 2, "num_meshes": 2}
+test_ambiguous_mesh_is_rejected (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_ambiguous_mesh_is_rejected (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-e4o71tis/tests/test_prepare_green_robot_qa.py", line 138, in test_ambiguous_mesh_is_rejected
+    self.assert_failure_preserves_inputs(ValueError, 'Ambiguous mesh')
+  File "/tmp/green-qa-mutant-e4o71tis/tests/test_prepare_green_robot_qa.py", line 55, in assert_failure_preserves_inputs
+    with self.assertRaisesRegex(error, message):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.006s
+
+FAILED (failures=1)
+=== partial_directory_published_on_copy_error: exit 1 ===
+test_late_copy_failure_cleans_populated_staging (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_late_copy_failure_cleans_populated_staging (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-mhk0ni7f/tests/test_prepare_green_robot_qa.py", line 99, in test_late_copy_failure_cleans_populated_staging
+    self.assert_failure_preserves_inputs(OSError, 'late disk failure')
+  File "/tmp/green-qa-mutant-mhk0ni7f/tests/test_prepare_green_robot_qa.py", line 58, in assert_failure_preserves_inputs
+    self.assertEqual(sorted(p.name for p in self.base.iterdir()), ['source'])
+AssertionError: Lists differ: ['ready', 'source'] != ['source']
+
+First differing element 0:
+'ready'
+'source'
+
+First list contains 1 additional elements.
+First extra element 1:
+'source'
+
+- ['ready', 'source']
++ ['source']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.035s
+
+FAILED (failures=1)
+=== axis_changed_in_model_and_product_oracle: exit 1 ===
+test_cli_preserves_exact_model_and_provenance (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_cli_preserves_exact_model_and_provenance (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-m1lvjoyo/tests/test_prepare_green_robot_qa.py", line 73, in test_cli_preserves_exact_model_and_provenance
+    self.assertEqual(ET.canonicalize(ET.tostring(actual, encoding='unicode')),
+AssertionError: '<rob[754 chars]z="0 0 1"></axis>\n<limit effort="45" lower="-[362 chars]bot>' != '<rob[754 chars]z="0 -1 0"></axis>\n<limit effort="45" lower="[363 chars]bot>'
+Diff is 1402 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.086s
+
+FAILED (failures=1)
+=== destination_inside_source_accepted: exit 1 ===
+test_destination_inside_source_is_rejected_without_writes (test_prepare_green_robot_qa.IndependentPreparationTests) ... FAIL
+
+======================================================================
+FAIL: test_destination_inside_source_is_rejected_without_writes (test_prepare_green_robot_qa.IndependentPreparationTests)
+----------------------------------------------------------------------
+ValueError: Source changed during preparation
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/tmp/green-qa-mutant-6o1p3svj/tests/test_prepare_green_robot_qa.py", line 142, in test_destination_inside_source_is_rejected_without_writes
+    self.assert_failure_preserves_inputs(ValueError, 'outside source')
+  File "/tmp/green-qa-mutant-6o1p3svj/tests/test_prepare_green_robot_qa.py", line 55, in assert_failure_preserves_inputs
+    with self.assertRaisesRegex(error, message):
+AssertionError: "outside source" does not match "Source changed during preparation"
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (failures=1)
+[
+  {
+    "mutant": "corrupt_copy_not_checked",
+    "test": "test_corrupt_copy_never_publishes",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "post_write_validation_not_checked",
+    "test": "test_post_write_validation_failure_never_publishes",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "nonidentity_origin_accepted",
+    "test": "test_nonidentity_or_physical_world_is_rejected",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "ambiguous_mesh_accepted",
+    "test": "test_ambiguous_mesh_is_rejected",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "partial_directory_published_on_copy_error",
+    "test": "test_late_copy_failure_cleans_populated_staging",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "axis_changed_in_model_and_product_oracle",
+    "test": "test_cli_preserves_exact_model_and_provenance",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  },
+  {
+    "mutant": "destination_inside_source_accepted",
+    "test": "test_destination_inside_source_is_rejected_without_writes",
+    "exit": 1,
+    "result": "KILLED by assertion"
+  }
+]
