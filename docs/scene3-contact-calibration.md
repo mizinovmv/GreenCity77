@@ -448,3 +448,63 @@ at2000/4000 substeps exactly match R113 across all100clones. The planned
 controlled ablation removes only Coulomb static/dynamic bearing effort,
 retaining the same viscous coefficient. Both12s/3s diagnostic variants force
 acceptance_pass=false; final24s/24s batch100 acceptance remains separate.
+
+## Matched batch diagnosis and native joint calibration
+
+R120 completes30001 substeps/100env12s+3s, exit1. Baseline exactly
+reproduces R110's two wrench failures and the other tool maxima. In env67,
+relative knurl/root angular speed and |qdot| peak .290840834rad/s, agreeing
+within5.96e-8rad/s. The high speed exists in the joint state as well as the
+link state; frame/sign permutation or only a link-cache interpretation does
+not explain it. Source/raw motion gates remain unchanged. R120 SHA256:
+ec441b5762e12cf4e09497cf07c3daadfb1b16338a855bceed4f9d666be097cc.
+
+R121 changes only the Coulomb component to0 static/0 dynamic, retaining
+viscous .0002Nm*s/rad. Native readback verifies every clone. It completes
+30001 substeps, exit1:95 baseline/93 post wrench motion failures; other
+three tools pass raw motion. Strict containment/contact/wake/reset pass.
+Env67 relative angular peak .171536rad/s agrees with |qdot| within5.96e-8.
+Removing Coulomb does not fix the failure and is NOT adopted. SHA256:
+53bf53ffb1cc175909e4e08a559ecf5aa104745c658fece683665746cb0b04c9.
+
+R122 calibration exits1 before measurement: the pinned index setter's
+annotation accepts float, but its Warp kernel requires a2D float32 array.
+R123 uses arrays, obtains a positive generalized mass matrix, then exits1
+on an observer lookup: the USD body0 relationship targets a child mesh,
+not the rigid-body ancestor. Both failed logs/snapshots remain intact.
+[OpenUSD physics parsing](https://openusd.org/dev/api/usd_physics_page_front.html)
+allows such child relationships; rigid-body paths and relationship paths
+can differ. The calibrator resolves the ancestor without changing source
+joint frames or geometry.
+
+R127 repeats the two-environment calibration, exit0: wrench initially
+raised5m before physics creation, gravity0, no external contact. Env0 uses
+the original2/1.5mNm Coulomb plus .0002Nm*s/rad viscous model; env1 uses
+viscous only. A real .01Nm opposite parent/knurl couple lasts one .5ms step.
+No pose/velocity write, attachment or sleep call occurs during stepping.
+The native floating-base8x8 mass matrix gives knurl effective inertia
+1.278610078e-6kgm² and diagonal1.280359697e-6kgm². The viscous dt/I ratio
+is .0782099. Its implicit predicted decay rate150.604377/s agrees with the
+measured150.654477/s (about .0333% difference). Initial qdot is3.082727/3.626753rad/s;
+after10ms approximately0/.803959; after200ms approximately0/5.39e-12.
+The native bearing model works without external contact; neither ignored
+damping nor a simple excessive viscous-step ratio explains the batch
+residual. This is local calibration, NOT factory acceptance. R127 SHA256:
+8b3ea672c79c6fbcbe5caf9c30717e280ae8eae295cfb37db5f013bcb1634ddf.
+
+R128 therefore preserves the original physical friction/material profile
+and tests only solve_articulation_contact_last=True in the matched100env
+12s/3s diagnostic. Pinned PhysxCfg and the
+[PhysX articulation solver-order guide](https://nvidia-omniverse.github.io/PhysX/physx/5.8.0/docs/Articulations.html)
+document contact/internal-constraint ordering as relevant when their
+coupling is hard to converge. Native flag readback is mandatory. No
+acceptance is inferred; final full24s/24s runs remain required.
+
+The committed witness additionally accumulates signed crate→floor support
+for each environment throughout both final1s windows. It uses the same
+strict >.1weight support criterion already used for tools and rejects a
+missing/nonfinite/negative mean or an incomplete window. Four behavioral
+tests cover these cases; the valid-support case first failed on a stub,
+then all four passed. Source suite104tests/9skips.
+This strengthened ground gate itself still requires current-head native
+validation; source tests do not establish physical support.

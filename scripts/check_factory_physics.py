@@ -35,7 +35,7 @@ try:
     from pxr import Usd, UsdGeom, UsdPhysics
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scenes.green_factory import make_scene, simulation_configuration
-    from scenes.settling import motion_window_pass
+    from scenes.settling import motion_window_pass, support_window_pass
     from isaaclab_arena.utils.pose import Pose
     print('STAGE_IMPORT_ARENA_DONE', flush=True)
     project = Path(__file__).resolve().parents[1]
@@ -93,7 +93,7 @@ try:
     for p in stage.Traverse():
         if p.HasAPI(UsdPhysics.RigidBodyAPI) and any(('/' + n + '/' in str(p.GetPath()) for n in tools + ['crate', 'workbench'])):
             PhysxSchema.PhysxContactReportAPI.Apply(p).CreateThresholdAttr(0.0)
-    print('CONTROLLED_ARENA_ACTIVATION_FALSE native report API retained, no sleep-threshold edits, same seven singlebody contact tensor sensors', flush=True)
+    print('CONTROLLED_ARENA_ACTIVATION_FALSE manual native report API; automatic sleep energy', config['runtime'].get('automatic_sleep_threshold_m2_s2'), 'seven tool-link sensors plus crate_ground', flush=True)
     material_audit = []
     for p in stage.Traverse():
         if '/crate/PhysicsMaterials/' in str(p.GetPath()) and p.HasAPI(UsdPhysics.MaterialAPI):
@@ -220,6 +220,8 @@ try:
     support_sum = {n: torch.zeros(N, device=args.device) for n in tools}
     post_support = {n: torch.zeros(N, device=args.device) for n in tools}
     weights = {n: float(scene[n].data.body_mass.torch[0].sum()) * 9.81 for n in tools}
+    crate_weight = float(scene['crate'].data.body_mass.torch[0].sum()) * 9.81
+    ground_support_sum = {phase: torch.zeros(N, device=args.device) for phase in ['baseline', 'post']}
     floor_guard = 0.003918815473583245 - 0.001
 
     def contact_force_by_link(n):
@@ -368,6 +370,7 @@ try:
             print('NATIVE_CACHE_AUDIT', step, 'pose_max_diff', float((cached_pose - direct_pose).abs().max()), 'velocity_max_diff', float((cached_velocity - direct_velocity).abs().max()), flush=True)
             print('PHYSICS_STEP', step, 'PH2_all_env_angular', scene['phillips_screwdriver'].data.body_vel_w.torch.reshape(N, -1, 6)[:, :, 3:].norm(dim=-1).amax(dim=1).tolist(), flush=True)
         if step >= START:
+            ground_support_sum['baseline'] += scene['crate_ground'].data.normal_force_matrix_w.torch.reshape(N, -1, 3).sum(dim=1)[:, 2]
             for name in ['crate', 'workbench']:
                 v = scene[name].data.body_vel_w.torch.reshape(N, -1, 6)
                 base_speeds[name] = torch.maximum(base_speeds.get(name, torch.zeros_like(v[:, :, :2])), torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1))
@@ -423,8 +426,9 @@ try:
     pre_knurl_position = float(wrench.data.joint_pos.torch[0, knurl])
     pose_motion = {n: torch.zeros((), device=args.device) for n in tools + ['crate']}
     knurl_position_motion = torch.zeros((), device=args.device)
-    baseline_pass = all((o['pass'] for e in per_env for o in e['objects'].values())) and all((motion_window_pass(t.reshape(-1, 2).tolist(), baseline_samples, DT) for t in base_speeds.values()))
-    Path(args.output.replace('.json', '.baseline.json')).write_text(json.dumps({'physics': True, 'raw_velocity_containment_pass': all((o['contained_or_supported'] and o['linear_speed_last_second_max_m_s'] < 0.01 and (o['angular_speed_last_second_max_rad_s'] < 0.05) for e in per_env for o in e['objects'].values())), 'baseline_pass': baseline_pass, 'num_envs': N, 'dt_s': DT, 'steps': TOTAL, 'per_env': per_env}) + '\n')
+    baseline_ground_pass = support_window_pass((ground_support_sum['baseline'] / DWELL).tolist(), crate_weight, baseline_samples, DT)
+    baseline_pass = baseline_ground_pass and all((o['pass'] for e in per_env for o in e['objects'].values())) and all((motion_window_pass(t.reshape(-1, 2).tolist(), baseline_samples, DT) for t in base_speeds.values()))
+    Path(args.output.replace('.json', '.baseline.json')).write_text(json.dumps({'ground_support_pass': baseline_ground_pass, 'crate_ground_mean_upward_N': (ground_support_sum['baseline'] / DWELL).tolist(), 'crate_weight_N': crate_weight, 'physics': True, 'raw_velocity_containment_pass': all((o['contained_or_supported'] and o['linear_speed_last_second_max_m_s'] < 0.01 and (o['angular_speed_last_second_max_rad_s'] < 0.05) for e in per_env for o in e['objects'].values())), 'baseline_pass': baseline_pass, 'num_envs': N, 'dt_s': DT, 'steps': TOTAL, 'per_env': per_env}) + '\n')
     wake = {}
     decay = []
     for n in tools + ['crate']:
@@ -475,6 +479,7 @@ try:
         if step in [0, 1, 4, 9, 49, 199, 999, 2999, 3999, 7999, START - 1, 11999]:
             decay.append({'step': step, 'knurl_joint_velocity_rad_s': float(wrench.data.joint_vel.torch[0, knurl]), 'screwdriver_angular_rad_s': float(scene['phillips_screwdriver'].data.body_vel_w.torch[0].reshape(-1, 6)[:, 3:].norm(dim=-1).amax())})
         if step >= START:
+            ground_support_sum['post'] += scene['crate_ground'].data.normal_force_matrix_w.torch.reshape(N, -1, 3).sum(dim=1)[:, 2]
             for n in ['crate', 'workbench']:
                 v = scene[n].data.body_vel_w.torch.reshape(N, -1, 6)
                 post_base[n] = torch.maximum(post_base.get(n, torch.zeros_like(v[:, :, :2])), torch.stack((v[:, :, :3].norm(dim=-1), v[:, :, 3:].norm(dim=-1)), dim=-1))
@@ -516,7 +521,8 @@ try:
     wake['actual_max_position_displacement_m'] = pose_motion
     wake['actual_max_knurl_position_change_rad'] = knurl_position_motion
     wake_pass = bool(wake_pass and all((d > 1e-06 for d in pose_motion.values())) and (knurl_position_motion > 0.0001))
-    post_pass = all((bool((post[n][:, 0] < 0.01).all() and (post[n][:, 1] < 0.05).all() and post_inside[n].all() and (post_support[n] / DWELL > 0.1 * weights[n]).all()) for n in tools)) and all((motion_window_pass(t.reshape(-1, 2).tolist(), post_samples, DT) for t in post_base.values())) and all((motion_window_pass(t.tolist(), post_samples, DT) for t in post.values()))
+    post_ground_pass = support_window_pass((ground_support_sum['post'] / DWELL).tolist(), crate_weight, post_samples, DT)
+    post_pass = post_ground_pass and all((bool((post[n][:, 0] < 0.01).all() and (post[n][:, 1] < 0.05).all() and post_inside[n].all() and (post_support[n] / DWELL > 0.1 * weights[n]).all()) for n in tools)) and all((motion_window_pass(t.reshape(-1, 2).tolist(), post_samples, DT) for t in post_base.values())) and all((motion_window_pass(t.tolist(), post_samples, DT) for t in post.values()))
     print('IMPULSE_DECAY', decay, 'PASS', post_pass, flush=True)
     settled = scene.get_state(is_relative=True)
     assert all((torch.isfinite(t).all() for g in settled.values() for st in g.values() for t in st.values()))
@@ -532,11 +538,10 @@ try:
     dwell_strict_pass = all((bool(v.all()) for phase in dwell_inside.values() for v in phase.values()))
     contact_measurement_pass = contact_error_max < 0.02 and contact_capacity_max < 0.9
     passed = baseline_pass and wake_pass and post_pass and dwell_strict_pass and contact_measurement_pass
-    report = {'pose_observer': {phase: {n: {'body_names': scene[n].body_names, **{k: v.tolist() for (k, v) in values.items()}} for (n, values) in group.items()} for (phase, group) in observation.items()}, 'strict_dwell_containment': {phase: {n: v.tolist() for (n, v) in group.items()} for (phase, group) in dwell_inside.items()}, 'strict_dwell_containment_pass': dwell_strict_pass, 'detailed_contact_samples': contact_samples, 'contact_measurement_pass': contact_measurement_pass, 'contact_reference_scope': 'Sampled actual native tensors; raw motion and source-vertex containment observed at every substep of final1s. No identified hardware contact law.', 'selected_material_authored': material_audit, 'selected_material_native': native_material, 'base_post_peak_linear_angular': {n: t.tolist() for (n, t) in post_base.items()}, 'render_during_stepping': False, 'source_head': args.source_head, 'source_manifest': {str(path.relative_to(project)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.glob('configs/*.json'))}, 'native_scene_attributes': native_scene_attributes, 'native_body_properties': native_body_properties, 'native_joint_properties': native_joint_properties, 'per_link_target_support': {phase: {n: {'contact_body_names': contact_body_names[n], 'mean_upward_N': (v / DWELL).tolist()} for n, v in group.items()} for phase, group in link_support.items()}, 'gpu_collision_stack_size_bytes': config['runtime']['gpu_collision_stack_size_bytes'], 'capacity_basis': '512MiB reserved for additional128 mallet hulls/env, not a force/contact criterion change; reject any overflow warning', 'geometry_profile_sha256': model['usd_sha256'], 'post_impulse_steps': TOTAL, 'post_impulse_dwell_steps': DWELL, 'motion_window_samples': {'baseline': baseline_samples, 'post': post_samples}, 'baseline_pass': baseline_pass, 'acceptance_scope': '100env scene-only when num_envs=100; no robot collection claim', 'friction_correlation_distance_m': config['runtime']['friction_correlation_distance_m'], 'arena_automatic_contact_activation': False, 'sleep_threshold_edits': expected_sleep is not None, 'automatic_sleep_attributes': automatic_sleep_attributes, 'forced_sleep_calls': False, 'wake_evidence_scope': 'Real force/torque and displacement response from rest; no sleep-transition claim when automatic deactivation is disabled', 'manual_contact_report_api_threshold': 0, 'passive_submission_mode': 'No baseline/post joint-target or effort flush; real external composers flushed once only. Native source drives unchanged.', 'external_flush_counts': external_flush_counts, 'native_drive_properties': native_drive_properties, 'native_sleep_before_kick': native_sleep_before_kick, 'sleep_query_scope': 'Rigid-body API samples only; articulation links do not have individual sleep states. These flags do not waive raw velocity gates', 'wake_counter': 'not exposed by pinned public tensor API; native is_sleeping sampled', 'contact_validation': 'Every rigid link sensed separately, signed upward target support throughout final1s averaged>.1weight; full-mesh floor guard. Vel/dwell unchanged.', 'floor_guard_body_local_m': floor_guard, 'layout': args.layout, 'env_spacing_m': config['runtime']['env_spacing_m'], 'env_origins': scene.env_origins.tolist(), 'num_envs': N, 'steps': 2 * TOTAL + 1, 'dt_s': DT, 'baseline_steps': TOTAL, 'velocity_dwell_steps': DWELL, 'impulse_wake': wake, 'impulse_decay': decay, 'wake_pass': wake_pass, 'post_impulse_settling_pass': post_pass, 'physics': True, 'policy_completion': False, 'base_link_peak_linear_angular': {n: dict(zip(scene[n].body_names, t.amax(dim=0).tolist())) for (n, t) in base_speeds.items()}, 'reset_isolation': True, 'pass': passed, 'acceptance_pass': passed and N == 100, 'per_env': per_env}
+    report = {'ground_support_pass': baseline_ground_pass and post_ground_pass, 'crate_weight_N': crate_weight, 'crate_ground_mean_upward_N': {phase: (v / DWELL).tolist() for phase, v in ground_support_sum.items()}, 'pose_observer': {phase: {n: {'body_names': scene[n].body_names, **{k: v.tolist() for (k, v) in values.items()}} for (n, values) in group.items()} for (phase, group) in observation.items()}, 'strict_dwell_containment': {phase: {n: v.tolist() for (n, v) in group.items()} for (phase, group) in dwell_inside.items()}, 'strict_dwell_containment_pass': dwell_strict_pass, 'detailed_contact_samples': contact_samples, 'contact_measurement_pass': contact_measurement_pass, 'contact_reference_scope': 'Sampled actual native tensors; raw motion and source-vertex containment observed at every substep of final1s. No identified hardware contact law.', 'selected_material_authored': material_audit, 'selected_material_native': native_material, 'base_post_peak_linear_angular': {n: t.tolist() for (n, t) in post_base.items()}, 'render_during_stepping': False, 'source_head': args.source_head, 'source_manifest': {str(path.relative_to(project)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(project.glob('configs/*.json'))}, 'native_scene_attributes': native_scene_attributes, 'native_body_properties': native_body_properties, 'native_joint_properties': native_joint_properties, 'per_link_target_support': {phase: {n: {'contact_body_names': contact_body_names[n], 'mean_upward_N': (v / DWELL).tolist()} for n, v in group.items()} for phase, group in link_support.items()}, 'gpu_collision_stack_size_bytes': config['runtime']['gpu_collision_stack_size_bytes'], 'capacity_basis': '512MiB reserved for additional128 mallet hulls/env, not a force/contact criterion change; reject any overflow warning', 'geometry_profile_sha256': model['usd_sha256'], 'post_impulse_steps': TOTAL, 'post_impulse_dwell_steps': DWELL, 'motion_window_samples': {'baseline': baseline_samples, 'post': post_samples}, 'baseline_pass': baseline_pass, 'acceptance_scope': '100env scene-only when num_envs=100; no robot collection claim', 'friction_correlation_distance_m': config['runtime']['friction_correlation_distance_m'], 'arena_automatic_contact_activation': False, 'sleep_threshold_edits': expected_sleep is not None, 'automatic_sleep_attributes': automatic_sleep_attributes, 'forced_sleep_calls': False, 'wake_evidence_scope': 'Real force/torque and displacement response from rest; no sleep-transition claim when automatic deactivation is disabled', 'manual_contact_report_api_threshold': 0, 'passive_submission_mode': 'No baseline/post joint-target or effort flush; real external composers flushed once only. Native source drives unchanged.', 'external_flush_counts': external_flush_counts, 'native_drive_properties': native_drive_properties, 'native_sleep_before_kick': native_sleep_before_kick, 'sleep_query_scope': 'Rigid-body API samples only; articulation links do not have individual sleep states. These flags do not waive raw velocity gates', 'wake_counter': 'not exposed by pinned public tensor API; native is_sleeping sampled', 'contact_validation': 'Every rigid link sensed separately, signed upward target support throughout final1s averaged>.1weight; full-mesh floor guard. Vel/dwell unchanged.', 'floor_guard_body_local_m': floor_guard, 'layout': args.layout, 'env_spacing_m': config['runtime']['env_spacing_m'], 'env_origins': scene.env_origins.tolist(), 'num_envs': N, 'steps': 2 * TOTAL + 1, 'dt_s': DT, 'baseline_steps': TOTAL, 'velocity_dwell_steps': DWELL, 'impulse_wake': wake, 'impulse_decay': decay, 'wake_pass': wake_pass, 'post_impulse_settling_pass': post_pass, 'physics': True, 'policy_completion': False, 'base_link_peak_linear_angular': {n: dict(zip(scene[n].body_names, t.amax(dim=0).tolist())) for (n, t) in base_speeds.items()}, 'reset_isolation': True, 'pass': passed, 'acceptance_pass': passed and N == 100, 'per_env': per_env}
     Path(args.output).write_text(json.dumps(report, indent=2) + '\n')
-    print('RESULT', json.dumps({k: report[k] for k in ['pass', 'num_envs', 'dt_s', 'steps', 'wake_pass', 'post_impulse_settling_pass', 'strict_dwell_containment_pass', 'reset_isolation']}), flush=True)
+    print('RESULT', json.dumps({k: report[k] for k in ['pass', 'num_envs', 'dt_s', 'steps', 'wake_pass', 'post_impulse_settling_pass', 'strict_dwell_containment_pass', 'ground_support_pass', 'reset_isolation']}), flush=True)
     assert passed, 'Physics acceptance failed; inspect per-env JSON'
-    passed = True
 except BaseException:
     traceback.print_exc()
     raise
