@@ -18,6 +18,7 @@ def make_scene(cache):
     cache = Path(cache).resolve()
     audit = json.loads((ROOT / 'configs/factory_asset_sources.generated.json').read_text())
     model = audit['contact_profile']
+    runtime = json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']
     if hashlib.sha256((cache / 'arena/contact_profile.usda').read_bytes()).hexdigest() != model['usd_sha256']:
         raise ValueError('Contact profile hash mismatch')
     assets = [Object(name='floor', object_type=ObjectType.BASE,
@@ -30,9 +31,9 @@ def make_scene(cache):
         if hashlib.sha256(prepared.read_bytes()).hexdigest() != record['prepared_sha256']:
             raise ValueError(f'{name}: prepared reference layer hash mismatch')
         assembly = len(record['inspection']['rigid_bodies']) > 1
-        addons = {'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=32, solver_velocity_iteration_count=4)]}
+        addons = {'activate_contact_sensors': False, 'variants': {'PhysX': 'Enabled'}, 'make_uninstanceable': True, 'collision_props': [PhysxCollisionCfg(contact_offset=.002, rest_offset=.001)], 'rigid_props': [PhysxRigidBodyCfg(solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]}
         if assembly:
-            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=32, solver_velocity_iteration_count=4)]},
+            addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(enabled_self_collisions=False, solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]},
                           fix_root_link=(name == 'workbench'))
         item = Object(name=name, usd_path=str(prepared),
                       object_type=ObjectType.ARTICULATION if assembly else ObjectType.RIGID,
@@ -61,3 +62,13 @@ def make_scene(cache):
 def builder_configuration():
     from isaaclab_arena.environments.arena_env_builder_cfg import ArenaEnvBuilderCfg
     return ArenaEnvBuilderCfg(num_envs=100, env_spacing=json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']['env_spacing_m'], solve_relations=False)
+
+
+def simulation_configuration(device):
+    """Create the selected scene's simulation settings after Kit startup."""
+    import isaaclab.sim as sim
+    from isaaclab_physx.physics import PhysxCfg
+    runtime = json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']
+    return sim.SimulationCfg(dt=runtime['physics_dt_s'], device=device, physics=PhysxCfg(
+        friction_correlation_distance=runtime['friction_correlation_distance_m'],
+        gpu_collision_stack_size=runtime['gpu_collision_stack_size_bytes']))

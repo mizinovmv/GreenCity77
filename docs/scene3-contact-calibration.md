@@ -3,8 +3,9 @@
 Build #3 / PR #8 remains incomplete. These are scene diagnostics, not Green
 walking, grasping, release-ledger or full-episode acceptance. Runtime outputs,
 source mesh exports and immutable harnesses stay outside Git on mlrig.
-The existing branch incorporates main `b4b2e70a67877ffe739ef24b090d7a2b803eb54a`
-through merge `c8bde7f0fe4b800027eb1d5071c1651c43fc7d4b`.
+Historical sections through r101 incorporate main `b4b2e70a67877ffe739ef24b090d7a2b803eb54a`
+through merge `c8bde7f0fe4b800027eb1d5071c1651c43fc7d4b`. The resumed section
+below records integration of current main de68498 and the next candidate.
 
 ## Measured reference and sensitivity
 
@@ -201,3 +202,95 @@ Effective supervising merge policy is
 `human_approves_merge=false`, `merge_policy.default=auto`, `auto_max_lines=0`.
 There is no 400-line gate or per-PR human approval requirement. Build does
 not self-merge; root coordinates the normal checked/reviewed exact-head gate.
+
+## Resumed numerical investigation after main de68498
+
+The next Builder resumed the exact bc5b4fc WIP and integrated main
+`de684980ff8aa077cdf0f1e769128afd5af980e6` without changing Scene3 geometry,
+materials or the task object set. Build claim was reacquired after Codex
+readiness and current board/job checks; the mechanical preflight's only
+overlap was this same PR8. No previous worker was treated as running.
+
+Local verification after that merge: `python3 -m unittest discover -s tests`
+ran 96 tests successfully with 9 skips. Changed Python syntax, JSON parsing,
+`bash -n scripts/setup_mlrig.sh`,
+`python3 -m py_compile scripts/prepare_green_robot.py` and
+`git diff --check` pass. These remain source checks.
+
+The next controlled diagnostic isolates numerical timestep at unchanged
+r101 k5000/c300, mallet128/box128/PH2-256, 32/4 solver, 1 mm friction
+correlation and 512 MiB collision stack. The durations remain 12 s baseline,
+one real impulse and 12 s decay; every link is observed at every substep
+throughout the last second of each phase. Forces and torques scale inversely
+with timestep so their one-step physical impulses remain equal. Contact
+force readback and support averages use the actual timestep/window length.
+No extra losses, pose selection, sleep or velocity writes are introduced.
+
+`logs/issue3-dt_control4-r103.*` is a four-environment 1 ms control whose
+origins include r101 env55's (-12.5,12.5,0) location. The actually cooked
+JSON SHA256 is `d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e`,
+identical to the r93/r101 transient geometry. This is a small control, not
+100-environment acceptance or adoption of that profile. The immutable
+harness is `issue3-dt_control4-r103-snapshot/scripts/` on mlrig.
+
+The r103 control completed 24001 real steps, exit1, report SHA256
+`1a201b21430d150273fc9ee2fbb73750155fd0a406a57d5943d6be646da0984e`.
+Baseline fails only the wrench in env0/1 (angular peaks
+0.0682096183/0.0593783669 rad/s). Post-impulse all-link motion,
+wake/displacement, strict whole-source-geometry containment, signed support,
+contact measurement and selective reset isolation pass for these four
+environments. PH2's large r101 env55 burst is not reproduced in this small
+batch at the same position; position alone remains an insufficient cause.
+
+The matched r104 diagnostic uses the same four origins and physics except
+0.5 ms rather than 1 ms. It runs 24000 substeps per 12-second phase and
+2000 observations per one-second window. Its one-step forces/torques are
+doubled to preserve the r103 physical impulses. This is a numerical
+convergence test, not an adopted physical profile or a 100-env verdict.
+
+Read-only r105 (`logs/issue3-source-integrity-r105.*`, exit0) freshly
+verifies all 415 package files, all six prepared layers and the existing
+contact-profile SHA against the committed audit. It records current source
+head cb76974 and actual per-package license hashes. It does not measure
+native collision fidelity or physics.
+
+The r104 matched control completed48001 real substeps, exit0, report SHA256
+`fd82336d18142fdba3d342f053190c7a39963be34320cbeb885dad3eed649e97`.
+All16 tools pass baseline and post-impulse raw motion windows; all links,
+bench and crate are included. Physical wake/displacement, strict source-vertex
+containment, signed support, contact measurement and reset isolation pass.
+The two previously failing wrench peaks become0.004937/0.003119rad/s in
+baseline. This supports a timestep-dependent numerical contribution for
+this matched four-env defect; it does not explain every r101 burst or
+establish batch100 stability.
+
+The selected source candidate now records this exact r104 profile instead
+of the former box512/original mallet SDF candidate: mallet128/box128/PH2256,
+k5000/c300, dt0.0005, solver32/4, correlation1mm, stack512MiB. Materials,
+source geometry/mass/inertia/joints and strict thresholds otherwise remain
+unchanged. Prepared cache `asset-cache/simready-7879e0e-halfms-r104` has six
+small wrappers and symlinks to original raw packages; old prepared/source
+caches remain intact. Source/prepared dimensions, masses and source joint
+limits/initial states agree in the r107 preparation log. Native cooked
+readback and independent feature/source checks are required before batch100.
+
+`check_factory_physics.py` now consumes the committed profile rather than
+late diagnostic overrides, checks actual native cooked hash against its
+certificate input, records native scene/material/body readback and applies
+unchanged raw motion gates. The pure scoring seam rejects missing or short
+windows, nonfinite values, exact threshold values and transient violations
+in any link. Selective reset is still checked against real native tensors.
+
+Read-only r106 source assembly support analysis/export is preserved under
+`logs/issue3-wrench-support-r106.*`, exit0. It uses authored default transforms
+and a source mass-weighted COM; changing jaw configuration is explicitly
+excluded. No computed pose, offline convex envelope or substitute mesh is
+adopted. r102 remains unexecuted and unadopted.
+
+Pinned upstream author-environment was read before integration. The
+[official articulation stability guide](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/107.3/dev_guide/guides/articulation_stability_guide.html)
+and pinned `PhysxCfg` document timestep sensitivity and constraint ordering.
+No solver-order or stabilization flag is changed by this candidate. The
+[Sim6.2 geometry query documentation](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/py/source/deprecated/isaacsim.core.prims/docs/api.html)
+describes mesh-local SDF samples; source samples alone remain distinct from
+full native collision fidelity and physical retention.

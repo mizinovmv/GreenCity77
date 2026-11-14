@@ -31,12 +31,12 @@
       0.32
     ]
   ],
-  "collision_representation": "Native convex decomposition of unchanged source mesh;512hulls,0.01percent error,64Mvoxels,0.1mm min thickness,shrinkwrap",
+  "collision_representation": "Native convex decomposition of unchanged source mesh;128hulls,0.1percent error,16Mvoxels,0.2mm min thickness,shrinkwrap",
   "cooked_container_certificate": {
     "kind": "task-critical cooked container certificate; not a global surface Hausdorff claim",
-    "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+    "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
     "source_sha256": "e9752a7085745789b3d95c6d2ec23e7d35978483882551b4bfe1d75bc31a1634",
-    "native_hulls": 512,
+    "native_hulls": 128,
     "frame": "source /Asset == rigid body, exported source mesh transform applied",
     "source_transform": [
       [
@@ -90,10 +90,10 @@
     ],
     "box_rest_offset_m": 0.001,
     "skin_free_prism_intrusions": [],
-    "floor_triangles": 670,
-    "floor_selected_max_z_m": 0.010552063584327698,
-    "bare_floor_uncovered_area_m2": 7.054420381328447e-05,
-    "bare_hole_max_inscribed_diameter_m": 0.0008653845845984614,
+    "floor_triangles": 282,
+    "floor_selected_max_z_m": 0.010425541549921036,
+    "bare_floor_uncovered_area_m2": 9.173485674084309e-05,
+    "bare_hole_max_inscribed_diameter_m": 0.0011245945311474535,
     "skin_floor_uncovered_area_m2": 0.0,
     "original_thin_shaft_diameter_m": 0.0046,
     "method": "All actual cooked face triangles below12mm projected; polygon union and conservative inscribed32-quadrant Minkowski skin buffer. Skin free-prism tested against outer-bound shifted convex hull halfspaces. No added floor mesh. Bare gaps disclosed separately.",
@@ -314,6 +314,6 @@
     "crate_gray_a20": "mesh also perforated; center vertical ray has no floor hit",
     "crate_plywood_a04": "closed lid and 1.215 x 1.219 m footprint"
   },
-  "notes": "Conservative rigid-body-local bounds; containment includes support floor. Native 1mm rest skin closes disclosed submillimetre compound seams; no added floor geometry. Cooked opening certified through z=.32. Global surface fidelity and100env physics remain separate gates.",
+  "notes": "Conservative rigid-body-local bounds unchanged. Native1mm rest skin closes disclosed bare seams (diameter bound1.125mm); no added floor geometry. Opening through z=.32 and floor certified for exact selected cooked hash; global fidelity and100env physics remain separate gates.",
   "certificate_script_sha256": "8fd27b8e710868121d1bb91bbb4c5ac93b39f352aa8e0bed0cd4f49184e1a35f"
 }

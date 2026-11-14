@@ -18,12 +18,12 @@ def Scope "Profiles"
                 )
                 {
                     uniform token physics:approximation = "convexDecomposition"
-                    float physxConvexDecompositionCollision:errorPercentage = 0.01
+                    float physxConvexDecompositionCollision:errorPercentage = 0.1
                     int physxConvexDecompositionCollision:hullVertexLimit = 128
-                    int physxConvexDecompositionCollision:maxConvexHulls = 512
-                    float physxConvexDecompositionCollision:minThickness = 0.0001
+                    int physxConvexDecompositionCollision:maxConvexHulls = 128
+                    float physxConvexDecompositionCollision:minThickness = 0.0002
                     bool physxConvexDecompositionCollision:shrinkWrap = 1
-                    int physxConvexDecompositionCollision:voxelResolution = 64000000
+                    int physxConvexDecompositionCollision:voxelResolution = 16000000
                 }
             }
         }
@@ -36,7 +36,7 @@ def Scope "Profiles"
             {
                 bool physxMaterial:compliantContactAccelerationSpring = 0
                 float physxMaterial:compliantContactDamping = 300
-                float physxMaterial:compliantContactStiffness = 20000
+                float physxMaterial:compliantContactStiffness = 5000
             }
 
             over "physics_mat_opaque__cardboard__brown_standard_a" (
@@ -45,7 +45,7 @@ def Scope "Profiles"
             {
                 bool physxMaterial:compliantContactAccelerationSpring = 0
                 float physxMaterial:compliantContactDamping = 300
-                float physxMaterial:compliantContactStiffness = 20000
+                float physxMaterial:compliantContactStiffness = 5000
             }
 
             over "physics_mat_opaque__paper__unique_decal_a" (
@@ -54,7 +54,7 @@ def Scope "Profiles"
             {
                 bool physxMaterial:compliantContactAccelerationSpring = 0
                 float physxMaterial:compliantContactDamping = 300
-                float physxMaterial:compliantContactStiffness = 20000
+                float physxMaterial:compliantContactStiffness = 5000
             }
 
             over "physics_mat_opaque__cardboard__unique_edges_a" (
@@ -63,7 +63,7 @@ def Scope "Profiles"
             {
                 bool physxMaterial:compliantContactAccelerationSpring = 0
                 float physxMaterial:compliantContactDamping = 300
-                float physxMaterial:compliantContactStiffness = 20000
+                float physxMaterial:compliantContactStiffness = 5000
             }
         }
     }
@@ -94,5 +94,28 @@ def Scope "Profiles"
             }
         }
     }
-}
 
+    def Xform "rubber_mallet"
+    {
+        over "Geometry"
+        {
+            over "hammer_01_obj_00" (
+                instanceable = false
+            )
+            {
+                over "hammer_01_mesh_00" (
+                    prepend apiSchemas = ["PhysicsMeshCollisionAPI", "PhysxConvexDecompositionCollisionAPI"]
+                )
+                {
+                    uniform token physics:approximation = "convexDecomposition"
+                    float physxConvexDecompositionCollision:errorPercentage = 0.01
+                    int physxConvexDecompositionCollision:hullVertexLimit = 128
+                    int physxConvexDecompositionCollision:maxConvexHulls = 128
+                    float physxConvexDecompositionCollision:minThickness = 0.0001
+                    bool physxConvexDecompositionCollision:shrinkWrap = 1
+                    int physxConvexDecompositionCollision:voxelResolution = 64000000
+                }
+            }
+        }
+    }
+}

@@ -1,13 +1,14 @@
 {
   "contact_profile": {
-    "generator": "Actual native Sim6.2 profile extraction; no vertices, masses, inertias, source joints or materials copied/replaced",
+    "generator": "Metadata-only transcription of the measured r104 candidate; native cooked readback required; no source vertices, masses, inertia or joints replaced",
     "source_revision": "7879e0e50423290300ac20ecd6e727325f680b60",
     "usd_assets": [
       "crate",
-      "phillips_screwdriver"
+      "phillips_screwdriver",
+      "rubber_mallet"
     ],
-    "usd_sha256": "5a263b92f16df174181a9f6cf9b69b70cf289fdbcd5f1b22b9c48fba5893e4ec",
-    "dt_s": 0.001,
+    "usd_sha256": "bbb40e846b3decea37aaa36900146cd1719dc0ac424f28be9b7bc13ca1be59ce",
+    "dt_s": 0.0005,
     "solver_position_iterations": 32,
     "solver_velocity_iterations": 4,
     "knurl": {
@@ -15,14 +16,22 @@
       "dynamic_friction_Nm": 0.001500000013038516,
       "viscous_friction_Nm_s_rad": 0.00019999999494757503
     },
-    "validation_status": "Candidate contact-model configuration; acceptance tracked by current-head Build/QA evidence in issue3/PR8, not implied by metadata",
+    "validation_status": "Selected candidate: matched4env r104 PASS, not 100env acceptance. Current-head Build/QA/Review evidence required.",
     "assumptions": [
-      "Cardboard implicit force spring20kN/m, damping300Ns/m: unmeasured contact model. R89 rigid PH2/box fastest normal-block modal mass about0.01496kg implies strongly overdamped reference mode; no full articulated damping identification.",
+      "Cardboard implicit force spring5000N/m, damping300Ns/m: unmeasured contact model, not identified hardware. Exact native properties and sampled deflection recorded by r101/r104; smaller timestep is a numerical sensitivity, not a material claim.",
       "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",
       "Knurl2mNm static/1.5mNm kinetic/.2mNm*s viscous: conservative passive thread/bearing resistance, requires torque-above-breakaway wake test."
     ],
-    "gpu_collision_stack_size_bytes": 268435456,
-    "capacity_basis": "Actual100env r34 GPU narrowphase demanded>=146688640 bytes; default64MiB dropped contacts and run was rejected.256MiB provides margin."
+    "gpu_collision_stack_size_bytes": 536870912,
+    "capacity_basis": "512MiB used by measured r101/r103/r104 mallet128/box128/PH2256 profile; native contact capacity and overflow checks remain gates.",
+    "friction_correlation_distance_m": 0.001,
+    "numerical_basis": "Matched r103(1ms) failed two wrench baseline motion gates; r104(0.5ms) passed all16tools baseline and post at identical physical durations/impulses/geometry. Neither is 100env acceptance.",
+    "expected_cooked_geometry_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
+    "cardboard_normal_contact": {
+      "stiffness_N_m": 5000.0,
+      "damping_N_s_m": 300.0,
+      "acceleration_spring": false
+    }
   },
   "repo_id": "nvidia/simready-assets",
   "revision": "7879e0e50423290300ac20ecd6e727325f680b60",
@@ -368,7 +377,7 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "18241e0b78f6469245761652227e1918da9a29120da93c1c2ccab4ab12bfaef3",
+      "prepared_sha256": "2a56b56ec9f837ff27e2b9cfb3b6c57b4c0109c318c2dec488f23a309c945023",
       "prepared_inspection": {
         "initial_joints": {},
         "meters_per_unit": 1.0,
@@ -401,7 +410,7 @@
         },
         "joints": {},
         "colliders": {
-          "/Asset/Geometry/hammer_01_obj_00/hammer_01_mesh_00": "sdf"
+          "/Asset/Geometry/hammer_01_obj_00/hammer_01_mesh_00": "convexDecomposition"
         },
         "native_mdl_modules": []
       }

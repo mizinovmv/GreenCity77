@@ -15,20 +15,21 @@ try:
     from isaaclab_physx.physics import PhysxCfg
     from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scenes.green_factory import make_scene, builder_configuration
+    from scenes.green_factory import make_scene, builder_configuration, simulation_configuration
     description = make_scene(args.cache)
-    simulation = sim.SimulationContext(sim.SimulationCfg(dt=.001, device=args.device, physics=PhysxCfg(gpu_collision_stack_size=268435456)))
+    simulation = sim.SimulationContext(simulation_configuration(args.device))
     cfg = InteractiveSceneCfg(num_envs=100, env_spacing=builder_configuration().env_spacing, replicate_physics=False)
     for name, asset in description.assets.items():
         setattr(cfg, name, asset.object_cfg)
     scene = InteractiveScene(cfg)
     simulation.reset()
-    scene.update(.001)
+    dt = simulation.cfg.dt
+    scene.update(dt)
     initial = scene.get_state(is_relative=True)
-    for _ in range(12000):
+    for _ in range(round(12 / dt)):
         scene.write_data_to_sim()
         simulation.step()
-        scene.update(.001)
+        scene.update(dt)
     settled = scene.get_state(is_relative=True)
     for kind in ['rigid_object', 'articulation']:
         for name, state in settled[kind].items():

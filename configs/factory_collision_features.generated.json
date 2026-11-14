@@ -1,7 +1,7 @@
 {
   "kind": "Task-critical native collision features and contact-skin fidelity provenance; no full global Hausdorff claim",
   "source_revision": "7879e0e50423290300ac20ecd6e727325f680b60",
-  "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+  "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
   "frame": "Source export /Asset and native body frames coincide; transforms explicitly recorded in each result",
   "container_certificate": "configs/container_boundary.generated.json",
   "features": {
@@ -97,12 +97,13 @@
       "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r36-screwdriver-features.json",
       "artifact_sha256": "47edb1fc87789f92c4a836f08d077768b6d44a9cbd16d4aa6899b312b109f0db",
       "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_screwdriver_features_r36.py",
-      "helper_sha256": "ab9c6bf9b90fee4e79b6ea463905e14d88f50b71525b9fb11763a18a840695f4"
+      "helper_sha256": "ab9c6bf9b90fee4e79b6ea463905e14d88f50b71525b9fb11763a18a840695f4",
+      "reuse_scope": "PH2 hull subset unchanged; old full cooked hash includes former box512. Require subset identity against selected native cooked export before reuse."
     },
     "continuous_shaft": {
       "result": {
         "kind": "continuous cylindrical shaft surface coverage by native convex contact skin; sufficient directed certificate, not global fidelity",
-        "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+        "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
         "source_sha256": "f528a38eef5ac42af7b0aeb74de0fac5f74ef37a972ddc5dddf38be933e8350e",
         "cylinder_x_m": [
           0.04,
@@ -126,16 +127,14 @@
         ],
         "proof": "Distance to closed union is 1-Lipschitz; nearest point on any native hull triangle belongs to union, hence surface distance upper-bounds distance to volume. Parameter grid covers entire cylinder surface within stated radius, no skin invented. Does not certify global convex overfill/handle surfaces."
       },
-      "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r41-shaft-volume.json",
-      "artifact_sha256": "f4fd17f2eb6e86ecb8d1cab4f75185b717f2257a5f830e302fed226d5825899e",
-      "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_shaft_skin_volume.py",
-      "helper_sha256": "2936a4df910da4a5f8eb6ab3bdf152e7f54c2ea08ccf11c7ba7c05923221f6ee"
+      "script_sha256": "2936a4df910da4a5f8eb6ab3bdf152e7f54c2ea08ccf11c7ba7c05923221f6ee",
+      "immutable_report": "/home/mmv/isaac_lab_arena/issue3-cert-r93/ph2-shaft.json"
     },
     "continuous_opposing_grasp_patch": {
       "result": {
         "kind": "continuous native1mm-contact-skin/source external grasp-patch envelope certificate",
         "source_sha256": "f528a38eef5ac42af7b0aeb74de0fac5f74ef37a972ddc5dddf38be933e8350e",
-        "cooked_sha256": "61f195da70530388eadf3790f0c37af82eec82e2e4a5b4e7147f1426e18b96b4",
+        "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
         "frame": "body/source Asset, exported matrices identity",
         "patch_x_m": [
           -0.02,
@@ -154,17 +153,118 @@
         "max_effective_contact_standoff_bound_m": 0.0016077886279270044,
         "proof": "Cooked lower bound uses conservative inscribed0.5mm projected dilation plus sqrt(1mm^2-.5mm^2) outward Y; upper bound1mm dilation plus1mm Y. Existing contact skin only. Every projected triangle clipped exactly per cell; affine Y minima/maximum bound each patch. Descending triangle-min-height union covers entire cell, giving certified lower front envelope; max of all clipped heights gives upper. Source/cooked interval differences bound every outer grasp point continuously, including cell interiors. Not a global concavity certificate. Handle hole certified separately."
       },
-      "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r45-grasp-contact.json",
-      "artifact_sha256": "c98d66d49d13bb9d67c7f8a9e77e32daabb08d74ac1b3d222687f2c4aae4b071",
-      "helper_snapshot": "/home/mmv/isaac_lab_arena/issue3-cert-r28d/certify_grasp_contact_patch_r45.py",
-      "helper_sha256": "b7db6435ebacbe3228881918a377044bb58c26e8e1fb7f0d065bd319cc61d0ce"
+      "script_sha256": "b7db6435ebacbe3228881918a377044bb58c26e8e1fb7f0d065bd319cc61d0ce",
+      "immutable_report": "/home/mmv/isaac_lab_arena/issue3-cert-r93/ph2-grasp.json"
+    },
+    "mallet_head": {
+      "result": {
+        "kind": "continuous native1mm-contact-skin/source external grasp-patch envelope certificate",
+        "source_sha256": "c05adc1924eee7c2c9dc90aff8a9adb729ca640fc344e89ffdd3f2c18754862b",
+        "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
+        "frame": "Source/cooked both mesh-local; source-to-Asset transform recorded, never applied asymmetrically",
+        "source_to_asset_matrix": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.03549614921,
+            1.0
+          ]
+        ],
+        "patch_x_m": [
+          -0.18,
+          -0.15
+        ],
+        "patch_y_m": [
+          -0.04,
+          0.04
+        ],
+        "approach_axis": "both +/-Z head support faces",
+        "cell_pitch_m": 0.0005,
+        "cells": 9600,
+        "projection_coverage_tolerance_m": 1e-10,
+        "max_surface_gap_bound_m": 0.002526134682583378,
+        "native_rest_offset_m": 0.001,
+        "max_effective_contact_standoff_bound_m": 0.002526134682583378,
+        "proof": "Cooked lower bound uses conservative inscribed0.9mm projected dilation plus sqrt(1mm^2-.9mm^2) outward Y; upper bound1mm dilation plus1mm Y. Existing contact skin only. Every projected triangle clipped exactly per cell; affine Y minima/maximum bound each patch. Descending triangle-min-height union covers entire cell, giving certified lower front envelope; max of all clipped heights gives upper. Source/cooked interval differences bound every outer grasp point continuously, including cell interiors. Not a global concavity certificate. Handle hole certified separately."
+      },
+      "script_sha256": "79f4339abb33858b5b4d5156080cbd731bb7425ec804abce871b14482fe6c4ab",
+      "immutable_report": "/home/mmv/isaac_lab_arena/issue3-cert-r93/mallet-head-r93.json"
+    },
+    "mallet_grasp": {
+      "result": {
+        "kind": "continuous native1mm-contact-skin/source external grasp-patch envelope certificate",
+        "source_sha256": "c05adc1924eee7c2c9dc90aff8a9adb729ca640fc344e89ffdd3f2c18754862b",
+        "cooked_sha256": "d976a35afcc74a1cfb920aebe8da81cf48e803d14f6b3c30b82c9eb42c04974e",
+        "frame": "Source/cooked both mesh-local; source-to-Asset transform recorded, never applied asymmetrically",
+        "source_to_asset_matrix": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.03549614921,
+            1.0
+          ]
+        ],
+        "patch_x_m": [
+          0.06,
+          0.08
+        ],
+        "patch_z_m": [
+          -0.006,
+          0.006
+        ],
+        "approach_axis": "both +/-Y",
+        "cell_pitch_m": 0.0005,
+        "cells": 960,
+        "projection_coverage_tolerance_m": 1e-10,
+        "max_surface_gap_bound_m": 0.003150778646901999,
+        "native_rest_offset_m": 0.001,
+        "max_effective_contact_standoff_bound_m": 0.003150778646901999,
+        "proof": "Cooked lower bound uses conservative inscribed0.9mm projected dilation plus sqrt(1mm^2-.9mm^2) outward Y; upper bound1mm dilation plus1mm Y. Existing contact skin only. Every projected triangle clipped exactly per cell; affine Y minima/maximum bound each patch. Descending triangle-min-height union covers entire cell, giving certified lower front envelope; max of all clipped heights gives upper. Source/cooked interval differences bound every outer grasp point continuously, including cell interiors. Not a global concavity certificate. Handle hole certified separately."
+      },
+      "script_sha256": "922d8b6676ea6768a5371d0532be5fe2602aa8ab2b666c45ffd5cdaddf5e2de2",
+      "immutable_report": "/home/mmv/isaac_lab_arena/issue3-cert-r93/mallet-grasp-r93.json"
     }
   },
   "limitations": [
-    "Bare convex shaft is thinner than visual mesh; source/cooked section underfit reaches0.856mm and is disclosed, not hidden. Existing1mm rest skin continuously covers retained4.604mm shaft cylinder.",
-    "Bare convex grasp facets have partition seams. Certified grasp contact envelope explicitly includes existing1mm rest skin and differs from visual mesh by at most1.608mm on the declared opposing10x12mm patch.",
-    "Handle hanging-hole passage remains open with skin; geometry outside declared critical patches is not certified by a global Hausdorff tolerance.",
-    "Normal-contact compliance and rotational-loss assumptions still require actual100env retained settling/contact/impulse-wake/reset acceptance; these numerical certificates do not establish physics success."
+    "Task-critical feature bounds for the exact cooked union and existing1mm rest skin; no global Hausdorff/volume guarantee.",
+    "Original source/prepared mesh arrays and transforms independently checked by r94; all415raw files and six prepared layers freshly hashed by r105. New prepared profile still requires native hash readback.",
+    "No100env settling/support/reset or policy completion inferred from these certificates."
   ],
   "helper_regression": {
     "artifact": "/home/mmv/isaac_lab_arena/logs/issue3-r46-feature-regressions.log",
