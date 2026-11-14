@@ -1,0 +1,116 @@
+{
+  "name": "green-hero-portrait-v4",
+  "camera": {
+    "eye": [
+      0.85,
+      -1.15,
+      0.35
+    ],
+    "lookat": [
+      0,
+      0,
+      0.0
+    ],
+    "window_width": 720,
+    "window_height": 1280,
+    "background_color": [
+      0.055,
+      0.075,
+      0.09
+    ]
+  },
+  "floor": {
+    "diffuse_color": [
+      0.065,
+      0.095,
+      0.12
+    ],
+    "roughness": 0.65,
+    "metallic": 0.12
+  },
+  "lights": [
+    {
+      "kind": "DomeLightCfg",
+      "settings": {
+        "intensity": 1100,
+        "color": [
+          0.86,
+          0.93,
+          1.0
+        ]
+      }
+    },
+    {
+      "kind": "DistantLightCfg",
+      "rotation_xyzw": [
+        0.239,
+        -0.281,
+        -0.128,
+        0.921
+      ],
+      "settings": {
+        "intensity": 3600,
+        "angle": 16,
+        "color": [
+          1.0,
+          0.91,
+          0.78
+        ]
+      }
+    },
+    {
+      "kind": "DistantLightCfg",
+      "rotation_xyzw": [
+        -0.35,
+        0.29,
+        0.1,
+        0.885
+      ],
+      "settings": {
+        "intensity": 1400,
+        "angle": 24,
+        "color": [
+          0.76,
+          0.9,
+          1.0
+        ]
+      }
+    },
+    {
+      "kind": "DistantLightCfg",
+      "rotation_xyzw": [
+        0.65,
+        0.25,
+        0.1,
+        0.71
+      ],
+      "settings": {
+        "intensity": 3000,
+        "angle": 8,
+        "color": [
+          0.42,
+          0.9,
+          1.0
+        ]
+      }
+    }
+  ],
+  "background": [
+    {
+      "usd": "furniture_workbench_standard_e01/simready_usd/sm_furniture_workbench_standard_e01_01.usd",
+      "position": [
+        -0.8,
+        2.5,
+        0
+      ]
+    },
+    {
+      "usd": "furniture_workbench_standard_e01/simready_usd/sm_furniture_workbench_standard_e01_01.usd",
+      "position": [
+        2.2,
+        2.5,
+        0
+      ]
+    }
+  ]
+}
