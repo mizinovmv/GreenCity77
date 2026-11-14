@@ -68,6 +68,8 @@ class GreenWalkCfg(LocomotionVelocityRoughEnvCfg):
         handoff = load_handoff()
         self.scene.robot = None
         self.scene.num_envs, self.scene.env_spacing = 100, 25.
+        self.scene.replicate_physics = False
+        self.scene.clone_in_fabric = False
         self.scene.height_scanner = None
         self.scene.sky_light = AssetBaseCfg(prim_path='/World/Light', spawn=sim.DomeLightCfg(intensity=700.))
         self.scene.terrain = None
@@ -79,7 +81,7 @@ class GreenWalkCfg(LocomotionVelocityRoughEnvCfg):
             update_period=handoff['dt'])
         self.sim.physics = PhysxCfg()
         self.sim.dt = handoff['dt']
-        self.decimation = max(1, round(.02 / self.sim.dt))
+        self.decimation = 33
         self.sim.render_interval = self.decimation
         self.episode_length_s = 40.
         self.curriculum.terrain_levels = None
@@ -125,13 +127,21 @@ def make_env(cfg, **kwargs):
         elif 'wrist' in name:
             torque, speed, kp, kd = 8., 6., 5., .3
         else:
-            torque, speed, kp, kd = 3., 4., 1., .05
+            torque, speed, kp, kd = 3., 4., 20., 1.
         drive.effort_limit_sim = torque
         drive.velocity_limit_sim = speed
         if drive.stiffness != 0.:
             drive.stiffness, drive.damping = kp, kd
     cfg.actions = embodiment.action_config
-    cfg.actions.joints.scale = .25
+    cfg.actions.joints.scale = {n: (.02 if any(f in n for f in ('thumb', 'index', 'middle', 'ring', 'pinky')) else .25)
+                               for n in cfg.actions.joints.joint_names}
+    cfg.actions.joints.clip = {j.get('name'): (float(j.find('limit').get('lower')), float(j.find('limit').get('upper')))
+                              for j in embodiment.source.findall('joint') if j.get('name') in cfg.actions.joints.joint_names}
+    for joint in embodiment.source.findall('joint'):
+        mimic = joint.find('mimic')
+        if mimic is not None:
+            cfg.scene.robot.actuators[joint.get('name')].velocity_limit_sim = (
+                cfg.scene.robot.actuators[mimic.get('joint')].velocity_limit_sim * abs(float(mimic.get('multiplier', 1))))
     env = ManagerBasedRLEnv(cfg=cfg, **kwargs)
     robot = env.scene['robot']
     assert robot.num_bodies == 106 and robot.num_joints == 53 and not robot.is_fixed_base
@@ -141,7 +151,8 @@ def make_env(cfg, **kwargs):
         import torch
         reward = compute(dt)
         if not torch.isfinite(reward).all():
-            print('NONFINITE_REWARD', env.reward_manager.get_active_iterable_terms(0), flush=True)
+            failed = int((~torch.isfinite(reward)).nonzero()[0, 0])
+            print('NONFINITE_REWARD', failed, env.reward_manager.get_active_iterable_terms(failed), flush=True)
             raise RuntimeError('Nonfinite rewards; inspect named terms')
         return reward
     env.reward_manager.compute = checked_reward
@@ -153,6 +164,7 @@ class GreenPPOCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 5000
     save_interval = 50
     experiment_name = 'green_walk_fresh_physx'
+    clip_actions = 1.
     obs_groups = {'actor': ['policy'], 'critic': ['policy']}
     actor = RslRlMLPModelCfg(hidden_dims=[256, 128, 128], activation='elu', obs_normalization=True,
                            distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=.6))
