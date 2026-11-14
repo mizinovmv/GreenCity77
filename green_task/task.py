@@ -16,8 +16,9 @@ class CollectionRuntime:
     Use an Arena environment without another task tracker; never run two counters.
     """
     def __init__(self, env, geometry, *, evidence=None, dwell_s=.5,
-                 linear_limit=.05, angular_limit=.1, min_base_height=.45):
-        assert getattr(env, 'progress_tracker', None) is None, 'A task tracker already owns this environment'
+                 linear_limit=.05, angular_limit=.1, min_base_height=.45, own_tracker=True):
+        assert not own_tracker or getattr(env, 'progress_tracker', None) is None, 'Tracker already owned'
+        self.own_tracker = own_tracker
         self.env, self.geometry, self.evidence = env, geometry, evidence
         self.dt = float(env.step_dt)
         limits = (self.dt, dwell_s, linear_limit, angular_limit, min_base_height)
@@ -37,8 +38,8 @@ class CollectionRuntime:
         criteria = CompletionCriteria('walk_then_collect', predicate_sequence=[
             lambda _: self.walk & ~self.failed,
             TrueForConsecutiveStepsCfg(lambda _: self.settled & ~self.failed, required)], parent_subtask_idx=0)
-        self.tracker = ProgressTracker([criteria], env.num_envs, env.device,
-                                      desired_subtask_success_state=[True])
+        self.tracker = (ProgressTracker([criteria], env.num_envs, env.device,
+                                      desired_subtask_success_state=[True]) if own_tracker else None)
         self.reset(list(range(env.num_envs)))
 
     def reset(self, env_ids):
@@ -48,22 +49,27 @@ class CollectionRuntime:
         assert torch.isfinite(xy).all(), 'Nonfinite reset origin'
         self.origin[ids] = xy
         self.failed[ids], self.walk[ids], self.settled[ids], self.last[ids] = False, False, False, -1
-        self.tracker.reset(ids)
+        if self.own_tracker:
+            self.tracker.reset(ids)
         for i in ids.tolist():
             self.reasons[i], self.distance[i], self.collected[i] = 'walk', 0., []
 
-    def step(self):
-        """Consume fresh consecutive episode indices; stale/gap evidence fails until reset."""
+    def sample(self, env_ids=None):
+        """Consume fresh consecutive physical samples; no temporal state advances here."""
         env = self.env
         steps = tensor(env.episode_length_buf).clone()
+        ids = (torch.arange(env.num_envs, device=env.device) if env_ids is None
+               else torch.as_tensor(env_ids, device=env.device, dtype=torch.long))
+        selected = torch.zeros(env.num_envs, device=env.device, dtype=torch.bool)
+        selected[ids] = True
         fresh = (steps == self.last + 1) | (self.last < 0)
-        invalid_clock = ~fresh | (not isfinite(float(env.step_dt)) or float(env.step_dt) != self.dt)
+        invalid_clock = selected & (~fresh | (not isfinite(float(env.step_dt)) or float(env.step_dt) != self.dt))
         self.failed |= invalid_clock
         for i in invalid_clock.nonzero().flatten().tolist():
             self.reasons[i] = 'invalid_control_clock'
-        if not fresh.all():
+        if not fresh[ids].all():
             raise RuntimeError('Stale/skipped control step; affected episodes failed, reset required')
-        self.last.copy_(steps)
+        self.last[ids] = steps[ids]
         try:
             tools = self.geometry.sample()
             assert set(tools) == set(TOOL_PACKAGES.values())
@@ -73,13 +79,19 @@ class CollectionRuntime:
             tools, evidence = {}, [{} for _ in range(env.num_envs)]
         pose = tensor(env.scene['robot'].data.root_link_pose_w)
         gravity = tensor(env.scene['robot'].data.projected_gravity_b)
-        for i in range(env.num_envs):
+        for i in ids.tolist():
             self.collected[i] = []
             try:
                 assert torch.isfinite(pose[i]).all() and torch.isfinite(gravity[i]).all()
                 fallen = bool(pose[i, 2] - env.scene.env_origins[i, 2] < self.min_base_height or gravity[i, 2] > -.5)
+                if fallen:
+                    self.failed[i], self.reasons[i] = True, 'fallen'
+                    continue
                 assert type(evidence[i].get('forbidden_motion')) is bool
                 forbidden = evidence[i]['forbidden_motion']
+                if forbidden:
+                    self.failed[i], self.reasons[i] = True, 'forbidden_motion'
+                    continue
                 self.distance[i] = float((pose[i, :2] - self.origin[i]).norm())
                 for package in TOOL_PACKAGES.values():
                     tool = tools[package][i]
@@ -101,15 +113,23 @@ class CollectionRuntime:
                 self.failed[i], self.reasons[i] = True, reason
             self.walk[i] = self.distance[i] >= 10.
             self.settled[i] = len(self.collected[i]) == 4
-        self.tracker.step(env, steps)
+    @property
+    def progress(self):
+        return self.tracker if self.own_tracker else self.env.progress_tracker
+
+    def step(self):
+        """External diagnostic mode only; native TaskBase uses its own tracker."""
+        assert self.own_tracker, "Native task progress belongs to Arena"
+        self.sample()
+        self.progress.step(self.env, tensor(self.env.episode_length_buf))
         return self.report()
 
     def report(self):
-        complete = self.tracker.get_subtask_completion()[:, 0]
-        success = self.tracker.is_complete() & ~self.failed
-        events = self.tracker.get_events()
+        complete = self.progress.get_subtask_completion()[:, 0]
+        success = self.progress.is_complete() & ~self.failed
+        events = self.progress.get_events()
         return [dict(env_id=i, phase='failed' if self.failed[i] else 'collect' if events[i] else 'walk',
             displacement_m=self.distance[i], collected=self.collected[i], success=bool(success[i]),
             reason=self.reasons[i] if self.failed[i] else 'success' if success[i] else 'collect' if events[i] else 'walk',
-            completion_recorded=bool(complete[i]), temporal=self.tracker.get_consecutive_step_summary(i))
+            completion_recorded=bool(complete[i]), temporal=self.progress.get_consecutive_step_summary(i))
             for i in range(self.env.num_envs)]

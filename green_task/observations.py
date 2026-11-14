@@ -33,14 +33,16 @@ class LiveGeometry:
     Includes every boundable (visual and collision), all eight bound corners,
     authored nested rotation/scale, inherited scale and stage metres-per-unit.
     """
-    def __init__(self, env, stage, roots):
+    def __init__(self, env, stage, roots, *, packages=None, selected_bodies=None):
         import torch
         from pxr import Gf, Usd, UsdGeom, UsdPhysics
-        self.env, self.points = env, {}
+        self.env, self.points, self.body_indices = env, {}, {}
+        self.packages = TOOL_PACKAGES if packages is None else packages
+        selected_bodies = selected_bodies or {}
         unit = UsdGeom.GetStageMetersPerUnit(stage)
         cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render', 'proxy', 'guide'], useExtentsHint=False, ignoreVisibility=True)
         xforms = UsdGeom.XformCache()
-        for name in TOOL_PACKAGES:
+        for name in self.packages:
             asset = env.scene[name]
             root = stage.GetPrimAtPath(roots[name])
             assert root, f'Missing scene root: {roots[name]}'
@@ -75,19 +77,29 @@ class LiveGeometry:
                     point_W = matrix.Transform(Gf.Vec3d(*point))
                     point_B = rotation.GetInverse().TransformDir(point_W - translation) * unit
                     local_points[index].append(tuple(point_B))
-            assert all(local_points), 'Every articulated link needs geometry coverage'
-            self.points[name] = [torch.tensor(p, device=env.device, dtype=torch.float32) for p in local_points]
+            selected = selected_bodies.get(name, set(asset.body_names))
+            assert selected <= set(asset.body_names), 'Unknown selected hand body'
+            if name not in selected_bodies:
+                assert all(local_points), 'Every articulated link needs geometry coverage'
+            indices = [i for i, body in enumerate(asset.body_names) if body in selected and local_points[i]]
+            assert indices, 'No selected geometry evidence'
+            self.body_indices[name] = indices
+            self.points[name] = [torch.tensor(local_points[i], device=env.device, dtype=torch.float32) for i in indices]
 
     def sample(self):
         import torch
         from isaaclab.utils.math import quat_apply, quat_apply_inverse
         env, tools = self.env, {}
         crate = tensor(env.scene['crate'].data.root_link_pose_w)
-        for name, package in TOOL_PACKAGES.items():
+        for name, package in self.packages.items():
             data = env.scene[name].data
             poses = tensor(data.body_link_pose_w)
+            valid_pose = (torch.isfinite(poses).all(dim=(1, 2))
+                          & ((poses[:, :, 3:7].norm(dim=-1) - 1.).abs() < 1e-3).all(dim=1)
+                          & torch.isfinite(crate).all(dim=1)
+                          & ((crate[:, 3:7].norm(dim=-1) - 1.).abs() < 1e-3))
             points_C = []
-            for link, points_B in enumerate(self.points[name]):
+            for link, points_B in zip(self.body_indices[name], self.points[name]):
                 count = points_B.shape[0]
                 q_W_B = poses[:, link, None, 3:7].expand(-1, count, -1)
                 points_W = quat_apply(q_W_B.reshape(-1, 4), points_B.expand(env.num_envs, -1, -1).reshape(-1, 3))
@@ -95,10 +107,19 @@ class LiveGeometry:
                 q_W_C = crate[:, None, 3:7].expand(-1, count, -1)
                 points_C.append(quat_apply_inverse(q_W_C.reshape(-1, 4),
                     (points_W - crate[:, None, :3]).reshape(-1, 3)).reshape(env.num_envs, count, 3))
+            link_bounds_C = [(p.amin(1).tolist(), p.amax(1).tolist()) for p in points_C]
             points_C = torch.cat(points_C, dim=1)
             linear = tensor(data.body_lin_vel_w).tolist()
             angular = tensor(data.body_ang_vel_w).tolist()
-            tools[package] = [dict(min_C=points_C[e].amin(0).tolist(), max_C=points_C[e].amax(0).tolist(),
-                linear_velocity_W=maximum_speed(linear[e]), angular_velocity_W=maximum_speed(angular[e]))
-                for e in range(env.num_envs)]
+            tools[package] = []
+            for e in range(env.num_envs):
+                try:
+                    linear_max, angular_max = maximum_speed(linear[e]), maximum_speed(angular[e])
+                except ValueError:
+                    linear_max = angular_max = (float('nan'),) * 3
+                low = points_C[e].amin(0).tolist() if valid_pose[e] else [float('nan')] * 3
+                high = points_C[e].amax(0).tolist() if valid_pose[e] else [float('nan')] * 3
+                tools[package].append(dict(min_C=low, max_C=high,
+                    link_bounds_C=[(bound_low[e], bound_high[e]) for bound_low, bound_high in link_bounds_C] if valid_pose[e] else [],
+                    linear_velocity_W=linear_max, angular_velocity_W=angular_max))
         return tools

@@ -7,6 +7,19 @@ from green_factory.episode import EpisodeMonitor, Observation, ToolObservation
 
 
 def replay_cases():
+    import copy
+    from green_task.native import GreenCollectionTask
+    task = GreenCollectionTask()
+    criterion = task.get_termination_cfg().success[0]
+    cfg = SimpleNamespace(sim=SimpleNamespace(dt=.001), decimation=33,
+                          task_progress=SimpleNamespace(success_criteria=[criterion]))
+    copied = copy.deepcopy(task)
+    task.configure(cfg)
+    assert copied.configured_dt is None  # Isaac Lab callbacks own separate deep copies.
+    assert cfg.task_progress.success_criteria[0].canonical_predicate_sequences['default_sequence'][1][0].required_steps == 16
+    cfg.sim.dt, cfg.decimation = .001, 20
+    task.configure(cfg)
+    assert cfg.task_progress.success_criteria[0].canonical_predicate_sequences['default_sequence'][1][0].required_steps == 25
     packages = list(TOOL_PACKAGES.values())
     tool = dict(min_C=[-.1, -.1, .01], max_C=[.1, .1, .1],
                 linear_velocity_W=[0., 0., 0.], angular_velocity_W=[0., 0., 0.])
@@ -52,6 +65,11 @@ def replay_cases():
     else:
         raise AssertionError('Duplicate callback accepted')
     assert all(row['phase'] == 'failed' for row in runtime.report())
+    evidence[0] = dict(forbidden_motion=False, released={p: True for p in packages})
+    tools[packages[0]][0] = dict(tool, angular_velocity_W=[float('nan'), 0., 0.])
+    isolated = CollectionRuntime(env, SimpleNamespace(sample=lambda: tools), evidence=lambda _: evidence)
+    checked = isolated.step()
+    assert checked[0]['phase'] == 'failed' and checked[1]['phase'] == 'walk'
     print('REPLAY_ORACLE_TEMPORAL_RESET_ISOLATION_PASS (not physics/policy success)', flush=True)
 
 
