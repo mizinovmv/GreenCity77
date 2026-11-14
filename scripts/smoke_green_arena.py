@@ -8,12 +8,14 @@ faulthandler.dump_traceback_later(60, repeat=True)
 from isaaclab.app import AppLauncher
 parser = argparse.ArgumentParser()
 AppLauncher.add_app_launcher_args(parser)
+parser.add_argument('--physics_dt', type=float, default=1./1000.)
 args = parser.parse_args()
 from isaaclab_arena.utils.isaaclab_utils.simulation_app import SimulationAppContext
 
 with SimulationAppContext(args):
     import torch
     import isaaclab.sim as sim
+    from isaaclab.sensors import ContactSensorCfg
     from isaaclab.assets import AssetBaseCfg
     from isaaclab.utils import configclass
     from isaaclab.utils.math import matrix_from_quat, quat_from_euler_xyz
@@ -29,6 +31,7 @@ with SimulationAppContext(args):
         ground = AssetBaseCfg(prim_path='/World/Ground',
             spawn=sim.CuboidCfg(size=(200., 200., .1), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(0., 0., -.05)))
+        contacts = ContactSensorCfg(prim_path='{ENV_REGEX_NS}/Robot/.*', update_period=0.)
         light = AssetBaseCfg(prim_path='/World/Light', spawn=sim.DomeLightCfg(intensity=1000.))
     class SmokeScene(Scene):
         def get_scene_cfg(self):
@@ -36,9 +39,9 @@ with SimulationAppContext(args):
     embodiment = AssetRegistry().get_asset_by_name('green_challenge_joint')()
     assert isinstance(embodiment, GreenChallengeEmbodiment)
     def configure(cfg):
-        cfg.sim.dt = 1. / 240.
-        cfg.decimation = 8
-        cfg.sim.render_interval = 8
+        cfg.sim.dt = args.physics_dt
+        cfg.decimation = round((1./30.) / args.physics_dt)
+        cfg.sim.render_interval = cfg.decimation
         return cfg
     arena = IsaacLabArenaEnvironment('green_robot_physics', SmokeScene(), embodiment=embodiment,
                                     env_cfg_callback=configure)
@@ -85,8 +88,16 @@ with SimulationAppContext(args):
                               torch.tensor(float(limit.get('effort')), device=env.device))
     action = torch.zeros((2, env.action_manager.total_action_dim), device=env.device)
     start = tensor(robot.data.root_pos_w).clone()
-    for _ in range(15):
+    for drop_step in range(15):
         env.step(action)
+        q = tensor(robot.data.joint_pos)
+        errors = {name: (q[:, robot.joint_names.index(name)] - float(j.find('mimic').get('multiplier', 1)) *
+                  q[:, robot.joint_names.index(j.find('mimic').get('joint'))] -
+                  float(j.find('mimic').get('offset', 0))).abs().max().item()
+                  for name, j in joints.items() if j.find('mimic') is not None}
+        assert max(errors.values()) < .05, 'Mimic error during initial drop'
+        print('DROP_STEP', drop_step, errors, 'contact',
+              tensor(env.scene['contacts'].data.net_forces_w).norm(dim=-1).sum(-1).tolist(), flush=True)
     fall = start[:, 2] - tensor(robot.data.root_pos_w)[:, 2]
     print('FREE_BASE_DROP', fall.tolist(), flush=True)
     assert (fall > .01).all(), 'Root failed gravity test'
@@ -105,6 +116,7 @@ with SimulationAppContext(args):
     action[:, embodiment.action_config.joints.joint_names.index(leader)] = 1.
     residual_max = 0.
     residuals = {}
+    peaks = {}
     for step in range(180):
         env.step(action)
         q = tensor(robot.data.joint_pos)
@@ -117,8 +129,16 @@ with SimulationAppContext(args):
                     + float(mimic.get('offset', 0)))
                 residual_max = max(residual_max, error.abs().max().item())
                 residuals[name] = error.abs().max().item()
+                if residuals[name] > peaks.get(name, {}).get('error', -1):
+                    peaks[name] = dict(error=residuals[name], step=step, time=step*env.step_dt,
+                        q=q[:, robot.joint_names.index(name)].tolist(),
+                        leader=q[:, robot.joint_names.index(mimic.get('joint'))].tolist(),
+                        limits=dict(joint.find('limit').attrib),
+                        contact=tensor(env.scene['contacts'].data.net_forces_w).norm(dim=-1).sum(-1).tolist())
         if step % 30 == 0:
-            print('PHYSICS_STEP', step, 'MIMIC_RESIDUALS', residuals, flush=True)
+            print('PHYSICS_STEP', step, 'MIMIC_RESIDUALS', residuals, 'CONTACT',
+                  tensor(env.scene['contacts'].data.net_forces_w).norm(dim=-1).sum(-1).tolist(), flush=True)
+    print('MIMIC_PEAKS', json.dumps(peaks), flush=True)
     moved = (tensor(robot.data.joint_pos)[:, robot.joint_names.index(leader)] - initial_leader).abs()
     print('MIMIC_LEADER_MOVED_RAD', moved.tolist(), flush=True)
     assert (moved > .005).all(), 'Mimic leader did not move under PD'

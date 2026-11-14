@@ -50,3 +50,8 @@ def initial_positions(root):
         if m is not None:
             pose[n] = float(m.get('multiplier', 1)) * pose[m.get('joint')] + float(m.get('offset', 0))
     return pose
+
+
+def physx_mimic_coefficients(scale, offset_degrees):
+    """Newton and PhysX angular offsets both use degrees; equation signs differ."""
+    return -float(scale), -float(offset_degrees)

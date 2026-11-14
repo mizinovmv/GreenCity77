@@ -1,10 +1,15 @@
 import tempfile
 import unittest
 from pathlib import Path
-from green_arena.inputs import verify_hashes, initial_positions
+from green_arena.inputs import verify_hashes, initial_positions, physx_mimic_coefficients
 
 
 class InputTests(unittest.TestCase):
+    def test_native_mimic_offset_keeps_degrees(self):
+        # Independently worked: URDF offset 0.5 rad becomes USD 28.6478897565 deg.
+        self.assertEqual(physx_mimic_coefficients(1.5, 28.64788975654116),
+                         (-1.5, -28.64788975654116))
+
     def test_changed_asset_is_rejected(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:

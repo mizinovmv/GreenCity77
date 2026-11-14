@@ -1,5 +1,4 @@
 """Import after AppLauncher. GreenChallenge registered Arena joint embodiment."""
-import math
 import re
 import isaaclab.sim as sim
 import isaaclab.envs.mdp as mdp
@@ -11,11 +10,10 @@ from isaaclab.utils import configclass
 from isaaclab_arena.assets.register import register_asset
 from isaaclab_arena.embodiments.embodiment_base import EmbodimentBase
 from isaaclab_arena.utils.physics_backend import PhysicsBackend
-from green_arena.inputs import USD, load_inputs, initial_positions
+from green_arena.inputs import USD, load_inputs, initial_positions, physx_mimic_coefficients
 
 
 def spawn_green(prim_path, cfg, translation=None, orientation=None):
-    from pxr import PhysxSchema
     from isaaclab.sim.utils import get_current_stage
     prim = sim.spawn_from_usd(prim_path, cfg, translation, orientation)
     count = 0
@@ -25,15 +23,18 @@ def spawn_green(prim_path, cfg, translation=None, orientation=None):
         relation = joint.GetRelationship('newton:mimicJoint')
         if not relation or not relation.GetTargets():
             continue
-        mimic = PhysxSchema.PhysxMimicJointAPI.Apply(joint, 'rotX')
-        mimic.CreateReferenceJointRel().SetTargets(relation.GetTargets())
-        mimic.CreateReferenceJointAxisAttr('rotX')
         a = joint.GetAttribute('newton:mimicCoef1').Get()
         b = joint.GetAttribute('newton:mimicCoef0').Get() or 0.
-        mimic.CreateGearingAttr(-float(a))
-        mimic.CreateOffsetAttr(-math.degrees(float(b)))
+        # Sim 6.2 / PhysX 110.4 consumes NewtonMimicAPI natively; no duplicate legacy API.
+        gearing, offset = physx_mimic_coefficients(a, b)
+        print('NATIVE_MIMIC_BINDING', str(joint.GetPath()), joint.GetAppliedSchemas(),
+              'axis', joint.GetAttribute('physics:axis').Get(), 'leader', str(relation.GetTargets()[0]),
+              'physx-equivalent', gearing, offset, 'frames',
+              [str(joint.GetAttribute('physics:' + key).Get()) for key in
+               ('localPos0', 'localRot0', 'localPos1', 'localRot1')], flush=True)
         count += 1
-    print('PHYSX_MIMICS_AUTHORED', count, flush=True)
+    assert count >= 12 and count % 12 == 0, 'Missing native mimic bindings'
+    print('NATIVE_MIMICS_CHECKED', count, flush=True)
     return prim
 
 
@@ -85,7 +86,7 @@ class GreenChallengeEmbodiment(EmbodimentBase):
             prim_path='{ENV_REGEX_NS}/Robot',
             spawn=sim.UsdFileCfg(usd_path=str(USD), func=spawn_green, activate_contact_sensors=True,
                                  articulation_props=sim.ArticulationRootPropertiesCfg(
-                                     solver_position_iteration_count=128, solver_velocity_iteration_count=32)),
+                                     solver_position_iteration_count=32, solver_velocity_iteration_count=4)),
             init_state=ArticulationCfg.InitialStateCfg(pos=(0., 0., 2.), joint_pos=initial_positions(self.source)),
             actuators=actuators, soft_joint_pos_limit_factor=1.))
         self.action_config = Actions()
