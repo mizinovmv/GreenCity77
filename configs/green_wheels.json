@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "radius_m": 0.18,
+  "width_m": 0.06,
+  "wheel_mass_kg": 2.0,
+  "adapter_mass_kg": 0.5,
+  "axle_offset_m": [
+    0.0,
+    0.0,
+    -0.25
+  ],
+  "adapter_size_m": [
+    0.04,
+    0.07,
+    0.25
+  ],
+  "friction": 0.8,
+  "stall_nm": 30.0,
+  "no_load_rad_s": 20.0,
+  "root_height_m": 1.28,
+  "provenance": "New engineered geometry and finite simulation assumptions; no hardware identification"
+}
