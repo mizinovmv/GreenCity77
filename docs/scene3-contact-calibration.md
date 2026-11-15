@@ -545,3 +545,28 @@ native tensor getter (the installed public tensor API has none for solver
 counts). This adds a profile consistency check, not physics acceptance.
 Current-head ground support, full24s/24s table/container100env and independent
 native fidelity on the ultimately selected profile remain required.
+
+R130 on source665ad63253701138bc0d59cfa2dab7580044754e exits0 after native
+build/reset in two environments, without a settling rollout. The production
+witness prefix passes composed solver32/4 readback for34rigid/root prims;
+native cooked hash is the expected d976a35... . Report SHA256:
+43d1897be3c244e3ff9adc1bc8da56c8544d95859c2f44db60aa289862e3e44a.
+It ran on physicalGPU0 while R129 usedGPU1, after inspecting both GPUs/jobs.
+It is explicitly not100env/settling/episode acceptance.
+
+Read-only R132 verifies415 package files, six prepared layers, licenses and
+profile hashes at665ad63. Independent native masses/inertias from R130 exactly
+match the R80 source inventory for all six assets, including body order.
+R131 stopped on observer shape mismatch (rigid tensor inertia flattened vs
+body-shaped data); R132 flattens both representations before exact comparison.
+Neither source nor native values were modified. Failed R131 is retained.
+R132 SHA256:ea6229778d5a2ce03a1d1436fec6f8381237111a2cd98c81f7b33366aca9aef1.
+
+R129's12s baseline now completes: all400tools pass raw motion, signed support
+and endpoint containment, with no motion failures versus two in original-order
+32-iteration R120. Its shortened3s post phase is still running. This motivates
+selecting64position iterations as the next *unaccepted numerical candidate*,
+not declaring Build PASS. The committed config/profile/audit now agree on64;
+all physical geometry/material/bearing/source properties and strict thresholds
+remain unchanged. The final24s/24s production witness and its ground gate must
+run on that published head in both layouts; native fidelity must match too.

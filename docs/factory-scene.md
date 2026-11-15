@@ -16,7 +16,7 @@ acceleration=false. PH2 angular loss0.5/s; knurl passive friction2mNm static,
 1.5mNm dynamic,0.2mNm*s viscous; drive stiffness/damping0. Это явные
 неизмеренные model assumptions, не идентификация реального оборудования.
 
-Численный кандидат: dt0.0005s, actor solver32/4 с scene minimum
+Численный кандидат: dt0.0005s, actor solver64/4 с scene minimum
 velocity iterations0 (effective4), automatic rigid/articulation sleep energy0,
 friction correlation1mm,
 collisionStack512MiB,100 сред с origins25m. Парный опыт r103/r104 сохранял
@@ -27,8 +27,10 @@ r103@1ms FAIL4env; r104@0.5ms PASS4env/48001steps. Это обоснование
 294/293 motion failures. R113/min0/energy0/24s фаз завершён96001steps,
 exit1: один knurl failure env67 в обеих фазах; все400 strict containment,
 contact/support/wake/reset пройдены. Automatic-deactivation гипотеза не
-подтвердилась. Идёт отдельная диагностика Coulomb bearing model; текущий
-профиль ещё не принят.
+подтвердилась. Coulomb0 ухудшил результат и отклонён. Contact-last также отклонён.
+Текущий численный кандидат меняет только position iterations32→64: короткий
+R129100env12s baseline проходит raw motion всех400tools; post и полные24s/24s
+table/container ещё требуются. Профиль не принят.
 Green WBC на main имеет период1ms; интеграция должна
 делать два native substeps на один его шаг управления, без смены контроллера.
 
