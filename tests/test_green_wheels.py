@@ -26,6 +26,44 @@ class MotorTests(unittest.TestCase):
             self.assertAlmostEqual(x, y, places=12)
         self.assertAlmostEqual(periodic(0.)[1], 1.)
 
+
+class RollingTests(unittest.TestCase):
+    def test_every_wheel_and_environment_needs_its_own_evidence(self):
+        from green_wheels.diagnostic import rolling_pass
+        self.assertTrue(rolling_pass([[11, 11], [20, 30]]))
+        for counts in ([], [[2, 2], [131, 153]], [[0, 50], [20, 30]], [[10, 10]], [[11]]):
+            self.assertFalse(rolling_pass(counts), counts)
+
+    def test_reset_audit_detects_neighbor_energy_action_counter_or_clock_changes(self):
+        import numpy as np
+        from green_diagnostic.evidence import compare_neighbors
+        before = {k: np.array([[3., 4.], [5., 6.]]) for k in
+                  ('root_qv', 'actions', 'counts', 'rolling', 'energy', 'bench_energy')}
+        before['clock'] = np.array(123)
+        after = {k: v.copy() for k, v in before.items()}
+        after['energy'][0] = 0.
+        self.assertTrue(compare_neighbors(before, after, 0)['pass'])
+        for key in before:
+            changed = {k: v.copy() for k, v in after.items()}
+            if changed[key].ndim:
+                changed[key][1, 0] += 1.
+            else:
+                changed[key] += 1
+            self.assertFalse(compare_neighbors(before, changed, 0)['pass'], key)
+
+    def test_loaded_rolling_rejects_air_spin_slide_lateral_load_and_tilt(self):
+        import numpy as np
+        from green_wheels.diagnostic import rolling_mask
+        # A .18 m wheel at 2 rad/s rolls at .36 m/s; each other row violates
+        # exactly one physical gate. A large lateral force supplies no normal load.
+        force = np.array([[0., 0., 100.], [0., 0., 0.], [0., 0., 100.],
+                          [100., 0., 0.], [0., 0., 100.], [0., 0., 100.]])
+        speed = np.array([.36, .36, .36, .36, .36, 0.])
+        slip = np.array([0., 0., .36, 0., 0., 0.])
+        tilt = np.array([0., 0., 0., 0., .2, 0.])
+        self.assertEqual(rolling_mask(force, speed, slip, tilt).tolist(),
+                         [True, False, False, False, False, False])
+
 class SourceTests(unittest.TestCase):
     def test_original_ankles_are_limited_and_unchanged(self):
         import xml.etree.ElementTree as ET

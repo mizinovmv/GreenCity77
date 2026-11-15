@@ -16,6 +16,10 @@ def main():
     parser.add_argument('--num_envs', type=int, choices=(1, 2), default=2)
     parser.add_argument('--steps', type=int, default=2400)
     parser.add_argument('--native_video', action='store_true')
+    parser.add_argument('--initial_x', type=float, default=0.,
+                        help='Pre-physics translation for matched world-position diagnostics')
+    parser.add_argument('--ground', choices=('box', 'plane'), default='plane',
+                        help='Native flat support; box retained only to reproduce the failed contact diagnostic')
     args = parser.parse_args()
     if not 200 <= args.steps <= 5000:
         raise ValueError('Bounded bench requires 200..5000 steps')
@@ -38,6 +42,7 @@ def main():
         from .model import spawn_wheels, spawn_bench
         from .actuator import WheelMotorCfg
         from .motor import Motor, load_profile, audit_ankles
+        from .diagnostic import rolling_mask, rolling_pass
         p = load_profile(os.environ['GREEN_WHEEL_PROFILE'])
         motor = Motor(p['stall_nm'], p['no_load_rad_s'])
         drive = WheelMotorCfg(joint_names_expr=['.*wheel_joint'], stiffness=0., damping=0.,
@@ -49,7 +54,10 @@ def main():
         embodiment.action_config.joints.use_default_offset = False
         cfg_robot = embodiment.scene_config.robot
         cfg_robot.spawn.func = spawn_wheels
-        cfg_robot.init_state.pos = (0., 0., p['root_height_m'])
+        import math
+        if not math.isfinite(args.initial_x) or abs(args.initial_x) > 25.:
+            raise ValueError('Initial diagnostic translation must be finite and within 25 m')
+        cfg_robot.init_state.pos = (args.initial_x, 0., p['root_height_m'])
         cfg_robot.init_state.joint_pos.update(left_wheel_joint=0., right_wheel_joint=0.)
         for name, actuator in cfg_robot.actuators.items():
             actuator.effort_limit_sim, actuator.velocity_limit_sim = 30., 6.
@@ -73,7 +81,13 @@ def main():
 
         class BenchScene(Scene):
             def get_scene_cfg(self):
-                return SceneCfg()
+                cfg = SceneCfg()
+                if args.ground == 'plane':
+                    cfg.ground = AssetBaseCfg(prim_path='/World/Ground', collision_group=-1,
+                        spawn=sim.GroundPlaneCfg(usd_path=os.environ['ISAACSIM_ASSET_ROOT'] +
+                            '/Isaac/IsaacLab/Environments/Grid/default_ground_plane_checker_v1/default_ground_plane.usda',
+                            physics_material=None))
+                return cfg
 
         def configure(cfg):
             cfg.sim.dt, cfg.decimation, cfg.sim.render_interval = .001, 1, 20
@@ -112,6 +126,25 @@ def main():
             sensors = [env.scene[side+'_contact'] for side in ('left', 'right')]
             assert [s.body_names for s in sensors] == [['left_wheel'], ['right_wheel']]
             import warp as wp
+            def native_values(value):
+                return (value if isinstance(value, torch.Tensor) else wp.to_torch(value)).cpu().tolist()
+            from isaaclab.sim.utils import get_current_stage
+            from pxr import Usd, UsdPhysics
+            save('contact-settings.json', {
+                'wheel_native_materials': [native_values(s.body_physx_view.get_material_properties()) for s in sensors],
+                'native_materials': native_values(robot.root_view.get_material_properties()),
+                'native_contact_offsets': native_values(robot.root_view.get_contact_offsets()),
+                'native_rest_offsets': native_values(robot.root_view.get_rest_offsets()),
+                'collision_prims': {str(prim.GetPath()): {'type': prim.GetTypeName(),
+                    'attributes': {a.GetName(): str(a.Get()) for a in prim.GetAttributes()
+                        if a.GetName().startswith(('physics:', 'physxCollision:'))},
+                    'materials': {r.GetName(): [str(p) for p in r.GetTargets()]
+                        for r in prim.GetRelationships() if 'material' in r.GetName()}}
+                    for prim in Usd.PrimRange.Stage(get_current_stage(), Usd.TraverseInstanceProxies())
+                    if prim.HasAPI(UsdPhysics.CollisionAPI)}})
+            if args.ground == 'plane':
+                assert any(prim.GetTypeName() == 'Plane' and prim.HasAPI(UsdPhysics.CollisionAPI)
+                    for prim in Usd.PrimRange(get_current_stage().GetPrimAtPath('/World/Ground'))), 'Native ground plane missing'
             def sensor_positions(sensor):
                 value = sensor.body_physx_view.get_transforms()
                 return value[:, :3] if isinstance(value, torch.Tensor) else wp.to_torch(value)[:, :3]
@@ -133,6 +166,12 @@ def main():
             peak_mimic = 0.
             methods = guard_root(robot)
             targets = robot.data.default_joint_pos.torch[:, [robot.joint_names.index(n) for n in embodiment.action_config.joints.joint_names]].clone()
+            save('startup.json', {'env_origins': env.scene.env_origins.cpu().tolist(),
+                'initial_x': args.initial_x, 'ground': args.ground, 'action_names': embodiment.action_config.joints.joint_names,
+                'targets': targets.cpu().tolist(), 'joint_pos': robot.data.joint_pos.torch.cpu().tolist(),
+                'joint_vel': robot.data.joint_vel.torch.cpu().tolist(),
+                'root_state': robot.data.root_state_w.torch.cpu().tolist(),
+                'body_link_pose': robot.data.body_link_pose_w.torch.cpu().tolist()})
             energy = torch.zeros((args.num_envs, 2), device=env.device)
             bench_energy = torch.zeros((args.num_envs, 1), device=env.device)
             rolling = torch.zeros((args.num_envs, 2), device=env.device, dtype=torch.int64)
@@ -191,10 +230,11 @@ def main():
                     slip = (velocity[:, :, :3] + torch.cross(velocity[:, :, 3:], contact_offset, dim=-1))[:, :, :2]
                     for sensor, mapping, body_id in zip(sensors, contact_maps, body_ids):
                         assert torch.allclose(sensor_positions(sensor)[mapping], robot.data.body_link_pos_w.torch[:, body_id], atol=1e-4), 'Contact identity changed'
-                    force = torch.stack([sensor.data.net_forces_w.torch[mapping, 0].norm(dim=-1) for sensor, mapping in zip(sensors, contact_maps)], -1)
+                    force_vector = torch.stack([sensor.data.net_forces_w.torch[mapping, 0] for sensor, mapping in zip(sensors, contact_maps)], 1)
+                    force = force_vector.norm(dim=-1)
                     speed = velocity[:, :, :2].norm(dim=-1)
                     slip_norm = slip.norm(dim=-1)
-                    rolling += ((force > 5.) & (speed > .02) & (slip_norm < .5 * speed) & (axle[:, :, 2].abs() < .1)).long()
+                    rolling += rolling_mask(force_vector, speed, slip_norm, axle[:, :, 2]).long()
                     power = applied * before
                     energy += power * env.step_dt
                     bench_power = bench_applied * bench_before
@@ -214,6 +254,8 @@ def main():
                         'speed_rad_s': robot.data.joint_vel.torch[:, wheel_ids].cpu().tolist(),
                         'power_w': power.cpu().tolist(), 'mechanical_energy_j': energy.cpu().tolist(),
                         'wheel_velocity_w': velocity.cpu().tolist(), 'axle_w': axle.cpu().tolist(), 'contact_offset_w': contact_offset.cpu().tolist(), 'slip_m_s': slip.cpu().tolist(), 'force_n': force.cpu().tolist(),
+                        'force_vector_w_n': force_vector.cpu().tolist(),
+                        'original_q_rad': q.cpu().tolist() if step < 120 else None,
                         'root_pose': robot.data.root_pose_w.torch.cpu().tolist(), 'bench_command_nm': probe,
                         'bench_pre_speed_rad_s': bench_before.cpu().tolist(), 'bench_power_w': bench_power.cpu().tolist(), 'bench_mechanical_energy_j': bench_energy.cpu().tolist(), 'bench_applied_nm': bench_applied.cpu().tolist(),
                         'bench_speed_rad_s': bench.data.joint_vel.torch.cpu().tolist()}) + '\n')
@@ -225,28 +267,38 @@ def main():
             drop = (start[:, 2] - robot.data.root_pos_w.torch[:, 2]).cpu().tolist()
             fallen = ((robot.data.projected_gravity_b.torch[:, 2] > -.6) | (robot.data.root_pos_w.torch[:, 2] < p['root_height_m'] - .3)).cpu().tolist()
             assert all(value > .0001 for value in drop), 'No gravity response'
-            survivor = {n: getattr(robot.data, n).torch[-1].clone() for n in ('root_state_w', 'joint_pos', 'joint_vel')}
-            survivor_energy = energy[-1].clone()
-            bench_survivor = bench.data.joint_pos.torch[-1].clone()
-            counter, clock = env.episode_length_buf.clone(), env.common_step_counter
+            def reset_snapshot():
+                values = {owner + '_' + n: getattr(asset.data, n).torch.cpu().numpy().copy()
+                    for owner, asset in (('robot', robot), ('bench', bench))
+                    for n in ('root_state_w', 'joint_pos', 'joint_vel')}
+                values.update(energy=energy.cpu().numpy().copy(), bench_energy=bench_energy.cpu().numpy().copy(),
+                    rolling=rolling.cpu().numpy().copy(), actions=env.action_manager.action.cpu().numpy().copy(),
+                    previous_actions=env.action_manager.prev_action.cpu().numpy().copy(),
+                    counts=env.episode_length_buf.cpu().numpy().copy(), clock=env.common_step_counter)
+                return values
+            reset_before = reset_snapshot()
             for name, method in methods.items():
                 setattr(robot, name, method)
             env.reset(env_ids=torch.tensor([0], device=env.device))
             energy[0] = 0.
+            bench_energy[0] = 0.
             assert torch.allclose(robot.data.joint_pos.torch[0, wheel_ids], torch.zeros(2, device=env.device))
-            if args.num_envs == 2:
-                for name, value in survivor.items():
-                    assert torch.equal(getattr(robot.data, name).torch[1], value), name
-                assert torch.equal(energy[1], survivor_energy)
-                assert torch.equal(bench.data.joint_pos.torch[1], bench_survivor)
-                assert torch.equal(env.episode_length_buf[1], counter[1])
-                assert env.common_step_counter == clock
+            from green_diagnostic.evidence import compare_neighbors
+            reset_after = reset_snapshot()
+            reset_result = compare_neighbors(reset_before, reset_after, 0)
+            save('selected-reset.json', dict(reset_result,
+                before={k: v.tolist() if hasattr(v, 'tolist') else v for k, v in reset_before.items()},
+                after={k: v.tolist() if hasattr(v, 'tolist') else v for k, v in reset_after.items()}))
+            assert reset_result['pass'], 'Selected reset changed neighbor state/actions/counters/work or global clock'
             from green_arena.inputs import load_inputs
             load_inputs()  # Recheck every pinned input/output after the native run.
             report.update(reset_isolation=True, finite=True, rolling_samples=rolling.cpu().tolist(),
                 final_root_height_m=final_height, root_drop_m=drop, fallen=fallen,
                 motor_dispatch=True, peak_mimic_rad=peak_mimic, steps=step+1, dt=env.step_dt,
-                rolling_pass=bool((rolling.sum(1) > 10).all()))
+                outcomes=[{'env': i, 'terminal': 'untrained_fall' if fall else
+                    ('peer_fall_stop' if any(fallen) else 'step_budget'), 'observed_steps': step+1}
+                    for i, fall in enumerate(fallen)],
+                rolling_pass=rolling_pass(rolling.cpu().tolist()))
             assert report['rolling_pass'], 'No sustained measured loaded rolling; model acceptance incomplete'
         except Exception as error:
             report['execution_error'] = repr(error)

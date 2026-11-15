@@ -90,18 +90,29 @@ each attempt to 900 seconds. Failed attempts must remain intact.
    Green is driven through axle torque only. Readback must match the checked
    clamp at every substep. Finite-state, reset isolation and conservative actual
    collider envelopes guard both environments. Loaded wheel rolling requires
-   normal force >5 N, wheel-centre speed >.02 m/s and bottom-point slip <50% of
-   speed for >10 samples per environment, with axle tilt |axis_z|<.1. The
+   vertical normal force >5 N, wheel-centre speed >.02 m/s and bottom-point slip <50% of
+   speed for >10 samples on each wheel in every environment, with axle tilt |axis_z|<.1. The
    lowest-cylinder-point offset uses native wheel orientation; trace includes
    the axis, contact offset and both linear/angular velocities. Translation alone never passes.
    A fall is an untrained diagnostic outcome, not learned balance; no reset
    occurs inside measurement. Stop on the first observed fall before extreme
-   untrained states contaminate the diagnostic. Video prefix says DIAGNOSTIC-NOT-RL.
+   untrained states contaminate the diagnostic, retaining each environment’s
+   `untrained_fall` or `peer_fall_stop` outcome. Reset audit snapshots include
+   both articulations, actions, clocks, rolling counters and signed motor work. Video prefix says DIAGNOSTIC-NOT-RL.
 5. Model acceptance requires independent QA and Review of the exact head and
    matching executed source/profile hashes. Both acceptance flags remain false
    in Builder output. Only then #29 trains rolling, #30 trains mocap side-dash/
    jump360, #31 evaluates100 environments and robustness/video. Factory work
    remains preserved and incomplete.
+
+The diagnostic uses the pinned Lab `GroundPlaneCfg` and the already-cached
+checker plane at `ISAACSIM_ASSET_ROOT/Isaac/IsaacLab/Environments/Grid/
+default_ground_plane_checker_v1/default_ground_plane.usda` (one continuous
+physical floor and its visible mesh). No robot support fixtures are introduced.
+`--ground box` retains the failed 200 m cuboid contact counterexample;
+`--initial_x +/-12.5 --num_envs 1` reproduces the two clone world positions
+through initial configuration only, before physics. The default plane preserves
+the wheel parameters, commands, 3 mm initial clearance and original joint targets.
 
 Official implementation references read before integration: pinned Arena
 `skills/developer/author-environment/SKILL.md` (reuse composition and diagnostics),
@@ -112,9 +123,16 @@ zero-drive overspeed rule; no SDK or dependency upgrade is introduced.
 
 ## Current evidence and limit
 
-See `docs/super-board/runs/issue-28-build-v1/REPORT.md`. Final1-env native run
-passes, with38/65 loaded rolling samples and all motor/reset gates. Final2-env
-run passes model/finite/isolation/motor checks but its stricter drive gate fails:
-env0 has2/2 rolling samples, env1 has131/153. Both runs stop at untrained height
-loss; no learned balance is claimed. The draft model is **not accepted** for #29
-until the remaining2-env gate and independent QA/Review are resolved.
+See `docs/super-board/runs/issue-28-build-v1/REPORT.md`. Matched single runs at
++12.5 and -12.5 m reproduce each old two-env trajectory exactly through749 ms:
+this was world-position-dependent contact with the large cuboid, not clone count,
+COM velocity or different initial targets. The native plane removes that contact
+asymmetry. The low-level solver mechanism is not identified beyond this controlled
+contact-geometry counterexample.
+
+Final one/two-env native diagnostics v16-final-one/v15-final-two exit0:659/659 loaded rolling
+samples per environment, measured normal loads and slip, original model/motor,
+finite states and expanded selected-reset isolation all pass. Both freebase robots
+then lose .300 m height at683 ms; this is explicitly untrained motion, not an RL
+policy or sustained balance. Independent QA/Review remain mandatory before #29
+can treat the model as accepted. Source tests cannot replace those reviews.
