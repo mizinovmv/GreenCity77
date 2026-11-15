@@ -175,6 +175,6 @@ handling; incomplete inventory runs are not accepted. `hundred-r1` was explicitl
 stopped with143 after its auditor missed instance proxies (29/58 shapes), before
 10m acceptance. Logs/snapshots are preserved; none of these replaces `hundred-r2`.
 
-Source verification:95 tests passed,9 explicit external-artifact skips; Python
+Source verification:95 tests total:86 PASS,9 explicit external-artifact SKIP; Python
 compile, launcher `bash -n` and whitespace checks passed. Independent QA/Review
 remain mandatory before merge; no factory success or pickup/release is claimed.
