@@ -1,0 +1,77 @@
+test_batch100_selected_reset_and_reference_handoff (qa_wbc.OldWBCTest.test_batch100_selected_reset_and_reference_handoff) ... FAIL
+test_native_owner_routes25body_and16direct_targets_and_selected_reset (qa_wbc.OldWBCTest.test_native_owner_routes25body_and16direct_targets_and_selected_reset) ... FAIL
+test_same_batch_survivors_are_independent_of_env1_and_reset (qa_wbc.OldWBCTest.test_same_batch_survivors_are_independent_of_env1_and_reset) ... EXPECTED RED: all three ownership tests reject global-reset mutation; only in memory
+FAIL
+
+======================================================================
+FAIL: test_batch100_selected_reset_and_reference_handoff (qa_wbc.OldWBCTest.test_batch100_selected_reset_and_reference_handoff)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue25/qa25-test-old-wbc.py", line 116, in test_batch100_selected_reset_and_reference_handoff
+    np.testing.assert_array_equal(getattr(batch, name)[2:], value[2:])
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 1061, in assert_array_equal
+    assert_array_compare(operator.__eq__, actual, desired, err_msg=err_msg,
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 926, in assert_array_compare
+    raise AssertionError(msg)
+AssertionError:
+Arrays are not equal
+
+Mismatched elements: 2450 / 2450 (100%)
+Max absolute difference among violations: 1.0134938
+Max relative difference among violations: 1.
+ ACTUAL: array([[0., 0., 0., ..., 0., 0., 0.],
+       [0., 0., 0., ..., 0., 0., 0.],
+       [0., 0., 0., ..., 0., 0., 0.],...
+ DESIRED: array([[ 0.023249,  0.151913, -0.049939, ..., -0.157064,  0.016247,
+        -0.111108],
+       [ 0.023249,  0.151913, -0.049939, ..., -0.157064,  0.016247,...
+
+======================================================================
+FAIL: test_native_owner_routes25body_and16direct_targets_and_selected_reset (qa_wbc.OldWBCTest.test_native_owner_routes25body_and16direct_targets_and_selected_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue25/qa25-test-old-wbc.py", line 84, in test_native_owner_routes25body_and16direct_targets_and_selected_reset
+    np.testing.assert_array_equal(getattr(policy.controller, name)[1], value[1])
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 1061, in assert_array_equal
+    assert_array_compare(operator.__eq__, actual, desired, err_msg=err_msg,
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 926, in assert_array_compare
+    raise AssertionError(msg)
+AssertionError:
+Arrays are not equal
+
+Mismatched elements: 25 / 25 (100%)
+Max absolute difference among violations: 0.6012301
+Max relative difference among violations: 1.
+ ACTUAL: array([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,
+       0., 0., 0., 0., 0., 0., 0., 0.], dtype=float32)
+ DESIRED: array([-0.004393,  0.127012, -0.037583, -0.165239,  0.306515, -0.102352,
+       -0.00095 , -0.031161,  0.04028 , -0.125681,  0.126138,  0.211098,
+       -0.051324,  0.053663,  0.15882 ,  0.018626, -0.506703, -0.005483,...
+
+======================================================================
+FAIL: test_same_batch_survivors_are_independent_of_env1_and_reset (qa_wbc.OldWBCTest.test_same_batch_survivors_are_independent_of_env1_and_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue25/qa25-test-old-wbc.py", line 100, in test_same_batch_survivors_are_independent_of_env1_and_reset
+    np.testing.assert_allclose(actual[survivors], expected[survivors], atol=2e-6, rtol=0)
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 1718, in assert_allclose
+    assert_array_compare(compare, actual, desired, err_msg=str(err_msg),
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/numpy/testing/_private/utils.py", line 926, in assert_array_compare
+    raise AssertionError(msg)
+AssertionError:
+Not equal to tolerance rtol=0, atol=2e-06
+
+Mismatched elements: 2475 / 2475 (100%)
+Max absolute difference among violations: 0.19378082
+Max relative difference among violations: 5.9661036
+ ACTUAL: array([[-0.08788 ,  0.052817, -0.060273, ..., -0.009745, -0.003274,
+        -0.014231],
+       [-0.08788 ,  0.052817, -0.060273, ..., -0.009745, -0.003274,...
+ DESIRED: array([[-0.075325,  0.058759, -0.064149, ..., -0.068439,  0.008873,
+        -0.045377],
+       [-0.075325,  0.058759, -0.064149, ..., -0.068439,  0.008873,...
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.242s
+
+FAILED (failures=3)

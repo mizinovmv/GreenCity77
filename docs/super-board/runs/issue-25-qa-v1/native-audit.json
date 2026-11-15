@@ -1,0 +1,96 @@
+{
+  "method": "independent raw trace/snapshot audit; does not call Builder seal or evidence helpers",
+  "runs": {
+    "one-final": {
+      "count": 1,
+      "controls": 30,
+      "physical_substeps": 600,
+      "sim_seconds": 0.6,
+      "successes": 0,
+      "support_controls_range": [
+        30,
+        30
+      ],
+      "displacement_range": [
+        -0.03407834711106261,
+        -0.03407834711106261
+      ],
+      "maximum_root_control_displacement_m": 0.007973205383612847,
+      "reset": "selected changed; all neighbors exact",
+      "hashes": {
+        "trace.jsonl": "a691e9c93bed05e2a2051cd82a54813cfb6d2064dbbd0a97128a5482f15f4a95",
+        "result.json": "caa9a8c60b293702edece4630cd961dbf04128ab0d5ecf1d7d42c10ed94ef774",
+        "selected-reset.json": "08d23d1c00859fdfd0e935fe6e68d965d2b26be2d65cb5ec1abfd5c8fee931d5",
+        "native-model.json": "3ec592b316154ed222c323060b84cc0905618c88f0acd227195a264eb1b836c6",
+        "collision-envelopes.json": "d43d47e8f6042ab58eeb7b40f342cab99a646033437dc78d7aca3088fe08006f"
+      },
+      "wall_seconds": 31.044743707985617,
+      "env_controls_per_second": 0.9663471627334814
+    },
+    "two-final": {
+      "count": 2,
+      "controls": 150,
+      "physical_substeps": 3000,
+      "sim_seconds": 3.0,
+      "successes": 0,
+      "support_controls_range": [
+        150,
+        150
+      ],
+      "displacement_range": [
+        0.2939138412475586,
+        0.30397510528564453
+      ],
+      "maximum_root_control_displacement_m": 0.011457715581022519,
+      "reset": "selected changed; all neighbors exact",
+      "hashes": {
+        "trace.jsonl": "5c88637af85e6dd2452634a659ccc8c84ef20b9745c517057844f34133302d24",
+        "result.json": "fdb6b487d42d78a77ee9eb71f98a98c1ac907ae7cfc7709789b69802cd1bbe06",
+        "selected-reset.json": "e1ed54b342c4dfec41facf5188c86c2d3d786106dbdbdcbbd3b7ca7fb4cefcee",
+        "native-model.json": "7a45daf7d83a7429393402838cb8851cdd10bcf064d8712d8205e28837e8c912",
+        "collision-envelopes.json": "86db59cdb3df4ed1635c1ee85000a6c92436fe6bdf1f8fc1a7ece86b6d9c0647"
+      },
+      "wall_seconds": 176.31989279799745,
+      "env_controls_per_second": 1.7014529401041425
+    },
+    "hundred-r2": {
+      "count": 100,
+      "controls": 1145,
+      "physical_substeps": 22900,
+      "sim_seconds": 22.900000000000002,
+      "successes": 100,
+      "support_controls_range": [
+        1145,
+        1145
+      ],
+      "displacement_range": [
+        10.002723693847656,
+        10.149286270141602
+      ],
+      "maximum_root_control_displacement_m": 0.012555864643600959,
+      "reset": "selected changed; all neighbors exact",
+      "hashes": {
+        "trace.jsonl": "86398c41b1afa9d12d1f9a19305157d0a523d17329b351d2718c700a5027d67d",
+        "result.json": "6dbda7f8fa5e1d664080a05cf0206670703418b720ab27bba2bb76a47eb803bc",
+        "selected-reset.json": "6b8b4d1d5fd8ef6818ceb1e59a5c744a39dc16bc7337600d9cb228f1fe9a97f9",
+        "native-model.json": "42da6937da3da200606718e7aee53814ec6bb1b78aade3efd63410d8aa992abd",
+        "collision-envelopes.json": "13053e84e09ad552647369274d3264c72a608a0b3f518916d7eeb2f84531af8d"
+      },
+      "wall_seconds": 915.718108007015,
+      "env_controls_per_second": 125.03847963561606
+    }
+  },
+  "mass_inertia": {
+    "bodies": 10600,
+    "max_mass_error": 8.911132809430455e-07,
+    "max_inertia_eigenvalue_error": 3.348302612948828e-08
+  },
+  "rejected_reset_mutations": [
+    "noop",
+    "root_pose_w",
+    "counts",
+    "actions",
+    "clock",
+    "wbc_last_obs"
+  ]
+}
