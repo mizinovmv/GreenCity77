@@ -90,14 +90,16 @@ are not used by this scene. Full100env physics remains unaccepted; reproduction,
 condition matching, raw hashes and limitations are in
 [contact calibration](scene3-contact-calibration.md#matched-support-negative-control-r150r152-not-an-asset-replacement).
 
-The opt-in `support-min-candidate` contact model is **unaccepted**. Select it
+The opt-in `support-min-candidate` contact model **fails R157 on the original
+ready workbench** (all three wrench links fail the short motion window). Select it
 with `--contact-model support-min-candidate` in either physics witness, or set
 `runtime.support_contact_model` to that value for callers of `make_scene`.
 The committed default is `baseline`; `--contact-model baseline` explicitly opts
 out. The shared spawner references each resolved source physics material into a
 private material and changes only `physxMaterial:frictionCombineMode` to `min`.
-It rebinds only the main workbench tabletop mesh and the one cardboard-box
-mesh. All other bench links retain their original bindings. Box floor, walls
+It rebinds only the main workbench table mesh and the one cardboard-box
+mesh; all surfaces contained in each selected collider are in scope, including
+possible bench/floor contacts on that main mesh. All other bench links retain their original bindings. Box floor, walls
 and box/ground contacts share that one mesh and are all in scope; robot/support
 contacts also use the selected law if integrated later, and are not yet tested.
 Original material coefficients, geometry, mass/full inertia and joints remain.

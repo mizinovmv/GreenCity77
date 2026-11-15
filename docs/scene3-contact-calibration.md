@@ -1312,3 +1312,125 @@ wrench post failure and R137 table209 failures remain binding. Final100env
 bounds/signed support/ground/wake/reset/native-fidelity gates are still required
 on one head/profile. Card3 returns Ready and claim releases for bounded WIP
 continuation; not QA/Done and not an external/human access blocker.
+
+## Scoped min contact model on the original ready workbench: R156/R157
+
+Supervising clarification authorizes a standard pair-mixing assumption for this
+simulation without empirical hardware identification. This is not an upstream
+material-authoring defect claim. No coefficient fitting, parameter grid or new
+hardware gate is introduced. The analytic R153 result remains diagnostic only.
+
+The shared scene now accepts `contact_model='support-min-candidate'`, also exposed
+as `--contact-model support-min-candidate` in both native witnesses. The executable
+config's `runtime.support_contact_model` remains `baseline`; that value or
+`--contact-model baseline` opts out. This is a reusable scene spawner, not a launch
+patch. Its private material references the resolved original physics material and
+overrides only `physxMaterial:frictionCombineMode`. It never edits the original
+material. Source coefficients, source geometry/full inertia/mass/COM, joints and
+limits, R147 prepared layers and all previous numerical settings remain unchanged.
+
+Scope is explicit: only the main table mesh
+`/workbench/Geometry/table_01_obj_00/table_01_mesh_00` and the one cardboard-box
+mesh `/crate/Geometry/sm_box_a01_obj_00/sm_box_a01_mesh_00` are rebound. Each
+original material has exactly one collider user in this scene; the scope report
+also enumerates shared users before changing bindings. Other bench colliders
+retain their bindings. All surfaces within each selected mesh are affected,
+including any bench/floor contact on that main mesh, box walls/floor and box/ground
+contacts. This does not validate every such pair. Robot contacts are not tested.
+
+The installed pinned `spawn_from_usd` and Arena `Object.spawn_cfg_addon` contracts
+were inspected; the custom spawner delegates original geometry construction to
+that existing function and applies bindings to every matched instance before
+physics reset. Upstream Arena AGENTS/README/author-environment and placement
+instructions were reread. The authorized native uv runtime is retained; Arena
+source12dd2bd and Lab root VERSION3.0.0/package28.0.0 were confirmed. Official
+[PhysX material schema](https://docs.omniverse.nvidia.com/kit/docs/omni_usd_schema_physics/latest/physxschema/class_physx_schema_physx_material_a_p_i.html),
+[pair-mode priority](https://nvidia-omniverse.github.io/PhysX/physx/5.4.0/_api_build/struct_px_combine_mode.html)
+and [USD binding API](https://openusd.org/release/api/class_usd_shade_material_binding_a_p_i.html)
+settle enum support, min-over-average priority and resolved physics bindings.
+Native tensor getters do not expose the enum: composed USD and behavioral
+readback are deliberately distinguished.
+
+Both matched runs execute head `5dba9de234ef9e3fa24ab85c9a3265a6fd26a3c8`
+from immutable `/home/mmv/isaac_lab_arena/issue3-mix-r155/`, manifest.json included.
+R156=baseline, R157=min, both **original ready bench**, corrected cache
+`simready-7879e0e-inertia-r147`, GPU0 UUID60a2d9e3-3053-f72f-5467-c694faca4de3,
+same origin(112.5,-112.5,0), native initial poses/velocities, dt0.5ms,64/4,
+all source coefficients/offsets and full contacts at every substep,8000steps/4s.
+Both exit0, both `acceptance_pass=false`, both fail the last-second motion window.
+
+| Native maximum over every step in3–4s | R156 baseline v(m/s),omega(rad/s) | R157 min v(m/s),omega(rad/s) |
+| --- | --- | --- |
+| Wrench body | .011264887, .301613903 | .010984232, .197570162 |
+| Knurl | .012198668, 1.573263179 | .011495658, 1.447313801 |
+| Jaw | .012474291, .301613903 | .012115080, .197570162 |
+
+All three links in env0 fail BOTH strict limits(.01m/s,.05rad/s) in R157.
+The other three tools are omitted from this one-wrench diagnostic, so there is
+no new mallet/pliers/PH2 outcome. Two-env full tests and100env tests were **not
+launched** because the original-support candidate failed this prerequisite.
+No new container tool-pair acceptance is claimed. R134/R137 failures still bind.
+The calm analytic R153 result does not establish a cure on ready geometry.
+
+R156 trace SHA256 is identical to R150/R149, establishing unchanged baseline
+behavior. R156/R157 native wrench properties, bench/wrench shape coefficients,
+offsets, masses/inertias/COM, scene settings and executed runtime hashes match.
+All original composed physics attributes match; exactly the two selected bindings
+change. Both measured initial full-visual gaps equal .005007401108968912m.
+First impact is step48 in both; the first50 entire trace rows are bit-identical,
+and first divergence is step51. Thus the new rule affects native contact behavior,
+but is insufficient to settle the real bench case. Only table-body filter0 has
+nonzero tool impulses; net-minus-filtered residual is zero and detailed contact
+sums agree with aggregate impulses within4.61e-9Ns. Bench peak v/w remains
+3.7562e-9m/s /1.3609e-8rad/s in both. This is body-filter evidence, not collider-face
+attribution. No moving/second support is observed.
+
+Reproduce using `bash issue3-mix-r155/scene3-launch156.sh` and
+`scene3-launch157.sh` on mlrig after assigning new unique log prefixes (their
+existing-log guards intentionally reject replay over evidence). Both scripts
+record source head, timeout/native PIDs, start/end, log and exit. Full metadata,
+8000-line contact traces and `.mix-audit.json` files are under
+`/home/mmv/isaac_lab_arena/logs/issue3-mix-r{156,157}.*`.
+`issue3-mix-r155/compare_min.py` streams the independent comparison into
+`logs/issue3-mix-comparison-r156-r157.json` and asserts the matched conditions.
+Raw assets and simulation outputs remain outside Git.
+
+USD regression R155: deliberately wrong average mode RED, real implementation
+GREEN,2tests with no skip. It checks resolved mixing, unchanged source attributes,
+coefficients, original shared material/other collider bindings, mass and original
+prim properties, plus rejection before writes for a missing collider. R154 exited2
+before Kit because its unit.py transfer failed during an SSH banner timeout;
+that failure is preserved and was not treated as a running simulation or retried
+under the same log prefix. R155 ran only after inspection of the previous job.
+
+The candidate remains opt-in and **rejected for promotion**. The next causal
+question is why the same mixing selection has different sustained contact motion
+on authored versus analytic support; existing points/anchors/impulses can first
+bound that support/contact-law interaction. This is not evidence for any new
+coefficient, damping, bearing or geometry retune. No speculative grid follows.
+
+| Evidence | SHA256 |
+| --- | --- |
+| R156 metadata | 6e46140d59eab1192e89f57b780cad1e161ee4f1ee0e932254ae201b409d1d89 |
+| R156 trace | 05d27089d8ae4700d23b8ea1ce4adf31854ac1dbd4f9a2d5798f49584d7c32ea |
+| R157 metadata | b441e17696f531a63a5659431763842e3076e0e75d05b63c31e78e15307d0e38 |
+| R157 trace | 440b1aab9cf5151444cdc4935c8c599676154aab3870e5b34d70d5c5c8c52fc3 |
+| Independent comparison | 88d5c5b26de455d28e3cac6e93f2c812382c40004c713d4bdf2c5e4036d67118 |
+| Comparison helper | 53780972e68762ec65617de405fdfd12c2223ed5413b5a15dc58a5353e4c919e |
+| Executed source manifest | 571644137ad6d814823f2e452a32652fd5878c84d6acb96888b39f2f1b2787e1 |
+
+Fresh source verification:112 unittest cases OK,14local skips; the two new
+PhysX USD tests separately pass native RED/GREEN without skips. All changed
+PR Python/shell/JSON syntax, required setup/prepare/config commands and diff
+checks pass. Inline two-axis self-review without children uses origin/main's
+merge-base: Standards finds no new blocking issue in this delta; Spec confirms
+the requested opt-in experiment and preservation checks, while physical scene
+AC remain incomplete. This is not independent QA/Review or a merge approval.
+
+R154/R155-unit/R156/R157 all have terminal exit artifacts; simulation timeout/
+native processes are absent and owned tmux sessions have ended. GPU0/1 return
+to282/431MiB,33GiB free. No foreign process, reverse tunnel, SDK, package or
+model changed. Final publication changes docs only after the experiment and
+verifies executed runtime-file hashes against the published head. Card3
+returns Ready with claim released for bounded WIP continuation, not QA/Done;
+there is no external blocker or new human/empirical-calibration gate.
