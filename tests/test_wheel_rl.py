@@ -71,6 +71,13 @@ class WheelLearningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             feasible_leader_limits(source, ['leader'])
 
+    def test_replay_rejects_nonfinite_optimizer_state(self):
+        from green_wheels.resume import tensor_error
+        for bad in (float('nan'), float('inf')):
+            state = {'first': torch.zeros(1), 'optimizer': torch.tensor([bad])}
+            with self.assertRaises(AssertionError):
+                tensor_error(state, state)
+
 
 if __name__ == '__main__':
     unittest.main()

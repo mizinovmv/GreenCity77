@@ -18,6 +18,7 @@ def restore_rng(state):
 def tensor_error(left, right):
     if isinstance(left, torch.Tensor):
         assert left.shape == right.shape
+        assert bool(torch.isfinite(left).all() & torch.isfinite(right).all()), 'Nonfinite saved training state'
         return float((left-right).abs().max()) if left.numel() else 0.
     if isinstance(left, dict):
         assert left.keys() == right.keys()

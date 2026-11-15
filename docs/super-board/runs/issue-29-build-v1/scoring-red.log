@@ -1,0 +1,28 @@
+test_bad_data_cannot_pass (test_wheel_evaluation.WheelEvaluationTests) ... ok
+test_fall_is_not_hidden_by_good_tracking (test_wheel_evaluation.WheelEvaluationTests) ... ok
+test_lateral_slip_counts_in_planar_speed_error (test_wheel_evaluation.WheelEvaluationTests) ... FAIL
+test_negative_planar_speed_cannot_pass_stop (test_wheel_evaluation.WheelEvaluationTests) ... FAIL
+test_sparse_samples_cannot_prove_continuous_stop (test_wheel_evaluation.WheelEvaluationTests) ... ok
+test_stop_requires_full_continuous_second (test_wheel_evaluation.WheelEvaluationTests) ... ok
+test_straight_requires_real_signed_progress (test_wheel_evaluation.WheelEvaluationTests) ... ok
+
+======================================================================
+FAIL: test_lateral_slip_counts_in_planar_speed_error (test_wheel_evaluation.WheelEvaluationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-b3174cd7-0f024dd3de99d231/tests/test_wheel_evaluation.py", line 36, in test_lateral_slip_counts_in_planar_speed_error
+    self.assertFalse(score_segment(rows, (.5, 0.), straight=True)['pass'])
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_negative_planar_speed_cannot_pass_stop (test_wheel_evaluation.WheelEvaluationTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-b3174cd7-0f024dd3de99d231/tests/test_wheel_evaluation.py", line 42, in test_negative_planar_speed_cannot_pass_stop
+    self.assertFalse(score_segment(rows, (0., 0.), stop=True)['pass'])
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.037s
+
+FAILED (failures=2)

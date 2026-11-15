@@ -120,8 +120,8 @@ attempt selection. The future evaluation runner must extend the training horizon
 to61s without changing physics/policy and feed only those vx/yaw targets.
 
 Each straight segment must make at least10m signed displacement along its initial
-heading, speed RMSE≤0.2m/s and yaw RMSE≤0.25rad/s. Stop requires planar speed<0.1m/s
-throughout a full final1s; sparse/nonfinite/nonmonotonic traces and any fall fail.
+heading, planar velocity tracking RMSE≤0.2m/s (including lateral slip) and yaw RMSE≤0.25rad/s. Stop requires planar speed<0.1m/s
+throughout a full final1s; sparse/nonfinite/nonmonotonic traces, invalid speed norms and any fall fail.
 `evaluation.score_segment` supplies source-tested outcome gates. Full native
 evaluation wiring, all three attempts and continuous forward/back/turn/stop policy video are outstanding. `--mode characterize --checkpoint <path>` only records first balance episodes with frozen weights and no optimizer updates; a failed prefix is not motion acceptance. `--native_video` selects Kit explicitly and fails if no mp4 is produced.
 No heldout result is inferred from training reward or a diagnostic video.

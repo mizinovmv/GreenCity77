@@ -29,6 +29,18 @@ class WheelEvaluationTests(unittest.TestCase):
     def test_sparse_samples_cannot_prove_continuous_stop(self):
         self.assertFalse(score_segment(self.rows(0., 1.)[::100], (0., 0.), stop=True)['pass'])
 
+    def test_lateral_slip_counts_in_planar_speed_error(self):
+        rows = self.rows()
+        for row in rows:
+            row['speed'] = math.sqrt(1.25)  # vx=.5, lateral velocity=1.
+        self.assertFalse(score_segment(rows, (.5, 0.), straight=True)['pass'])
+
+    def test_negative_planar_speed_cannot_pass_stop(self):
+        rows = self.rows(0., 1.)
+        for row in rows:
+            row['speed'] = -1.
+        self.assertFalse(score_segment(rows, (0., 0.), stop=True)['pass'])
+
     def test_bad_data_cannot_pass(self):
         rows = self.rows(); rows[-1]['vx'] = math.nan
         self.assertFalse(score_segment(rows, (.5, 0.))['pass'])
