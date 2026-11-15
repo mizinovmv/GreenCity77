@@ -675,3 +675,127 @@ canonical task spec now explicitly include the authorized existing Green WBC;
 box_cardboard_open_a01 and the six pinned asset roots remain unchanged. This
 metadata/documentation sync changes no numerical physics parameter and provides
 no additional runtime acceptance.
+
+## Matched clone counterexample after accepted baseline #25
+
+The resumed Builder integrates actual main `e72b62e` in merge
+`e3c362fb533ba282ae1b7eeea1956f228fd92e65`. Scene/config physics files remain
+bit-identical to PR8 head `5a6daf4`; the ready cardboard box and authorized
+Green WBC specification are preserved. The accepted #25 native Green100
+walking/reset evidence is comparative infrastructure, not tool physics or
+pickup acceptance. No WBC/model install or training is repeated.
+
+Pinned upstream AGENTS, author-environment, SimulationContext/PhysxManager,
+Object and PhysxCfg were read. Both #25 and Scene3 use the same native
+`simulate(dt, 0)`/`fetch_results` path. TGS, original contact order, minimum
+velocity iterations0 and external-forces-every-iteration agree. The scenes'
+dt, actor counts, contact models, correlation distance and collision-stack
+capacity differ explicitly; the WBC settings are not copied into Scene3.
+
+`scripts/diagnose_factory_clones.py` is a bounded measurement tool, not a
+replacement for the production witness. Existing runners do not expose this
+matched native clone/readback comparison. It constructs the same authored
+assets/profile at1/2/100 environments, compensating the grid origin only
+before physics creation so env0 always has origin(112.5,-112.5,0)m. It runs
+4s/8000substeps at0.5ms, reads every link's native/cached COM velocity and
+pose changes, records source/native properties and resets env0 after the
+measurement. All other environments' state fields are compared exactly.
+One environment alone cannot establish isolation. Float32 pose-difference
+rates at these coordinates are quantized diagnostics; they do not replace
+raw velocity thresholds. `acceptance_pass` is always false.
+
+R1411env exits0 (observer success). Its3→4s angular peaks are pliers
+.7459478378rad/s, wrenchbody/jaw .4857902527rad/s, knurl14.2169380188rad/s.
+These peak values are bit-identical to the env0 values in R1392env at the
+same world placement/profile. Cached/native articulation link velocities
+agree exactly; quaternion differences independently show actual angular
+motion. Thus this particular hard-table failure does not require multiple
+environments. This does not establish the general cause of all failures,
+including the different container whole-wrench residual in R134.
+
+R1412env also exits0: env0 peaks are exactly equal to the1env values;
+its env1 peaks match R139env1. R1421env removes the other three tools,
+retaining the authored wrench, workbench, box/floor and exact physical
+profile. It exits0 with wrenchbody/jaw angular peaks.2946384847rad/s,
+knurl1.9100931883rad/s; corresponding linear peaks exceed.01m/s too.
+Native/cached link velocities agree exactly and quaternion differences
+show real motion. Other tools are therefore unnecessary for a hard-table
+failure. R142 uses physicalGPU1, R141GPU0; the changed peak amplitudes do
+not identify a causal effect of removing the other tools. Neither run is
+24s/24s or acceptance. No new physical profile is adopted.
+
+A separate Builder JSON comparison confirms identical env0 initial poses,
+all source hashes, scene attributes and native mass/inertia/joint properties
+between R1411/2env. R142's wrench native properties and initial pose also
+match R1411env exactly. This is a Builder input audit, not independent QA.
+Reported survivor-state equality flags are all true in2env;1env equality
+is vacuous and is not isolation evidence.
+
+Executed helper SHA256:
+`19f2e875d48d8bcca664fa02d2afc841167b06ab0f79b7ac19f52b66f8c6d4c8`.
+The historical source-head field names the pre-helper merge e3c362f; the
+new helper was then uncommitted. Its executed hash and immutable input
+snapshot, rather than that field alone, identify the actual code.
+Scene SHA256 `efc5da3435f6fec108bda9cdb7035d36660888641de9cb8f3123e9095fc69178`;
+task JSON `42b3aed92d9cd17f4696a304818cf1e98596ff8bd9868e929eca4f9261ad5360`;
+provenance `63d4361eff561cde708388b60d47372aa3d2859eaaa6c3698311d16450bd2760`.
+The prepared-cache hashes are verified by make_scene before native build.
+
+Snapshot/launchers: `/home/mmv/isaac_lab_arena/issue3-clone-r141/`, including
+`SHA256SUMS`, `launch.sh` (sequential1/2/100 onGPU0) and
+`wrench-launch.sh` (isolated1env onGPU1). Reproduce in a new output path,
+with the existing pinned Python and a scoped remote tmux/log/exit wrapper:
+
+```bash
+# From /home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
+HEADLESS=1 OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
+.venv/bin/python /home/mmv/isaac_lab_arena/issue3-clone-r141/scripts/diagnose_factory_clones.py \
+  --cache /home/mmv/isaac_lab_arena/asset-cache/simready-7879e0e-halfms-r104 \
+  --num-envs 1 --source-head e3c362fb533ba282ae1b7eeea1956f228fd92e65 \
+  --visualizer none --device cuda:0 \
+  --kit_args='--/renderer/multiGpu/enabled=false --/renderer/multiGpu/activeCudaGpus=0,' \
+  --output /home/mmv/isaac_lab_arena/logs/issue3-NEW.json
+```
+
+Only initial construction translates assets; stepping submits no actuation,
+root/object pose writes, velocity writes, attachments or sleep commands.
+Selected reset occurs after the measurement and does not score completion.
+All original failures and raw caches remain intact. VERSION3.0.0,
+package28.0.0 and Sim6.2.0.0 were freshly read from the pinned runtime.
+
+R141100env completes8000actual substeps, exit0 (measurement success only).
+The3→4s window has raw-motion violations in mallet9, pliers100, PH2-17,
+wrench100 environments. Env0 initial poses and every tool's peak velocities are bit-identical
+to the1env result. The sampled traces are retained separately; equality
+of the complete time history is not claimed. The native mass/inertia/joint-property arrays match the
+one-env reference in every clone, scene attributes match, and native/cached
+articulation velocity error remains0. Selected reset reports exact equality
+of all99survivors' root pose/velocity and joint position/velocity fields.
+These are scene-state checks, not robot episode/action/clock/WBC resets.
+The short window is not the full24s/24s acceptance horizon.
+
+Raw reports in `/home/mmv/isaac_lab_arena/logs/`:
+
+| Report | SHA256 |
+| --- | --- |
+| issue3-clones1-r141.json | 276bfa4f07687c7aabcb8d0af70b74cde8a1833d4b5c41e691bb5edc4cddf3f8 |
+| issue3-clones2-r141.json | b7fe4de549db4c37f037ff261c95a197f309a5bb4a461ce69997f918fe53d818 |
+| issue3-clones100-r141.json | 98f9f808903ce7fc072ae7e3b8cdf9db7b016563e0c0fce21b7dee9b30577b22 |
+| issue3-wrench-only1-r142.json | 7b0265ebedcafe5fe24102dc632290c3213422e77458561f6b0ff86e1394a838 |
+
+Each prefix also has.log/.exit/.start/.end/.source-head/.timeout.pid;
+the observer's Python PID is in.json.native.pid. All four exit0 values mean
+successful diagnostics with acceptance_pass=false, not physics PASS. The
+snapshot's source manifest and both launch scripts remain outside Git.
+
+**Bounded handoff:** native clone/readback/reset infrastructure works, while
+the observed contact motion can occur in one factory and with one tool.
+The exact contact/articulation mechanism remains unproved; this does not
+resolve R134's different container whole-wrench post residual. No numerical,
+friction, damping, geometry, mass, inertia or joint profile is changed in
+this continuation. R134postFAIL and R137table baselineFAIL remain binding.
+The next engineering step should localize contact impulses versus internal
+joint motion in this minimal authored-wrench case before any new profile
+or full witness; do not infer a cure from the successful observer.
+Source verification is107tests/9skips plus Python/shell/JSON syntax and
+whitespace checks. Independent QA/Review and all full native AC remain open.
