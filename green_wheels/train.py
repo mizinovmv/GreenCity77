@@ -1,0 +1,188 @@
+"""Bounded native wheel learning with installed PPO, audits and external checkpoints."""
+import argparse
+import hashlib
+import importlib.metadata
+import json
+import os
+from pathlib import Path
+import random
+
+def measure_balance(wrapped, runner, seed, phase):
+    """First episode of every pilot environment on the same training seed, no selection."""
+    import torch
+    env = wrapped.unwrapped
+    env.green_phase = phase
+    env.seed(seed)
+    obs, _ = wrapped.reset()
+    policy = runner.get_inference_policy(device=env.device)
+    active = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+    rows = [None]*env.num_envs
+    with torch.inference_mode():
+        for step in range(env.max_episode_length):
+            obs, _, done, _ = wrapped.step(policy(obs))
+            for i in range(env.num_envs):
+                if bool(active[i] & done[i].bool()):
+                    rows[i] = {'env': i, 'duration_s': (step+1)*env.step_dt,
+                               'fall': bool(env.green_last_fall[i])}
+                    active[i] = False
+            if not bool(active.any()):
+                break
+    assert all(row is not None for row in rows), 'Missing first-episode result'
+    env.green_phase = 'train'
+    return {'seed': seed, 'scope': 'training-seed first episodes, not heldout acceptance', 'episodes': rows}
+
+
+def main():
+    from isaaclab.app import AppLauncher
+    parser = argparse.ArgumentParser()
+    AppLauncher.add_app_launcher_args(parser)
+    parser.add_argument('--num_envs', type=int, choices=(1, 2, 8), default=2)
+    parser.add_argument('--seed', type=int, default=20261116)
+    parser.add_argument('--iterations', type=int, default=64)
+    parser.add_argument('--mode', choices=('debug', 'train', 'characterize'), default='debug')
+    parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
+    parser.add_argument('--checkpoint')
+    parser.add_argument('--native_video', action='store_true')
+    args = parser.parse_args()
+    if not 1 <= args.iterations <= 256:
+        raise ValueError('Bounded 1..256 updates required')
+    if args.mode == 'characterize' and not args.checkpoint:
+        raise ValueError('Characterization requires a frozen trained checkpoint')
+    if args.native_video:
+        args.enable_cameras = True
+        args.visualizer = ['kit']
+    Path('native.pid').write_text(str(os.getpid()))
+    from isaaclab_arena.utils.isaaclab_utils.simulation_app import SimulationAppContext
+    with SimulationAppContext(args):
+        import torch
+        import numpy as np
+        from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner, handle_deprecated_rsl_rl_cfg, check_rsl_rl_version
+        from .rl_task import make_env
+        from .rl_config import WheelPPOCfg
+        from .rl_audit import LearningAudit, save
+        from .resume import rng_state, restore_rng, verify_update_replay
+        random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
+        agent = handle_deprecated_rsl_rl_cfg(WheelPPOCfg(), check_rsl_rl_version())
+        agent.device = args.device
+        agent.seed = args.seed
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video)
+        audit = None
+        result = {'args': vars(args), 'execution_error': None, 'scope': 'bounded wheel RL pilot, no locomotion acceptance'}
+        try:
+            wrapped = RslRlVecEnvWrapper(env, clip_actions=1.)
+            audit = LearningAudit(env)
+            save('config.json', {'args': vars(args), 'agent': agent.to_dict(), 'env': env.cfg.to_dict(),
+                'versions': {n: importlib.metadata.version(n) for n in ('torch', 'rsl-rl-lib', 'isaaclab', 'isaacsim')}})
+            if args.mode == 'debug':
+                # Deterministic analytic probes only validate action dispatch, never count as a policy.
+                from .motor import Motor
+                native_motor = env.scene['robot'].actuators['wheel_motor']
+                for command in (-999., -1., 0., 1., 999.):
+                    for speed in (-21., -20., -10., 0., 10., 20., 21.):
+                        observed = native_motor._clip_effort(torch.full((env.num_envs, 2), command, device=env.device),
+                            torch.full((env.num_envs, 2), speed, device=env.device))
+                        assert torch.allclose(observed, torch.full_like(observed, Motor().limit(command, speed)))
+                try:
+                    native_motor._clip_effort(torch.full((env.num_envs, 2), float('nan'), device=env.device),
+                        torch.zeros((env.num_envs, 2), device=env.device))
+                except ValueError:
+                    result['nonfinite_motor_command_rejected'] = True
+                else:
+                    raise AssertionError('Motor accepted NaN')
+                audit.motor_calls = 0
+                audit.max_power = 0.
+                for step in range(120):
+                    action = torch.zeros((env.num_envs, 43), device=env.device)
+                    action[:, -2:] = .2 if step % 40 < 20 else -.2
+                    wrapped.step(action)
+                result['reset_isolation'] = audit.reset_check()
+                try:
+                    env.scene['robot'].write_root_pose_to_sim_index(root_pose=env.scene['robot'].data.root_pose_w.torch)
+                except RuntimeError:
+                    result['root_write_guard'] = True
+                else:
+                    raise AssertionError('Root write guard absent')
+            else:
+                runner = create_rsl_rl_runner(wrapped, agent, log_dir=str(Path('checkpoints').resolve()))
+                if args.checkpoint:
+                    info = runner.load(args.checkpoint)
+                    runner.current_learning_iteration += 1  # upstream saved iter is zero-based
+                    env.seed(args.seed)
+                    wrapped.reset()  # documented new-episode resume, never restore PhysX contacts
+                if args.mode == 'characterize':
+                    save('characterization.json', measure_balance(wrapped, runner, args.seed, 'characterization'))
+                    result['checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
+                    result['optimizer_steps'] = 0
+                    result['reset_isolation'] = audit.reset_check()
+                    return
+                save('baseline.json', measure_balance(wrapped, runner, args.seed, 'baseline'))
+                env.seed(args.seed)
+                wrapped.reset()
+                if args.checkpoint:
+                    restore_rng(info['rng'])
+                optimizer_steps = [0]
+                def counted(optimizer, *_):
+                    optimizer_steps[0] += 1
+                    result['optimizer_steps'] = optimizer_steps[0]
+                    for group in optimizer.param_groups:
+                        for parameter in group['params']:
+                            assert bool(torch.isfinite(parameter).all())
+                hook = runner.alg.optimizer.register_step_post_hook(counted)
+                before = {k: v.detach().clone() for k, v in runner.alg.actor.named_parameters()}
+                original_update = runner.alg.update
+                updates = [0]
+                curve = Path('updates.jsonl').open('w')
+                def measured_update():
+                    updates[0] += 1
+                    if updates[0] == args.iterations:
+                        loss, replay = verify_update_replay(runner.alg, original_update)
+                        save('resume-update-replay.json', replay)
+                    else:
+                        loss = original_update()
+                    result['completed_updates'] = updates[0]
+                    curve.write(json.dumps({'update': updates[0], 'loss': loss, 'optimizer_steps': optimizer_steps[0],
+                        'episodes': len(audit.episodes), 'falls': list(audit.falls)})+'\n')
+                    curve.flush()
+                    return loss
+                runner.alg.update = measured_update
+                original_save = runner.save
+                def recoverable_save(path, infos=None):
+                    details = dict(infos or {})
+                    details.update(rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
+                        updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart')
+                    original_save(path, infos=details)
+                runner.save = recoverable_save
+                runner.learn(num_learning_iterations=args.iterations)
+                curve.close()
+                hook.remove()
+                result['optimizer_steps'] = optimizer_steps[0]
+                result['completed_updates'] = args.iterations
+                learned = dict(runner.alg.actor.named_parameters())
+                result['actor_changed'] = any(not torch.equal(v, learned[k]) for k, v in before.items())
+                assert optimizer_steps[0] > 0 and result['actor_changed']
+                rng = rng_state()
+                runner.save('checkpoint.pt', infos={'rng': rng, 'updates_completed_this_run': args.iterations,
+                    'optimizer_steps_this_run': optimizer_steps[0],
+                    'resume_semantics': 'optimizer/model restart at NEW episode; no PhysX contact-cache continuation'})
+                save('after-pilot.json', measure_balance(wrapped, runner, args.seed, 'after-pilot'))
+                result['checkpoint_sha256'] = hashlib.sha256(Path('checkpoint.pt').read_bytes()).hexdigest()
+                result['reset_isolation'] = audit.reset_check()
+        except Exception as error:
+            result['execution_error'] = repr(error)
+            raise
+        finally:
+            if audit:
+                result['physics'] = audit.close()
+            env.close()
+            if args.native_video:
+                result['video_files'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in Path('video').glob('*.mp4')}
+                if not result['video_files'] and result['execution_error'] is None:
+                    result['execution_error'] = 'Requested native video was not produced'
+                    save('result.json', result)
+                    raise RuntimeError(result['execution_error'])
+            save('result.json', result)
+
+
+if __name__ == '__main__':
+    main()

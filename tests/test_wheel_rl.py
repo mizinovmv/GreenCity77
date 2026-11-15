@@ -1,0 +1,76 @@
+"""Behavioral contracts; run with the pinned runtime's torch, without Kit."""
+import math
+import unittest
+try:
+    import torch
+except ImportError:
+    torch = None
+if torch is not None:
+    from green_wheels.learning import periodic_positions, reward_terms, command_ranges, feasible_leader_limits
+from green_diagnostic.evidence import compare_neighbors
+import numpy as np
+
+
+@unittest.skipUnless(torch is not None, 'requires torch in the pinned mlrig runtime')
+class WheelLearningTests(unittest.TestCase):
+    def test_continuous_angles_have_no_pi_jump_or_turn_count(self):
+        q = torch.tensor([[.3, math.pi - 1e-5], [.3, -math.pi + 1e-5]], dtype=torch.float64)
+        observed = periodic_positions(q, [1])
+        self.assertTrue(torch.allclose(observed[0], observed[1], atol=3e-5))
+        self.assertTrue(torch.allclose(observed, periodic_positions(q + torch.tensor([0., 8*math.pi]), [1]), atol=1e-6))
+
+    def test_reset_preserves_neighbor_memory(self):
+        before = {name: np.array([[1., 2.], [3., 4.]]) for name in
+                  ('state', 'actions', 'command', 'reward_sum', 'age', 'command_time')}
+        before['clock'] = np.array(123)
+        after = {name: value.copy() for name, value in before.items()}
+        after['actions'][0] = 0.
+        self.assertTrue(compare_neighbors(before, after, 0)['pass'])
+        for name in before:
+            corrupted = {key: value.copy() for key, value in after.items()}
+            if corrupted[name].ndim:
+                corrupted[name][1] = 0.
+            else:
+                corrupted[name] += 1
+            self.assertFalse(compare_neighbors(before, corrupted, 0)['pass'], name)
+
+    def test_fall_and_airborne_cannot_earn_tracking_reward(self):
+        args = dict(vx=torch.tensor([.5, .5, .5]), yaw=torch.zeros(3), command=torch.tensor([[.5, 0.]]*3),
+                    gravity_z=torch.tensor([-1., 0., -1.]), height=torch.tensor([1.28, .9, 1.28]),
+                    loaded=torch.tensor([True, True, False]))
+        terms = reward_terms(**args)
+        self.assertGreater(float(terms['track'][0]), .99)
+        self.assertEqual(float(terms['track'][1]), 0.)
+        self.assertEqual(float(terms['track'][2]), 0.)
+        self.assertLess(float(terms['survive'][1]), 0.)
+
+    def test_wrong_direction_and_yaw_reduce_reward(self):
+        args = dict(vx=torch.tensor([.5, -.5, .5]), yaw=torch.tensor([.2, .2, -1.]),
+                    command=torch.tensor([[.5, .2]]*3), gravity_z=-torch.ones(3),
+                    height=torch.full((3,), 1.28), loaded=torch.ones(3, dtype=torch.bool))
+        terms = reward_terms(**args)
+        self.assertGreater(float(terms['track'][0]), float(terms['track'][1]))
+        self.assertGreater(float(terms['yaw'][0]), float(terms['yaw'][2]))
+
+    def test_curriculum_does_not_silently_expand(self):
+        self.assertEqual(command_ranges('stand'), ((0., 0.), (0., 0.)))
+        self.assertEqual(command_ranges('translate')[1], (0., 0.))
+        with self.assertRaises(ValueError):
+            command_ranges('automatic')
+
+    def test_targets_respect_follower_limits_and_negative_gearing(self):
+        import xml.etree.ElementTree as ET
+        source = ET.fromstring('''<robot>
+          <joint name="leader" type="revolute"><limit lower="-1" upper="1"/></joint>
+          <joint name="follower" type="revolute"><limit lower="-.5" upper=".5"/>
+            <mimic joint="leader" multiplier="-2" offset=".1"/></joint></robot>''')
+        lower, upper = feasible_leader_limits(source, ['leader'])['leader']
+        self.assertAlmostEqual(lower, -.2)
+        self.assertAlmostEqual(upper, .3)
+        source[1].find('mimic').set('offset', '10')
+        with self.assertRaises(ValueError):
+            feasible_leader_limits(source, ['leader'])
+
+
+if __name__ == '__main__':
+    unittest.main()

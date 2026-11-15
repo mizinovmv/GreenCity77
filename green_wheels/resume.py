@@ -1,0 +1,49 @@
+"""Test exact PPO update replay on a fixed rollout, not PhysX mid-contact replay."""
+import copy
+import random
+import numpy as np
+import torch
+
+
+def rng_state():
+    return dict(python=random.getstate(), numpy=np.random.get_state(), torch=torch.get_rng_state(),
+                cuda=torch.cuda.get_rng_state_all())
+
+
+def restore_rng(state):
+    random.setstate(state['python']); np.random.set_state(state['numpy'])
+    torch.set_rng_state(state['torch']); torch.cuda.set_rng_state_all(state['cuda'])
+
+
+def tensor_error(left, right):
+    if isinstance(left, torch.Tensor):
+        assert left.shape == right.shape
+        return float((left-right).abs().max()) if left.numel() else 0.
+    if isinstance(left, dict):
+        assert left.keys() == right.keys()
+        return max((tensor_error(left[k], right[k]) for k in left), default=0.)
+    if isinstance(left, (tuple, list)):
+        assert len(left) == len(right)
+        return max((tensor_error(a, b) for a, b in zip(left, right)), default=0.)
+    assert left == right
+    return 0.
+
+
+def verify_update_replay(algorithm, update):
+    """Two genuine native PPO updates from identical saved model/Adam/RNG/storage."""
+    state = copy.deepcopy(algorithm.save())
+    storage = copy.deepcopy(algorithm.storage)
+    rng = rng_state()
+    first_loss = update()
+    first_state = copy.deepcopy(algorithm.save())
+    first_rng = rng_state()
+    algorithm.load(state, None, True)
+    algorithm.storage = copy.deepcopy(storage)
+    restore_rng(rng)
+    second_loss = update()
+    error = tensor_error(first_state, algorithm.save())
+    assert error <= 1e-6, f'PPO update replay drift: {error}'
+    assert torch.equal(first_rng['torch'], torch.get_rng_state())
+    assert all(torch.equal(a, b) for a, b in zip(first_rng['cuda'], torch.cuda.get_rng_state_all()))
+    return second_loss, {'pass': True, 'max_state_error': error, 'first_loss': first_loss,
+        'second_loss': second_loss, 'scope': 'fixed-rollout optimizer replay with model/Adam/RNG/storage; new episode on process resume'}
