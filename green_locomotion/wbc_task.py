@@ -29,8 +29,8 @@ def make_env(cfg):
     from isaaclab.envs import ManagerBasedRLEnv
     load_handoff()
     from green_arena.embodiment import GreenChallengeEmbodiment
-    if cfg.scene.num_envs not in (1, 2):
-        raise ValueError('Initial WBC physics diagnostic is restricted to 1–2 environments')
+    if cfg.scene.num_envs not in (1, 2, 100):
+        raise ValueError('WBC diagnostic supports exactly 1, 2 or 100 environments')
     config, infer, _ = load_frozen(os.environ['GREEN_WBC_FREEZE'])
     controller = GreenWBC(config, infer, cfg.scene.num_envs)
     embodiment = GreenChallengeEmbodiment()
