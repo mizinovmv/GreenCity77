@@ -29,8 +29,11 @@ exit1: один knurl failure env67 в обеих фазах; все400 strict c
 contact/support/wake/reset пройдены. Automatic-deactivation гипотеза не
 подтвердилась. Coulomb0 ухудшил результат и отклонён. Contact-last также отклонён.
 Текущий численный кандидат меняет только position iterations32→64: короткий
-R129100env12s baseline проходит raw motion всех400tools; post и полные24s/24s
-table/container ещё требуются. Профиль не принят.
+R129100env12s baseline проходит raw motion всех400tools, shortpost имеет1failure.
+Полный R134100env24s/24s завершён96001steps: baselinePASS, postFAIL из-за
+whole-wrench env36 angular.0534068rad/s. R13724s table baseline такжеFAIL
+(209object-gate failures); его post остановлен владельцем. Профиль не принят;
+SDF уточнение верстака пока только diagnostic, не executable profile.
 Green WBC на main имеет период1ms; интеграция должна
 делать два native substeps на один его шаг управления, без смены контроллера.
 

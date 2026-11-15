@@ -15,7 +15,7 @@
     "dynamic_friction_Nm": 0.001500000013038516,
     "viscous_friction_Nm_s_rad": 0.00019999999494757503
   },
-  "validation_status": "Unaccepted position64 numerical candidate: R129100env12s baseline raw all-link motion passes, shortened post phase pending; full24s/24s container/table100env and exact-head native fidelity required.",
+  "validation_status": "UNACCEPTED: R134100env24s/24s completes96001steps but post wrench env36 angular.0534068rad/s fails strict.05. R13724s table baseline has209 object-gate failures; owner stopped post phase. No QA/physics acceptance; table SDF refinement remains diagnostic only.",
   "assumptions": [
     "Cardboard implicit force spring5000N/m, damping300Ns/m: unmeasured contact model, not identified hardware. Exact native properties and sampled deflection recorded by r101/r104; smaller timestep is a numerical sensitivity, not a material claim.",
     "Screwdriver effective angular dissipation.5/s: modest phenomenological rolling/rotational loss; not a velocity clamp.",

@@ -570,3 +570,66 @@ not declaring Build PASS. The committed config/profile/audit now agree on64;
 all physical geometry/material/bearing/source properties and strict thresholds
 remain unchanged. The final24s/24s production witness and its ground gate must
 run on that published head in both layouts; native fidelity must match too.
+
+## Full position64 witnesses: rejected, not Build acceptance
+
+R129 completed30001substeps100env, exit1. Baseline all400 raw-motion gates
+pass; short3s post fails env78wrench at.0563533rad/s. Former env67 relative
+knurl angular speed is about3.2e-8rad/s, not the previous.29084rad/s residual.
+All other diagnostic containment/contact/wake/reset gates pass. Report SHA256:
+342e2d2de265414827067ae618cd4b64c7e4bdd78907c4d802fa436736fec5e1.
+
+R133 was stopped by its owner, exit143, after early wall-time measurements
+predicted its5400s launcher bound might be insufficient. Its abort-reason
+JSON/snapshot remain intact. Identified timeout881930/Python881931 were absent
+before replacement R137, same inputs and10800s bound. No foreign job changed.
+
+R134 at ae4941f69d2629e6a91b1571c6064071dad15311 completed96001actual
+substeps100env25m/24s+24s, exit1. Both raw windows have2000samples. Baseline
+passes all400tool motion/endpoint/support gates and all100crate→floor support
+gates. Full strict every-substep containment, contact measurement, physical
+impulse/displacement, ground support and selected reset isolation pass.
+Post motion FAIL: wrench env36 has.0534067973rad/s on body/knurl/jaw, above
+unchanged strict.05. Final knurl/jaw speeds≈1.35e-9/−1.76e-8SI; the common
+body peak is not the old isolated knurl residual. No pose-based waiver is used.
+Crate post peaks.000263m/s/.002811rad/s; workbench≈4e-9m/s/1.4e-8rad/s.
+No contact/collision overflow or dropped-contact warnings were found.
+Report SHA256:5fd9d6c4b726176476ec9757c474a61a5a3ea6176ee474bb2a152d7cee0dc1b8.
+Baseline SHA256:98c18bb6f6f33446c4bdd04b58a8a0e65944b18127fb7e99775ed81e59f9f3ef.
+
+R137 at the same head completes its full24s/48000step table baseline: FAIL,
+209object-gate failures. Raw-motion failures: pliers100, wrench100, PH2four.
+Four PH2 and four mallets fail endpoint height/support gates (categories
+partly overlap). Signed crate→floor support passes. The owner stopped this
+already rejected candidate's post phase, exit143, with reason/PIDs retained;
+it has no full post/acceptance report. No capacity warnings were found.
+Baseline SHA256:93a9ee5d91a93569a46a41436ac411f3a9977fabceada305ee488ab3e8acecdc.
+
+R135 on exact ae4941f64/4 exits0:393034source/prepared/live vertices plus
+face/index arrays agree. Eleven native SDF shapes are sampled, with the
+same disclosed maximum3.227mm table error; this is not global Hausdorff proof.
+Cooked hash remains exactly d976a35... . Composed actor counts64/4, scene
+TGS/2000Hz/maxPosition255/original contact-lastFalse are recorded. Its SHA256:
+a9ea745cf60f8b4401345d0c2ef1d11fa444209ce892c968e76595c9e41318ac.
+R136 rechecks415files/prepared layers/licenses and independently confirms
+all six native masses/inertias against R80. SHA256:
+657197391eb557a1299d7ec26ba8355fe8bcb8fc368278b12cc142196fe52165.
+R138 verifies all seven code/config files in both full-run snapshots exactly
+match ae4941f. These passing source/fidelity gates do not overturn motion FAIL.
+
+R139/R140 are diagnostic matched two-env table probes, not accepted settings.
+Initial placement is translated before physics to batch env0/env10 world
+coordinates. Only table SDF resolution256 vs1024 differs between them; four
+seconds of passive physics and actual contact/SDF samples are recorded.
+No source points, joints, inertias, friction or material coefficients change.
+The official SDF schema defines grid spacing as largest AABB extent/resolution
+and defaults to256; table resolution has no authored override. Quarter-spacing
+1024 targets the existing3.227mm sampled error relative to1mm contact skin.
+Actual field/query readback and dynamics, not that hypothesis, decide whether
+it helps. These probes cannot establish100env or full-duration acceptance.
+Docs: https://docs.omniverse.nvidia.com/kit/docs/omni_usd_schema_physics/latest/physxschema/class_physx_schema_physx_s_d_f_mesh_collision_a_p_i.html .
+
+All paths above are under `/home/mmv/isaac_lab_arena/logs/issue3-*`; source,
+prepared caches, failures and immutable snapshots remain outside Git. Build
+remains incomplete; #4/#6/#7 walking/pickup/release/full-episode work remains
+separate. No external access/human blocker, QA/Review/Done or merge is claimed.
