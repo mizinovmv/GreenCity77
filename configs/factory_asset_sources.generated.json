@@ -1318,7 +1318,7 @@
         },
         "native_mdl_modules": []
       },
-      "prepared_sha256": "766cec841133ec758e1d6cc9186005f9cef0f01d59eede1c3fd4d42b6a0e3f09",
+      "prepared_sha256": "78df6f7dbfef449e01f63c019bf9bf50e7d5ea1a4f3a6b0aaa304d7d5dd6116f",
       "prepared_inspection": {
         "initial_joints": {
           "joint_knurl_01_joint_00": {
@@ -1376,7 +1376,19 @@
           "/Asset/Geometry/knurl_01_obj_00/knurl_01_mesh_00": "sdf"
         },
         "native_mdl_modules": []
-      }
+      },
+      "mass_frame_authoring": [
+        {
+          "rigid_body": "/Asset/Geometry/jaw_01_obj_00",
+          "source_mass_prim": "/Asset/Geometry/jaw_01_obj_00/jaw_01_mesh_00",
+          "reason": "R146 native torque witness: child principalAxes omitted; same explicit SI tensor authored on owning rigid prim"
+        },
+        {
+          "rigid_body": "/Asset/Geometry/knurl_01_obj_00",
+          "source_mass_prim": "/Asset/Geometry/knurl_01_obj_00/knurl_01_mesh_00",
+          "reason": "R146 native torque witness: child principalAxes omitted; same explicit SI tensor authored on owning rigid prim"
+        }
+      ]
     },
     "crate": {
       "package_id": "simready.hf.nvidia.simready-assets.box_cardboard_open_a01.2026.10.09_202002310748",

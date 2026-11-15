@@ -101,6 +101,49 @@ def inspect_asset(path):
                 native_mdl_modules=missing)
 
 
+def author_wrench_mass_frames(stage, root_path):
+    """Preserve explicit child mass properties on the owning rigid prim."""
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+    if UsdGeom.GetStageMetersPerUnit(stage) != 1 or UsdPhysics.GetStageKilogramsPerUnit(stage) != 1:
+        raise ValueError('Wrench mass-frame correction requires SI stage units')
+    pending = []
+    for name in ('jaw', 'knurl'):
+        body = stage.GetPrimAtPath(root_path + f'/Geometry/{name}_01_obj_00')
+        if not body or not body.HasAPI(UsdPhysics.RigidBodyAPI):
+            raise ValueError(f'{name}: missing source rigid body')
+        children = [p for p in Usd.PrimRange(body, Usd.TraverseInstanceProxies())
+                    if p != body and p.HasAPI(UsdPhysics.MassAPI)]
+        if len(children) != 1:
+            raise ValueError(f'{name}: requires one explicit source mass prim')
+        child = children[0]
+        if child.GetParent() != body or UsdGeom.Xformable(child).GetLocalTransformation() != Gf.Matrix4d(1):
+            raise ValueError(f'{name}: requires an identity direct child transform')
+        mass = UsdPhysics.MassAPI(child)
+        values = [mass.GetMassAttr().Get(), mass.GetCenterOfMassAttr().Get(),
+                  mass.GetDiagonalInertiaAttr().Get(), mass.GetPrincipalAxesAttr().Get()]
+        if not all(child.GetAttribute('physics:' + attr).HasAuthoredValueOpinion()
+                   for attr in ('mass', 'centerOfMass', 'diagonalInertia', 'principalAxes')):
+            raise ValueError(f'{name}: incomplete explicit source mass')
+        if not (values[0] > 0 and all(v > 0 for v in values[2])
+                and all(math.isfinite(v) for v in [values[0], *values[1], *values[2]])
+                and abs(values[3].GetLength() - 1) < 1e-5):
+            raise ValueError(f'{name}: invalid source mass properties')
+        if body.HasAPI(UsdPhysics.MassAPI):
+            raise ValueError(f'{name}: unexpected pre-existing rigid-body mass authoring')
+        pending.append((body, child, values))
+    # Validate both links before authoring either. Child properties remain untouched.
+    records = []
+    for body, child, values in pending:
+        mass = UsdPhysics.MassAPI.Apply(body)
+        for setter, value in zip((mass.CreateMassAttr, mass.CreateCenterOfMassAttr,
+                                  mass.CreateDiagonalInertiaAttr, mass.CreatePrincipalAxesAttr), values):
+            setter(value)
+        records.append(dict(rigid_body=str(body.GetPath()), source_mass_prim=str(child.GetPath()),
+                            reason='R146 native torque witness: child principalAxes omitted; '
+                                   'same explicit SI tensor authored on owning rigid prim'))
+    return records
+
+
 def prepare(cache, audit, inspect=True):
     cache = Path(cache).resolve()
     if cache == ROOT or ROOT in cache.parents:
@@ -132,6 +175,8 @@ def prepare(cache, audit, inspect=True):
             UsdGeom.SetStageUpAxis(stage, 'Z')
             if len(record['inspection']['rigid_bodies']) > 1:
                 UsdPhysics.ArticulationRootAPI.Apply(stage.GetPrimAtPath('/Asset/Geometry/table_01_obj_00') if name == 'workbench' else root)
+            if name == 'adjustable_wrench':
+                record['mass_frame_authoring'] = author_wrench_mass_frames(stage, '/Asset')
             stage.GetRootLayer().Save()
             record['prepared_sha256'] = hashlib.sha256(prepared.read_bytes()).hexdigest()
             record['prepared_inspection'] = inspect_asset(prepared)
