@@ -508,3 +508,40 @@ tests cover these cases; the valid-support case first failed on a stub,
 then all four passed. Source suite104tests/9skips.
 This strengthened ground gate itself still requires current-head native
 validation; source tests do not establish physical support.
+
+## Recovery on 2026-11-15: solver convergence
+
+The previous Builder stopped on a provider usage limit, not physics completion.
+This checkout resumes PR8 at bcadf30; the old worktree, failed runs and caches
+are preserved. Codex build readiness passes with the declared simplest-solution
+fallback. Before launch, SSH works and no Green/Scene3 Python job or Scene3 tmux
+is active; GPUs0/1 use282/431MiB and remote disk has34GiB free. No tunnel,
+package or unrelated process is changed.
+
+R128 completed30001substeps,100env12s/3s, exit1. Contact-last ordering causes
+86baseline/84post wrench motion failures, compared with2baseline failures
+in the matched original-order R120. Other tools pass raw motion; strict
+containment, contact measurement, physical impulse/displacement and selected
+reset isolation pass. Contact-last is rejected, not adopted. Report SHA256:
+7b3210970847880690d0f9625409adc0c7e3b84353f159fe999e71c5246427c2.
+
+R129's launcher and harness survived the interruption, but there was no
+log/exit/PID artifact, live process or tmux session for it. It is now launched
+once in remote tmux `issue3-position64-r129`, PythonPID874204. Its immutable
+`logs/issue3-bearing_position64_100-r129-snapshot/` preserves the original
+e628db4 inputs and explicitly diagnostic12s/3s durations; acceptance_pass is
+always false. The only numerical override is position iterations32→64,
+velocity4 and original contact ordering unchanged. Source scene/config hashes
+match bcadf30. It does not contain bcadf30's new floor-support scoring gate.
+Runtime USD readback reports64 at1700rigid/root prims after initialization;
+no result is inferred while it runs. The vendor stability guide linked above
+motivates this effective-TGS-step convergence test; no friction/material,
+geometry, mass, inertia, source joint or raw threshold changes are made.
+
+The production witness now verifies effective USD position/velocity iteration
+counts at every asset rigid body and articulation root after initialization,
+and records their scope explicitly. These are composed attributes, not a
+native tensor getter (the installed public tensor API has none for solver
+counts). This adds a profile consistency check, not physics acceptance.
+Current-head ground support, full24s/24s table/container100env and independent
+native fidelity on the ultimately selected profile remain required.
