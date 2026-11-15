@@ -2,6 +2,8 @@
 # Dedicated remote tmux only. Never overwrite an earlier run.
 set -euo pipefail
 : "${GREEN_RUN_ROOT:?fresh external directory required}"
+entrypoint=${GREEN_WHEEL_ENTRYPOINT:-green_wheels.train}
+[[ "$entrypoint" == green_wheels.train || "$entrypoint" == green_wheels.diagnose ]] || exit 64
 runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 [[ ! -e "$GREEN_RUN_ROOT" ]] || exit 73
@@ -24,8 +26,8 @@ export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONUNBUFFER
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y ISAACSIM_ASSET_ROOT=/home/mmv/isaac_lab_arena/runtime-smoke-assets
 cd "$GREEN_RUN_ROOT"
 date -u +%FT%TZ > start.utc
-printf '%q ' "$runtime/.venv/bin/python" -u -m green_wheels.train "$@" > command.txt
-timeout --signal=TERM --kill-after=15s 900s "$runtime/.venv/bin/python" -u -m green_wheels.train "$@" > run.log 2>&1 &
+printf '%q ' "$runtime/.venv/bin/python" -u -m "$entrypoint" "$@" > command.txt
+timeout --signal=TERM --kill-after=15s 900s "$runtime/.venv/bin/python" -u -m "$entrypoint" "$@" > run.log 2>&1 &
 job=$!
 printf '%s\n' "$job" > pid
 set +e

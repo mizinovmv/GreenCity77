@@ -135,3 +135,22 @@ No heldout result is inferred from training reward or a diagnostic video.
 
 Installed exact source for these APIs and rl_cfg.py/events.py/video_recorder.py was read on mlrig. Native command logging success_rate is not task success; all actual falls are reported independently. Native joint speed caps can have observed excursions (ankle-roll9.95rad/s at configured6 in pilot2-v2); those are unresolved, not a limits PASS. Reset draws use the framework shared RNG; instantaneous neighbor-memory isolation is checked, independent future per-env RNG streams are not claimed.
 Arena revision12dd2bd; Lab e3f7d9ff; root VERSION3.0.0, package28.0.0, Sim6.2.0.0.
+
+## Substep diagnostic continuation
+
+[Builder v2](../super-board/runs/issue-29-build-v2/REPORT.md) records the finite-budget
+recorded-input A/B after reading all four historical terminal runs.
+`GREEN_WHEEL_ENTRYPOINT=green_wheels.diagnose` selects a separate opt-in diagnostic
+through the same snapshot/tmux launcher; default training is unchanged. It accepts
+`--actions <external JSON [controls,2,43]> --ankle_factor 1` (or0.1), at most120
+controls, fixed training seed20261116 and no optimizer. Raw q/dq, requested targets,
+actuator torque telemetry and normal/friction wheel contact forces are recorded
+every1ms with checked backend-to-user ordering. Fault state is written before
+nonfinite/mimic guard exceptions. Recorded actions are experimental inputs; no
+playback counts as a learned controller or physical task acceptance.
+
+`python -m green_wheels.trace_diagnostic --trace <physics.jsonl> --mapping
+<mappings.json> --limits <JSON joint-order list>` performs read-only control-sample
+triage and reports input SHA256. Use native-model readback limits, not a fitted
+threshold. Outputs belong outside Git. Control samples cannot resolve substep
+event order; absence of control-sampled excursions does not prove speed compliance.
