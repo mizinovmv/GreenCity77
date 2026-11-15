@@ -41,6 +41,8 @@ def main():
     parser.add_argument('--source-head', required=True)
     parser.add_argument('--support', choices=['authored', 'analytic'], default='authored')
     parser.add_argument('--matched-surface', help='Authored run metadata; required for analytic negative control')
+    parser.add_argument('--diagnostic-min-friction-mix', action='store_true',
+                        help='Analytic control only: change pair mixing, preserve source coefficients')
     parser.set_defaults(num_envs=1, only_wrench=True)
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
@@ -113,6 +115,13 @@ def main():
             active_support = replace_support(stage, mesh, top_points, height)
             control.update(matched_metadata_sha256=hashlib.sha256(Path(args.matched_surface).read_bytes()).hexdigest(),
                            analytic_height_m=height, authored_surface_range_m=float(np.ptp(heights)))
+        if args.diagnostic_min_friction_mix:
+            assert args.support == 'analytic', 'material mixing ablation is diagnostic-only'
+            material, _ = UsdShade.MaterialBindingAPI(active_support).ComputeBoundMaterial(materialPurpose='physics')
+            material_api = PhysxSchema.PhysxMaterialAPI.Apply(material.GetPrim())
+            assert material_api.GetFrictionCombineModeAttr().Get() == 'average'
+            material_api.CreateFrictionCombineModeAttr('min')
+            control['diagnostic_friction_mix'] = 'min'
         for prim in stage.Traverse():
             if prim.HasAPI(UsdPhysics.RigidBodyAPI) and any('/' + name + '/' in str(prim.GetPath()) for name in tools):
                 PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
