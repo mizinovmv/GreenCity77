@@ -799,3 +799,116 @@ joint motion in this minimal authored-wrench case before any new profile
 or full witness; do not infer a cure from the successful observer.
 Source verification is107tests/9skips plus Python/shell/JSON syntax and
 whitespace checks. Independent QA/Review and all full native AC remain open.
+
+## Single-wrench per-substep contact observation R143
+
+This continuation adds `scripts/diagnose_wrench_contacts.py`, executed from
+commit `db330fe` on physical GPU0
+`GPU-60a2d9e3-3053-f72f-5467-c694faca4de3`. It retains the R142 one-wrench
+scene, authored bench/box/floor, initial env0 origin(112.5,-112.5,0),
+0.5ms/64-4/profile/cache. Only observation changes: all eight external
+support-body filters, detailed normal/friction impulses and points/anchors,
+native link poses/COM velocities, joints and all bench-link motion at each
+of8000substeps/4s. No actuation, runtime writes, geometry/material/joint
+changes or reset occur during measurement. Exit0 means observer completion;
+`acceptance_pass=false`. No new100env run or accepted profile follows.
+
+Read pinned Arena AGENTS/README/author-environment and installed
+`omni.physics.tensors-110.4.4/.../omni/physics/tensors/api.py` first.
+`get_link_velocities`: world linear velocity at COM and world angular
+velocity; `get_link_transforms`: rigid-prim pose, quaternion xyzw.
+`get_coms`: local COM/principal-frame pose; `get_inertias`: COM-centred
+matrix documented in rigid-prim axes. Contact `dt=1` returns Ns; normals,
+friction vectors, contact points and friction anchors are world-space.
+Friction anchors are separate from normal contact points. Shared count/start
+buffers are copied before the next getter. Sensor order body/jaw/knurl is
+mapped by full prim path to native order body/knurl/jaw, never by index.
+The official [tensor API](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/latest/extensions/runtime/source/omni.physics.tensors/docs/api/python.html)
+and [OpenUSD25.11 MassAPI](https://openusd.org/25.11/api/class_usd_physics_mass_a_p_i.html)
+were consulted; installed source settles this runtime's API contract.
+
+The final3→4s raw peaks reproduce R142: body/jaw .294638475rad/s,
+knurl1.910093188rad/s; linear peaks .0107640/.0124966/.0127691m/s in
+native order. All eight half-second native velocity checkpoints equal R142
+bit-for-bit, despite R142 being onGPU1. This does not establish complete
+trajectory identity or a GPU effect. Relative knurl angular speed and
+abs(qdot) differ at most4.22e-6rad/s over the entire run. Last-second
+qdot peaks are1.96257663rad/s and .01105734m/s. Jaw q stays near the
+upper end of its source[-.011507,0]m interval (last-second min−.00025179m,
+max5.64e-10m numerical overshoot); no material limit violation is inferred.
+
+Detailed normal/friction sums match aggregate pair impulses within
+1.485e-8Ns. Filtered sums equal independent net impulses exactly. Largest
+normal/friction point count per sensor is7/512; no truncation inferred.
+Only the three wrench-link↔table-body pairs are active; drawers, door,
+box and floor contribute none. Whole-wrench linear momentum increments
+match measured contact impulses plus gravity within8.88e-8Ns per component
+in the final second. This is a measured consistency residual, not a supplied
+or fitted expected contact impulse. All bench-link velocity components stay
+below3.76e-9m/s and1.37e-8rad/s; moving support cannot explain these peaks.
+
+A concrete window identifies contact re-excitation rather than autonomous
+bearing spin. Steps7311/7312 have zero external impulse and knurl qdot
+~3e-9rad/s. At7313, table normal impulses on body/knurl are
+.002214196/.008056999Ns; their tangential impulses are
+(−.000804332,−.000042339,0) and(.001538795,−.002587262,0)Ns.
+Body omega jumps .0445205→.2946385rad/s, knurl .0445205→1.9100932,
+knurl qdot becomes−1.9625766rad/s. At7314 qdot falls to−.55952;
+at7315, with no external contact impulse, it is−1.09e-7rad/s.
+Likewise jaw qdot peaks at6367 during body/knurl impacts with ZERO direct
+jaw impulse. Thus external contact and internal transmission coexist.
+These windows do not identify why impacts recur or prove a solver defect.
+
+Native-tensor kinetic-energy estimates at7312→7313 decrease
+3.43255e-5→1.61483e-5J while angular speeds increase: redistribution,
+not demonstrated net energy creation. Over the final second the midpoint
+normal/friction work estimates are−.0321711/+5.09783e-5J, while computed
+mechanical-energy change is+1.09897e-5J. This is NOT a closed energy
+balance: solved endpoint velocities/float32 positions do not expose TGS
+position-correction work, and the inertia-frame discrepancy below remains.
+Positive estimated friction work alone is not a causal injection proof.
+
+| Hypothesis | What R143 actually establishes |
+| --- | --- |
+| Support motion drives the burst | Ruled out at the measured support velocity scale; top/body motion is negligible. |
+| Autonomous free internal spin explains the whole failure | Insufficient: near-zero qdot is repeatedly re-excited on table impacts; body and jaw move too. No bearing-friction retuning justified. |
+| Wrong contact filtering/empty GPU callback stream | Not the measurement explanation: detailed, pair, net and momentum checks agree, all active partners identified. |
+| Source/native authoring mismatch | Mass, COM translations, inertia eigenvalues and joint limits/drive/friction values agree; principal-frame orientation needs separate verification. |
+| Table SDF/contact solve or articulation response causes recurring impacts | Remains open. Contact timing is localized, but no single parameter or source defect has been causally isolated. |
+
+An additional read-only source audit traverses instance proxies. Mesh local
+transforms are identity. Source MassAPI principalAxes for jaw and knurl are
+(wxyz)(.9880068,0,0,.15441042) and(.9890055,0,0,.14787865), whereas
+native get_coms returns identity rotations and get_inertias diagonal matrices.
+Their source diagonal inertias and COM translations match native values.
+Under the documented rigid-prim-frame contract these rotated anisotropic
+source tensors require checking more than eigenvalue equality. This is an
+observed authoring/readback discrepancy, NOT proof of which layer is wrong
+or of the contact failure's cause. Do not silently rotate/replace inertias.
+Next bounded work should independently verify this frame interpretation
+before adopting any correction. A matched analytic-support comparison, if
+then needed, must remain a negative diagnostic with original material/height
+matched; it cannot replace the ready bench in the product or waive acceptance.
+
+Immutable source/launch snapshot: `/home/mmv/isaac_lab_arena/issue3-contact-r143/`.
+`launch.sh` runs the pinned Python in remote tmux with900s bound,
+OMP/BLAS2, scoped PID/log/exit artifacts. Reproduce its exact command with a
+NEW prefix; do not overwrite original logs. Raw files stay outside Git:
+`/home/mmv/isaac_lab_arena/logs/issue3-contact1-r143.*`:
+
+- `.json` native/source metadata SHA256 `5fa6945c98f84144db843df157a20dc837b3cd03f8cedf535ad5f4f7c0ca2726`;
+- `.json.jsonl` every-substep trace SHA256 `e5fe2fcdb4c69b22a07cbd193e5de7738f0c9de80dee776a3720633c927f8533`;
+- `.json.audit.json` SHA256 `db1d38f0a2f7914c447a375e2382b4afe0190d171e1d910a8f43cb680d4d65dd`;
+- `.json.events.json` SHA256 `01938fc3bcf62a50f4664c5104444c4e24e4a8aed26108b55886207df5a4a859`;
+- `.source-frames-expanded.json`, `.match.json`, `.log/.exit/.start/.end`,
+  `.timeout.pid/.json.native.pid` retain source frames, checkpoints and lifecycle.
+
+Analysis helpers `audit-final.py`, `events.py`, `source-frames-expanded.py`
+and `match.py` are retained in the snapshot with hashes. Energy estimates
+are diagnostic, not acceptance gates. All owned processes957873/957874
+are terminal/absent, exit0, own tmux gone. All earlier failures/caches remain.
+Source107tests/9skips and syntax checks pass; no new scoring/reset/isolation
+logic is changed. Self-review is inline without children. Full native
+R134/R137 failures, independent QA/Review and scene/control AC remain open;
+card3 returns Ready with Build claim released, not QA/Done. No physics cure
+is claimed from this bounded observation.
