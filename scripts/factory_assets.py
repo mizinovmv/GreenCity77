@@ -176,6 +176,7 @@ def prepare(cache, audit, inspect=True):
             if len(record['inspection']['rigid_bodies']) > 1:
                 UsdPhysics.ArticulationRootAPI.Apply(stage.GetPrimAtPath('/Asset/Geometry/table_01_obj_00') if name == 'workbench' else root)
             if name == 'adjustable_wrench':
+                root.GetVariantSets().GetVariantSet('PhysX').SetVariantSelection('Enabled')
                 record['mass_frame_authoring'] = author_wrench_mass_frames(stage, '/Asset')
             stage.GetRootLayer().Save()
             record['prepared_sha256'] = hashlib.sha256(prepared.read_bytes()).hexdigest()

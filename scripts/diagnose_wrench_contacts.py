@@ -156,6 +156,10 @@ def main():
                     stream.flush()
                     print('CONTACT_STEP', step + 1, flush=True)
         print('CONTACT_OBSERVATION_COMPLETE acceptance_pass=False', flush=True)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        raise
     finally:
         app.close(exit_code=0 if sys.exc_info()[0] is None else 1)
 
