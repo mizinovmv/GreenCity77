@@ -633,3 +633,37 @@ All paths above are under `/home/mmv/isaac_lab_arena/logs/issue3-*`; source,
 prepared caches, failures and immutable snapshots remain outside Git. Build
 remains incomplete; #4/#6/#7 walking/pickup/release/full-episode work remains
 separate. No external access/human blocker, QA/Review/Done or merge is claimed.
+
+### R139/R140 result and engineering handoff
+
+Both matched two-env4s observers exit0 with acceptance_pass=false. R139 SDF256
+reproduces the hard-table failure: last1s peaks pliers.01605m/s/.74595rad/s,
+wrench.02212m/s/15.8751rad/s. R140 SDF1024 reduces the sampled table vertex
+error3.227→.693mm, but pliers.01804m/s/.51893rad/s and wrench
+.02577m/s/15.9129rad/s still fail. Loaded table contact normals are vertical
+in both cases; native signed table distances at these contacts are near2mm.
+The refinement improves this sampled geometric metric, not task dynamics,
+and is not adopted. Original source points/masses/inertias/joints/materials
+remain unchanged. These small observers cannot prove100env acceptance.
+R139 SHA256:90eaba427c21c82919d06134f15d4868ed230c7051ac6ca0952c079b1387cf50.
+R140 SHA256:c2c9afed9ac5fc8ea59170199a2a47477affddef06c24d7bdd232df05ff49e1e.
+
+**Remaining engineering:** source-faithful contact/articulation behavior on the
+hard workbench remains unstable; the exact underlying solver/contact mechanism
+is unresolved. The container additionally fails one whole-wrench post window,
+not only the earlier isolated knurl case. Strict motion gates remain binding.
+The observed failures are not missing runtime, source corruption or capacity
+overflow; SDF resolution alone does not fix them. Do not repeat Coulomb0,
+contact-last or SDF1024 as an established solution.
+
+**Diagnostics versus delivery:** the supervising user's ready Unitree/GR1
+reference diagnostic and Green single-object pickup steps are separate work.
+They simplify finding a supported control/integration path; neither substitutes
+for actual Green nor proves Scene3, four released tools or100complete episodes.
+The #4/#19 dependency restructuring belongs to the supervisor. This Builder
+owns the scene config and changes neither adapter nor release-ledger scope.
+
+At the user's workflow update, R134/R137/R139/R140 were already terminal:
+exit1/143/0/0 respectively. Fresh PID inspection finds no owned native job;
+GPUs return to282/431MiB. No job is cancelled or restarted after that update.
+All logs, source snapshots, caches and unsuccessful evidence are preserved.
