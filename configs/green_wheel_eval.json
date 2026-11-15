@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "training_seed": 20261116,
+  "heldout_seeds": [17029, 43029, 91029],
+  "episodes_per_seed": 1,
+  "segments": [
+    {"name": "stand", "seconds": 2.0, "vx": 0.0, "yaw": 0.0},
+    {"name": "forward", "seconds": 24.0, "vx": 0.5, "yaw": 0.0},
+    {"name": "backward", "seconds": 24.0, "vx": -0.5, "yaw": 0.0},
+    {"name": "left", "seconds": 4.0, "vx": 0.2, "yaw": 0.5},
+    {"name": "right", "seconds": 4.0, "vx": 0.2, "yaw": -0.5},
+    {"name": "stop", "seconds": 3.0, "vx": 0.0, "yaw": 0.0}
+  ],
+  "straight_displacement_m": 10.0,
+  "speed_rmse_m_s": 0.2,
+  "yaw_rmse_rad_s": 0.25,
+  "stop_speed_m_s": 0.1,
+  "stop_hold_s": 1.0,
+  "all_attempts_required": true,
+  "resume": "new episode only; no mid-contact PhysX replay claim"
+}
