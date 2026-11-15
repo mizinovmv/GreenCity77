@@ -7,12 +7,40 @@ from pathlib import Path
 import sys
 
 
+def replace_support(stage, mesh, top_points, height):
+    """Construct a diagnostic flat collider on the SAME bench rigid body before reset."""
+    import numpy as np
+    from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
+    points = np.asarray(top_points)
+    assert np.ptp(points[:, 2]) < 1e-7
+    low, high = points.min(0), points.max(0)
+    parent = mesh.GetParent()
+    assert parent.HasAPI(UsdPhysics.RigidBodyAPI)
+    material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial(materialPurpose='physics')
+    assert material
+    cube = UsdGeom.Cube.Define(stage, str(parent.GetPath()) + '/diagnostic_flat_support')
+    cube.CreateSizeAttr(1.)
+    cube.AddTranslateOp().Set(Gf.Vec3d(float((low[0] + high[0]) / 2),
+                                     float((low[1] + high[1]) / 2), float(height - .01)))
+    cube.AddScaleOp().Set(Gf.Vec3d(float(high[0] - low[0]), float(high[1] - low[1]), .02))
+    UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    original = PhysxSchema.PhysxCollisionAPI(mesh)
+    flat = PhysxSchema.PhysxCollisionAPI.Apply(cube.GetPrim())
+    flat.CreateContactOffsetAttr(original.GetContactOffsetAttr().Get())
+    flat.CreateRestOffsetAttr(original.GetRestOffsetAttr().Get())
+    UsdShade.MaterialBindingAPI.Apply(cube.GetPrim()).Bind(material, materialPurpose='physics')
+    UsdPhysics.CollisionAPI(mesh).CreateCollisionEnabledAttr(False)
+    return cube.GetPrim()
+
+
 def main():
     from isaaclab.app import AppLauncher
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--source-head', required=True)
+    parser.add_argument('--support', choices=['authored', 'analytic'], default='authored')
+    parser.add_argument('--matched-surface', help='Authored run metadata; required for analytic negative control')
     parser.set_defaults(num_envs=1, only_wrench=True)
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
@@ -26,7 +54,7 @@ def main():
         import isaaclab.sim as sim
         from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
         from isaaclab.sensors import ContactSensorCfg
-        from pxr import PhysxSchema, UsdPhysics
+        from pxr import Gf, PhysxSchema, UsdGeom, UsdPhysics, UsdShade
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from scenes.green_factory import make_scene, simulation_configuration
         project = Path(__file__).resolve().parents[1]
@@ -61,6 +89,30 @@ def main():
         simulation = sim.SimulationContext(simulation_configuration(args.device))
         scene = InteractiveScene(cfg)
         stage = sim.get_current_stage()
+        mesh = stage.GetPrimAtPath('/World/envs/env_0/workbench/Geometry/table_01_obj_00/table_01_mesh_00')
+        source_mesh = UsdGeom.Mesh(mesh)
+        # Independently inspected source face, not fitted to the motion trace.
+        face_index = 186824
+        counts = list(source_mesh.GetFaceVertexCountsAttr().Get())
+        start = sum(counts[:face_index])
+        indices = list(source_mesh.GetFaceVertexIndicesAttr().Get())[start:start + counts[face_index]]
+        top_points = np.asarray(source_mesh.GetPointsAttr().Get())[indices]
+        assert np.ptp(top_points[:, 2]) < 1e-7 and abs(top_points[0, 2] - .668312668800354) < 1e-7
+        source_height = float(top_points[0, 2])
+        control = {'kind': args.support, 'diagnostic_only': True, 'source_top_face': face_index,
+                   'source_top_points_local_m': top_points.tolist(), 'source_height_m': source_height}
+        active_support = mesh
+        if args.support == 'analytic':
+            assert args.matched_surface, 'analytic control requires measured authored surface'
+            certificate = json.loads(Path(args.matched_surface).read_text())
+            assert certificate['support_control']['kind'] == 'authored'
+            surface = certificate['support_control']['native_sdf_surface_local_m']
+            heights = np.asarray(surface)[:, 2]
+            assert np.ptp(heights) < 2e-5, 'authored SDF is not flat enough for matched control'
+            height = float(np.median(heights))
+            active_support = replace_support(stage, mesh, top_points, height)
+            control.update(matched_metadata_sha256=hashlib.sha256(Path(args.matched_surface).read_bytes()).hexdigest(),
+                           analytic_height_m=height, authored_surface_range_m=float(np.ptp(heights)))
         for prim in stage.Traverse():
             if prim.HasAPI(UsdPhysics.RigidBodyAPI) and any('/' + name + '/' in str(prim.GetPath()) for name in tools):
                 PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
@@ -75,6 +127,60 @@ def main():
         def array(value):
             return value.numpy().copy()
 
+        import omni.physx
+        import omni.physics.tensors as tensors
+        import warp as wp
+        transform = UsdGeom.XformCache().GetLocalToWorldTransform(mesh)
+        # Fixed grid covers the complete initial wrench footprint, below its initial geometry.
+        sample = np.array([[x, y, source_height] for x in np.linspace(-.17, .17, 5)
+                           for y in np.linspace(-.09, .09, 5)], dtype=np.float32)
+        if args.support == 'authored':
+            sdf_sim = tensors.create_simulation_view('warp')
+            sdf = sdf_sim.create_sdf_shape_view(str(mesh.GetPath()), len(sample))
+            assert sdf.count == 1
+            for _ in range(4):
+                values = array(sdf.get_sdf_and_gradients(wp.array(sample[None], device=args.device)))[0]
+                # Installed TACSL caller uses gradient xyz, distance last (api.py prose differs).
+                assert np.all(values[:, 2] > .99), 'SDF surface normal is not vertical'
+                sample[:, 2] -= values[:, 3] / values[:, 2]
+            control['native_sdf_surface_local_m'] = sample.tolist()
+            control['native_sdf_final_gradient_xyz_distance'] = array(sdf.get_sdf_and_gradients(
+                wp.array(sample[None], device=args.device)))[0].tolist()
+        else:
+            sample[:, 2] = control['analytic_height_m']
+        query = omni.physx.get_physx_scene_query_interface()
+        rays = []
+        for point in sample:
+            world = transform.Transform(Gf.Vec3d(*map(float, point)))
+            hit = query.raycast_closest((world[0], world[1], world[2] + .003), (0., 0., -1.), .01)
+            rays.append({k: list(v) if k in ['position', 'normal'] else v for k, v in hit.items()})
+        control['native_raycast'] = rays
+        control['active_collider'] = str(active_support.GetPath())
+        control['bench_colliders_enabled'] = {str(p.GetPath()): UsdPhysics.CollisionAPI(p).GetCollisionEnabledAttr().Get()
+            for p in stage.Traverse() if '/workbench/' in str(p.GetPath()) and p.HasAPI(UsdPhysics.CollisionAPI)}
+        control['initial_wrench_transforms'] = array(view.get_link_transforms()).tolist()
+        control['initial_wrench_velocities'] = array(view.get_link_velocities()).tolist()
+        control['native_shapes'] = {}
+        for name in ['adjustable_wrench', 'workbench']:
+            native = scene[name].root_view
+            control['native_shapes'][name] = {g: array(getattr(native, g)()).tolist() for g in (
+                'get_material_properties', 'get_contact_offsets', 'get_rest_offsets', 'get_masses', 'get_inertias', 'get_coms')}
+        control['physics_materials'] = {str(p.GetPath()): {a.GetName(): str(a.Get()) for a in p.GetAttributes()
+            if a.GetName().startswith(('physics:', 'physx'))} for p in stage.Traverse()
+            if p.HasAPI(UsdPhysics.MaterialAPI) and any('/' + n + '/' in str(p.GetPath())
+            for n in ['workbench', 'adjustable_wrench'])}
+        control['physics_binding'] = str(UsdShade.MaterialBindingAPI(active_support).ComputeBoundMaterial(materialPurpose='physics')[0].GetPath())
+        visual_points = []
+        xforms = UsdGeom.XformCache()
+        for prim in stage.Traverse():
+            if '/adjustable_wrench/' in str(prim.GetPath()) and prim.IsA(UsdGeom.Mesh):
+                matrix = xforms.GetLocalToWorldTransform(prim)
+                visual_points.extend([list(matrix.Transform(Gf.Vec3d(*map(float, p))))
+                                      for p in UsdGeom.Mesh(prim).GetPointsAttr().Get()])
+        visual_points = np.asarray(visual_points)
+        control['initial_visual_bounds_W_m'] = [visual_points.min(0).tolist(), visual_points.max(0).tolist()]
+        support_world = transform.Transform(Gf.Vec3d(0., 0., float(sample[:, 2].mean())))
+        control['initial_visual_support_gap_m'] = float(visual_points[:, 2].min() - support_world[2])
         properties = {getter: array(getattr(view, getter)()).tolist() for getter in (
             'get_masses', 'get_inertias', 'get_coms', 'get_dof_limits',
             'get_dof_friction_properties', 'get_dof_stiffnesses', 'get_dof_dampings',
@@ -95,6 +201,7 @@ def main():
                  'configs/factory_asset_sources.generated.json',
                  'configs/factory_contact_profile.generated.usda', 'scripts/diagnose_wrench_contacts.py']
         metadata = {'acceptance_pass': False, 'source_head': args.source_head,
+                    'support_control': control,
                     'source_sha256': {p: hashlib.sha256((project / p).read_bytes()).hexdigest() for p in paths},
                     'dt_s': dt, 'steps': round(4 / dt), 'body_names': wrench.body_names,
                     'joint_names': wrench.joint_names, 'native': properties,
