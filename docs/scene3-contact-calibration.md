@@ -912,3 +912,186 @@ logic is changed. Self-review is inline without children. Full native
 R134/R137 failures, independent QA/Review and scene/control AC remain open;
 card3 returns Ready with Build claim released, not QA/Done. No physics cure
 is claimed from this bounded observation.
+
+## Principal-frame dynamics witness and source-preserving correction R146/R147
+
+R143's discrepancy is now independently confirmed as a dynamics difference on
+this installed PhysX path, not merely a tensor readback convention. This is a
+bounded inertia test, not proof of the recurring-contact mechanism or scene AC.
+No SDK/dependency upgrade, material, friction, solver or joint retuning follows.
+
+Read the installed `omni.physics.tensors110.4.4` api.py again (SHA256
+`f881469dff4723167fa84046472ca923210c02774dda43dfe0b0809f12211f05`).
+Its `get_coms` contract is principal-frame pose in rigid-prim axes, xyzw;
+`get_inertias` is a COM-centred full matrix in rigid-prim axes, column-major;
+link velocities are world COM linear velocity and world angular velocity.
+Pure torques with `is_global=True` are world torques; no force/application-point
+moment enters this test. The [OpenUSD MassAPI contract](https://openusd.org/25.11/api/class_usd_physics_mass_a_p_i.html)
+defines principalAxes in the local prim frame and diagonalInertia in those axes.
+This is consistent with the [official tensor API](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/latest/extensions/runtime/source/omni.physics.tensors/docs/api/python.html);
+the installed source controls the exact version used here.
+
+`scripts/diagnose_inertia_frames.py` builds 18 separated diagnostic bodies:
+canonical positive anisotropic principal moments (2,3,4), source jaw moments,
+and source knurl moments, each with MassAPI on the rigid prim or its identity
+collision child, each under three independent world torque directions. Body
+world orientation is Euler xyz(17,-13,23) degrees; canonical principal rotation
+is z30 degrees. Source jaw/knurl use their actual COM, mass, moments and axes.
+Canonical collision geometry is only a diagnostic carrier, not an accepted
+SimReady replacement. Mass tensors are explicit, not inferred from this cube.
+All start at rest by construction. Initial diagnostic gravity is zero; bodies
+are separated, with no floor/support/contact. No pose/velocity writes occur
+in measurement. One small physical torque is applied for one0.5ms step,
+followed by20 unforced coasting steps. Canonical/isolated-body damping is zero;
+the original wrench's existing damping/joints remain unchanged.
+
+Let B be rigid-prim, P principal, W world. The independent source prediction is
+`I_W = R_W_B R_B_P diag(I_P) R_B_P^T R_W_B^T`, with quaternions converted from
+USD wxyz to xyzw exactly once and normalized by the rotation library.
+At rest, `I_W delta(omega_W) = torque_W dt`. Small rotation during this step is
+retained in the raw poses; its numerical effect is below the control residual.
+COM offsets do not add a moment under pure torque. Column-major tensor
+readbacks are transposed on reshape; no extra rotation by get_coms is applied
+to the documented rigid-prim-frame matrix.
+
+| Specimen | Source residual, mass on rigid prim | Source residual, mass on identity child | Native-tensor residual, child |
+| --- | ---: | ---: | ---: |
+| Canonical | 7.65e-7 | .235615 | 9.56e-7 |
+| Actual jaw properties | 5.75e-7 | .253509 | 3.94e-7 |
+| Actual knurl properties | 6.51e-7 | .00514030 | 4.58e-7 |
+
+Residual means `norm(I_W delta(omega)-torque dt)/norm(torque dt)`, maximum of
+three torque directions. Parent authoring preserves principal rotation;
+child authoring returns identity COM rotation/diagonal inertia and actually
+responds accordingly. Thus reinterpreting the same readback as a hidden
+principal-frame representation does not explain these measurements. The
+scope of the observation is this runtime and this identity-child authoring
+path, not a claim about all PhysX releases or all hierarchy configurations.
+
+The same process also loads the original source wrench articulation through
+`make_scene`, with no bench/box/support, at an initial free-flight pose. It
+applies a world torque(1e-6,2e-6,-1e-6)Nm to EACH native link, mapped by full
+path in native body/knurl/jaw order. Independent angular momentum about the
+instantaneous whole-wrench COM includes both each link's `I_W omega_W` and
+`(COM_link-COM_system) cross (mass v_COM_W)`. This avoids treating coupled
+joint response as independent-link acceleration or omitting orbital momentum.
+Internal joint impulses cancel in the total. First-step source-tensor residual
+before correction is .00721297; native-tensor residual is2.54047e-5.
+This independent impulse witness agrees with the isolated-body finding.
+
+The minimal correction is authoring-only: `factory_assets.author_wrench_mass_frames`
+copies the SAME explicit mass/COM/diagonalInertia/principalAxes from each
+jaw/knurl identity collision child onto its owning rigid prim in the prepared
+reference layer. Original child properties and raw package files remain intact.
+No inertia value is silently rotated or fitted. The helper requires SI units,
+one direct identity child with complete valid explicit properties, no existing
+parent MassAPI, and validates BOTH links before any write. Geometry, body
+transforms, joints/limits/drives and numerical/material profile are unchanged.
+Prepared source mass totals/dimensions remain identical; unsupported hierarchy
+or transforms are rejected instead of generalized speculatively.
+
+R147 runs the same native torque protocol with only this prepared-layer change.
+Original wrench mass and COM translations are bit-identical. Principal moments
+match within float32 precision; expected off-diagonal terms now appear, with
+jaw max tensor-component change1.93606e-6kg*m2. Native knurl/jaw COM rotations
+are xyzw(0,0,.14787865,.98900551)/(0,0,.15441044,.98800689), as authored.
+Source/native first-step angular-momentum residuals are2.52862e-5/2.52944e-5;
+maximum over21 steps is.000498233/.000498242. Existing wrench damping is
+retained, so coasting is not claimed to conserve momentum exactly. A native
+source-preservation regression (`max source residual < .001`) is red on R146
+and green on R147, with all rigid-prim analytic controls below1e-5.
+This proves the narrow source-fidelity correction, not a contact cure.
+
+`tests/test_wrench_mass_frames.py` is red for missing rigid-prim authoring and
+missing transform rejection with a no-op implementation, then green in the
+installed USD runtime:2tests. It checks exact original properties/transforms
+and joint values remain unchanged, and invalid second-link transform causes
+no partial first-link writes. Native torque A/B exercises the real serialization,
+source-spawner and backend rather than mocking their interpretation.
+A fresh prepared-layer reconstruction matches SHA256
+`78df6f7dbfef449e01f63c019bf9bf50e7d5ea1a4f3a6b0aaa304d7d5dd6116f`.
+Current audit therefore selects the new cache
+`/home/mmv/isaac_lab_arena/asset-cache/simready-7879e0e-inertia-r147`;
+old r104 cache remains preserved and is rejected by current prepared hash.
+
+Evidence stays outside Git. `/home/mmv/isaac_lab_arena/issue3-inertia-r146/`
+and `issue3-inertia-r147/` retain executed code/config/launch snapshots;
+`issue3-inertia-regression/` retains analysis/preparation helpers and red/green
+source logs. R146 is a development diagnostic snapshot based on4389b5c,
+identified by its executed script hash, not a claim that this new script was
+already in that commit. R147 executes4d7e267 with exact source-file manifests.
+Logs use `/home/mmv/isaac_lab_arena/logs/issue3-inertia-r{146,147}.*`, each
+with scoped timeout/Python PIDs, start/end, log and exit0. Raw JSON hashes:
+
+- R146 `.json`: `ede882a04d17297603e2c7cca255b4541f0d61473a46f089c58ec1995796981f`;
+- R147 `.json`: `cd19ca3ab6dd0e1c88021584864946f8cee63bf7dffc41881a9d4dadeafbc009`;
+- analysis helper: `5311a08d52c026932c15e9153f7eeb7e3893a9766a6239a9abab35ef460ea00f`;
+- R146 analysis JSON: `ac5f87be851e517aa2df4469016175d4d69c36c77042078883c69eefbe7b6237`;
+- R147 analysis JSON: `4a27ffa69221bb57e885c99f2ea452099dc0908d1f9894a60d4fd7e4ac6cfb6d`.
+
+R144/R145 are preserved failed diagnostic setup runs (NumPy frontend is
+unsupported with GPU pipelines); R146 switches only to Warp. R148's contact
+observer ended before trace output; its snapshot lacked the profile file
+needed by metadata hashing, which is sufficient to fail that path. Its
+traceback was not retained, so no sole exception cause or contact result
+is inferred. R149 repeats
+with that file and explicit traceback reporting. SSH banner timeouts during
+inspection were not treated as job exits and no duplicate jobs/tunnel changes
+were made. Runtime root VERSION3.0.0, package28.0.0 and Sim6.2.0.0 remain.
+The archive runtime lacks .git metadata, so revision verification is via the
+existing pinned installation provenance, not a fabricated git rev-parse result.
+
+
+### Source-faithful single-wrench contact follow-up R149
+
+R149 executes fc70e6e57d463b99537312e530c774a9c6b2c6a5 on physicalGPU0,
+using the original R143 one-wrench/bench scene, env0 origin(112.5,-112.5,0),
+0.5ms/64-4/contact profile and the corrected R147 prepared layer. All8000
+substeps/4s complete, exit0, `acceptance_pass=false`. Original native masses,
+DOF limits/frictions/stiffness/damping/armature/max force/max velocity match
+R143 exactly. COM translations remain unchanged; principal frames/full inertia
+now agree with source. No bearing retuning, contact/solver changes or state
+writes accompany this comparison.
+
+Last3→4s raw peaks in native body/knurl/jaw order are respectively
+v=(.0112649,.0121987,.0124743)m/s and
+w=(.301614,1.573263,.301614)rad/s. Peak absolute knurl/jaw qdot is
+1.6099565rad/s/.00906487m/s. The short scene still violates motion thresholds.
+The source-fidelity correction changes the trajectory but does NOT cure the
+contact failure; no100env batch or physics-acceptance claim follows. R134/R137
+remain binding historical failures and eventual same-head/profile100env
+24s/real-impulse/24s all-link/containment/support/ground/wake/reset/fidelity
+acceptance remains mandatory. Further work needs a new causal contact test on
+the source-faithful cache, not restored diagonal inertia or a friction grid.
+
+Executed snapshot `/home/mmv/isaac_lab_arena/issue3-inertia-r149/` and logs
+`/home/mmv/isaac_lab_arena/logs/issue3-inertia-r149.*` retain metadata,
+8000-line trace, audit, source manifest, scoped PIDs/log/exit/start/end.
+- `issue3-inertia-r149.json` SHA256 `fbfddced43ef9fac6502d9c71039e0afa99c701a923deb765386d2a1d6431b47`;
+- `issue3-inertia-r149.json.jsonl` SHA256 `05d27089d8ae4700d23b8ea1ce4adf31854ac1dbd4f9a2d5798f49584d7c32ea`;
+- `issue3-inertia-r149.json.audit.json` SHA256 `e9c2d1daa03e59a6c542daf60af4dba017f59b4323df1f6bc406b4f88b233d11`;
+
+The independent analysis is also rerun in the installed runtime by
+`issue3-inertia-regression/native-inertia-regression.py`: analytic controls
+pass, R146 source-tensor criterion fails as expected, R147 passes. Local NumPy
+and remote NumPy differ in last floating-point digits only; original local
+analysis copies listed above remain in `issue3-inertia-regression/`. Remote
+recomputed `.json.analysis.json` hashes and native regression helper hash:
+- `issue3-inertia-r146.json.analysis.json` SHA256 `01f975b88985c617e370f6cbb2a4a11ae47a9547c1cf3279400f6c56ad13161b`;
+- `issue3-inertia-r147.json.analysis.json` SHA256 `2cd4dd8e6622e541ca6c892199290b3f9b9b4a2165b0fd47e43af32c0bbc1d07`;
+- `native-inertia-regression.py` SHA256 `65b18897b7d9667ae2913e0209bb82d09720f496b86e410a238222c88d89f923`;
+
+Final lifecycle inspection: all owned R144/R145/R146/R147/R148/R149 timeout
+and Python PIDs are absent; own tmux sessions are gone; R146/R147/R149 exit0,
+failed setup artifacts retained. GPU0/1 memory282/431MiB,33GiB free. Source
+109tests pass locally with11skips;2new USD tests pass on mlrig without skips.
+All PR Python/JSON syntax, required launcher/prepare/config checks and diff
+check pass. Inline self-review (no child agents): Standards finds no new
+blocking defect; Spec confirms only the bounded inertia correction, with
+factory acceptance still unfulfilled. No independent QA/Review is claimed.
+Build remains WIP-PARTIAL, card3 returns Ready with claim released after
+publication; not QA/Done. No other module's work or unrelated process/tunnel
+was changed. Pinned Arena author-environment informed the composition/runtime
+boundary; existing make_scene/spawner and native tensors were reused. A small
+custom torque witness was necessary because placement/Object Control Runner
+does not distinguish principal-frame readback semantics from inertial response.

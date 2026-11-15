@@ -61,6 +61,16 @@ hole certificate используется только при идентично
 Raw source/cache: `/home/mmv/isaac_lab_arena/asset-cache/simready-7879e0e`.
 Новый небольшой prepared cache `simready-7879e0e-halfms-r104` ссылается на те
 же raw package directories; старые prepared layers и failures сохранены.
+После native torque A/B R146/R147 текущий prepared cache —
+`simready-7879e0e-inertia-r147`. В нём явные source mass/COM/diagonalInertia/
+principalAxes jaw и knurl дополнительно authored на owning rigid prim:
+установленный PhysX path (omni.physics.tensors110.4.4) теряет child
+principalAxes в измеренной динамике.
+Полный исходный физический тензор сохранён; meshes, joints и contact profile
+не меняются. `factory_assets.py` воспроизводит исправленный layer SHA256
+`78df6f7dbfef449e01f63c019bf9bf50e7d5ea1a4f3a6b0aaa304d7d5dd6116f`.
+Старый cache теперь отклоняется current audit hash; raw source не менялся.
+Это исправление source fidelity, не доказательство устранения contact failure.
 Witness logs/snapshots: `/home/mmv/isaac_lab_arena/logs/issue3-*`.
 GPU contact evidence — native tensors отдельно для каждого rigid link;
 пустой CPU event stream на GPU не означает отсутствие контактов.
