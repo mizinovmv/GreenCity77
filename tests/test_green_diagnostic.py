@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from green_diagnostic.evidence import compare_neighbors, contact_envs, batch_result
+from green_diagnostic.evidence import compare_neighbors, batch_result
 
 
 class DiagnosticBehavior(unittest.TestCase):
@@ -16,11 +16,6 @@ class DiagnosticBehavior(unittest.TestCase):
         after['actions'][2, 1] = 1
         after['clock'] += 1
         self.assertFalse(compare_neighbors(before, after, 0)['pass'])
-
-    def test_native_pair_classification_uses_entire_environment_index(self):
-        self.assertEqual(contact_envs('/World/envs/env_1/Robot/foot', '/World/ground'), [1])
-        self.assertEqual(contact_envs('/World/envs/env_1/Robot/a', '/World/envs/env_10/Robot/b'), [1, 10])
-        self.assertEqual(contact_envs('/World/envs/env_1/Robot/a', '/World/envs/env_1/Robot/b'), [1])
 
     def test_batch_keeps_failed_rows_in_denominator(self):
         result = batch_result([{'walking_success': True}, {'walking_success': False}], 2)

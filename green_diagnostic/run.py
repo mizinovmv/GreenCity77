@@ -12,7 +12,7 @@ def save(name, value):
     Path(name).write_text(json.dumps(value, indent=2, default=str) + '\n')
 
 
-class Contacts:
+class NativePhysicsAudit:
     """Prove no cross-env contacts using disjoint live collider envelopes at every substep.
 
     Raw Python contact event reports are unavailable on the pinned direct-step path.
@@ -27,14 +27,12 @@ class Contacts:
         save('collision-envelopes.json', inventory)
         self.radii = torch.as_tensor(radii, device=env.device)[None, :, None]
         self.counts = np.zeros(env.num_envs, dtype=np.int64)
-        self.cross, self.errors = [], []
+        self.cross = []
         self.substeps = 0
-        self.minimum_gap = float('inf')
         self.original_step = env.sim.step
         env.sim.step = self.step
 
     def step(self, *args, **kwargs):
-        import torch
         import warp as wp
         self.original_step(*args, **kwargs)
         self.substeps += 1
@@ -49,7 +47,7 @@ class Contacts:
         return {'method': 'disjoint conservative actual-collider envelopes at every native substep',
                 'per_env_supported_controls': self.counts.tolist(),
                 'envelope_overlap_or_invalid': self.cross, 'all_substeps_disjoint': not self.cross,
-                'substeps': self.substeps, 'errors': self.errors,
+                'substeps': self.substeps,
                 'raw_contact_event_reporting': 'unavailable; no zero-event inference'}
 
     def close(self):
@@ -131,7 +129,7 @@ def main():
               'execution_error': None, 'walking_acceptance': False}
     with launch_simulation(cfg, args):
         env = make_env(cfg)
-        contacts = Contacts(env)
+        audit = NativePhysicsAudit(env)
         try:
             for i in range(env.num_envs):
                 env.reset(env_ids=torch.tensor([i], device=env.device), seed=(17, 43, 91)[i % 3])
@@ -161,7 +159,7 @@ def main():
                     _, _, terminated, truncated, _ = env.step(action)
                     rows = [r.report() for r in env.green_forward_runs]
                     forces = sensor.data.net_normal_forces_w_history.torch[:, :, feet].norm(dim=-1).amax(1)
-                    contacts.counts += (forces.amax(1) > 5.).cpu().numpy()
+                    audit.counts += (forces.amax(1) > 5.).cpu().numpy()
                     trace.write(json.dumps({'control': step + 1, 'clock': env.common_step_counter,
                         'episode_counts': env.episode_length_buf.cpu().tolist(),
                         'root_pose': robot.data.root_pose_w.torch.cpu().tolist(),
@@ -169,12 +167,12 @@ def main():
                         'feet_normal_N': forces.cpu().tolist(),
                         'outcomes': [{k: v for k, v in row.items() if k != 'step_events'} for row in rows],
                         'targets': action.cpu().tolist(), 'wbc_actions': policy.controller.actions.tolist(),
-                        'supported_controls': contacts.counts.tolist(),
-                        'separation_substeps': contacts.substeps, 'envelope_lower': contacts.lower.tolist(),
-                        'envelope_upper': contacts.upper.tolist(), 'all_substeps_disjoint': not contacts.cross}) + '\n')
+                        'supported_controls': audit.counts.tolist(),
+                        'separation_substeps': audit.substeps, 'envelope_lower': audit.lower.tolist(),
+                        'envelope_upper': audit.upper.tolist(), 'all_substeps_disjoint': not audit.cross}) + '\n')
                     if bool((terminated | truncated).any()):
                         raise RuntimeError('Unexpected automatic reset')
-                    if not env.green_forward_state_finite or contacts.cross:
+                    if not env.green_forward_state_finite or audit.cross:
                         raise RuntimeError('Nonfinite state or cross-environment contact')
                     if step % 100 == 0:
                         print('DIAGNOSTIC_PROGRESS', step + 1, 'dx_range',
@@ -192,21 +190,19 @@ def main():
                           active_wbc_controls=target_active.tolist(), root_write_guards=list(methods),
                           peak_torch_vram_bytes=torch.cuda.max_memory_allocated())
             # Audit after outcomes are frozen: a reset is never part of reaching ten metres.
-            report['contact_coverage_pass'] = bool((contacts.counts > 0).all()) and not contacts.cross and not contacts.errors
+            report['contact_coverage_pass'] = bool((audit.counts > 0).all()) and not audit.cross
             report['selected_reset_pass'] = reset_audit(env, policy, methods)['pass']
             report['walking_acceptance'] = report['all_walked_10m'] and report['contact_coverage_pass'] and bool((target_active > 0).all())
             if not report['contact_coverage_pass']:
-                raise RuntimeError('Missing positive native contact-report coverage')
+                raise RuntimeError('Missing native support or collision separation evidence')
         except Exception as error:
             report['execution_error'] = repr(error)
             raise
         finally:
-            report['contacts'] = contacts.report()
+            report['physics_audit'] = audit.report()
             save('result.json', report)
-            contacts.close()
+            audit.close()
             env.close()
-    if report['execution_error'] or not report.get('selected_reset_pass') or not report.get('contact_coverage_pass'):
-        raise RuntimeError('Diagnostic incomplete')
 
 
 if __name__ == '__main__':

@@ -1,5 +1,4 @@
 """Audit native snapshots and retain the full batch denominator."""
-import re
 import numpy as np
 
 
@@ -14,11 +13,6 @@ def compare_neighbors(before, after, selected):
             value, actual = np.delete(value, selected, axis=0), np.delete(actual, selected, axis=0)
         errors[name] = float(np.max(np.abs(value - actual), initial=0))
     return {'pass': all(v == 0 for v in errors.values()), 'max_errors': errors}
-
-
-def contact_envs(actor0, actor1):
-    return sorted({int(m.group(1)) for path in (actor0, actor1)
-                   if (m := re.search(r'/envs/env_(\d+)/', path))})
 
 
 def batch_result(rows, expected):

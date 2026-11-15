@@ -4,12 +4,12 @@ import numpy as np
 
 def collision_radii(robot):
     from isaaclab.sim.utils import get_current_stage
-    from pxr import UsdGeom, UsdPhysics
+    from pxr import Usd, UsdGeom, UsdPhysics
     stage = get_current_stage()
     cache = UsdGeom.BBoxCache(0., ['default', 'proxy', 'render', 'guide'], False, True)
     radii = np.zeros(robot.num_bodies)
     colliders = {}
-    for prim in stage.Traverse():
+    for prim in Usd.PrimRange.Stage(stage, Usd.TraverseInstanceProxies()):
         if not str(prim.GetPath()).startswith('/World/envs/env_0/Robot/') or not prim.HasAPI(UsdPhysics.CollisionAPI):
             continue
         body = prim
@@ -24,6 +24,12 @@ def collision_radii(robot):
         index = robot.body_names.index(body.GetName())
         radii[index] = max(radii[index], radius)
         colliders[str(prim.GetPath())] = {'body': body.GetName(), 'radius_m': radius}
+    from green_arena.inputs import load_inputs
+    source = load_inputs()
+    expected = {link.get('name'): len(link.findall('collision')) for link in source.findall('link') if link.findall('collision')}
+    observed = {name: sum(row['body'] == name for row in colliders.values()) for name in expected}
+    if expected != observed:
+        raise RuntimeError(f'Incomplete actual collision inventory: {expected} != {observed}')
     if not colliders or not np.isfinite(radii).all():
         raise RuntimeError('Actual collision envelope inventory missing')
     # Inflate by measured native contact offsets, plus 1cm for convex cooking tolerances.
