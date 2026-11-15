@@ -1,0 +1,164 @@
+"""Observe one authored wrench and bench at every substep; never acceptance."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def main():
+    from isaaclab.app import AppLauncher
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cache', required=True)
+    parser.add_argument('--output', required=True)
+    parser.add_argument('--source-head', required=True)
+    parser.set_defaults(num_envs=1, only_wrench=True)
+    AppLauncher.add_app_launcher_args(parser)
+    args = parser.parse_args()
+    args.multi_gpu = False
+    Path(args.output + '.native.pid').write_text(str(os.getpid()))
+    app = AppLauncher(args).app
+    try:
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+        import torch
+        import isaaclab.sim as sim
+        from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
+        from isaaclab.sensors import ContactSensorCfg
+        from pxr import PhysxSchema, UsdPhysics
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from scenes.green_factory import make_scene, simulation_configuration
+        project = Path(__file__).resolve().parents[1]
+        config = json.loads((project / 'configs/green_factory_collect.json').read_text())
+        audit = json.loads((project / 'configs/factory_asset_sources.generated.json').read_text())
+        description = make_scene(args.cache)
+        tools = ['adjustable_wrench'] if args.only_wrench else config['task']['objects']
+        # Initial construction only: env0 matches the accepted 100-env grid's origin.
+        shift = {1: (112.5, -112.5, 0), 2: (100, -112.5, 0), 100: (0, 0, 0)}[args.num_envs]
+        cfg = InteractiveSceneCfg(num_envs=args.num_envs, env_spacing=25., replicate_physics=False)
+        for name, item in description.assets.items():
+            if name in config['task']['objects'] and name not in tools:
+                continue
+            if item.initial_pose is not None:
+                item.set_initial_pose(item.initial_pose.translate(shift))
+            setattr(cfg, name, item.object_cfg)
+        filter_paths = ['{ENV_REGEX_NS}/workbench' + raw.removeprefix('/RootNode')
+                        for raw in audit['assets']['workbench']['inspection']['rigid_bodies']]
+        filter_paths += ['{ENV_REGEX_NS}/crate' + raw.removeprefix('/RootNode')
+                         for raw in audit['assets']['crate']['inspection']['rigid_bodies']]
+        filter_paths += ['{ENV_REGEX_NS}/floor/geometry/mesh']
+        sensors = {}
+        for name in tools:
+            sensors[name] = []
+            for index, raw in enumerate(audit['assets'][name]['inspection']['rigid_bodies']):
+                key = f'contact_{name}_{index}'
+                sensors[name].append(key)
+                setattr(cfg, key, ContactSensorCfg(
+                    prim_path='{ENV_REGEX_NS}/' + name + raw.removeprefix('/RootNode'),
+                    filter_prim_paths_expr=filter_paths,
+                    update_period=0., track_contact_points=True, max_contact_data_count_per_prim=512))
+        simulation = sim.SimulationContext(simulation_configuration(args.device))
+        scene = InteractiveScene(cfg)
+        stage = sim.get_current_stage()
+        for prim in stage.Traverse():
+            if prim.HasAPI(UsdPhysics.RigidBodyAPI) and any('/' + name + '/' in str(prim.GetPath()) for name in tools):
+                PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.)
+        simulation.reset()
+        dt = config['runtime']['physics_dt_s']
+        scene.update(dt)
+        origin = scene.env_origins[0] + torch.tensor(shift, device=args.device)
+        assert torch.equal(origin, torch.tensor([112.5, -112.5, 0.], device=args.device)), origin
+        wrench = scene['adjustable_wrench']
+        view = wrench.root_view
+
+        def array(value):
+            return value.numpy().copy()
+
+        properties = {getter: array(getattr(view, getter)()).tolist() for getter in (
+            'get_masses', 'get_inertias', 'get_coms', 'get_dof_limits',
+            'get_dof_friction_properties', 'get_dof_stiffnesses', 'get_dof_dampings',
+            'get_dof_armatures', 'get_dof_max_forces', 'get_dof_max_velocities')}
+        # Native inertia is COM-centred in rigid-prim axes, not principal axes.
+        masses = np.asarray(properties['get_masses'])[0]
+        inertias = np.asarray(properties['get_inertias'])[0].reshape(-1, 3, 3).transpose(0, 2, 1)
+        com_local = np.asarray(properties['get_coms'])[0, :, :3]
+        pairs = {}
+        for key in sensors['adjustable_wrench']:
+            contact = scene[key].contact_view
+            pairs[key] = {'sensor_paths': contact.sensor_paths, 'filter_paths': contact.filter_paths}
+        attrs = {str(p.GetPath()): {a.GetName(): str(a.Get()) for a in p.GetAttributes()
+                 if a.GetName().startswith(('physics:', 'physx'))}
+                 for p in stage.Traverse() if any('/' + n + '/' in str(p.GetPath())
+                 for n in ['adjustable_wrench', 'workbench'])}
+        paths = ['scenes/green_factory.py', 'configs/green_factory_collect.json',
+                 'configs/factory_asset_sources.generated.json',
+                 'configs/factory_contact_profile.generated.usda', 'scripts/diagnose_wrench_contacts.py']
+        metadata = {'acceptance_pass': False, 'source_head': args.source_head,
+                    'source_sha256': {p: hashlib.sha256((project / p).read_bytes()).hexdigest() for p in paths},
+                    'dt_s': dt, 'steps': round(4 / dt), 'body_names': wrench.body_names,
+                    'joint_names': wrench.joint_names, 'native': properties,
+                    'pair_paths': pairs, 'composed_physics_attributes': attrs,
+                    'source_inspection': audit['assets']['adjustable_wrench']['inspection'],
+                    'units': 'SI; poses xyzw; impulses Ns world; inertia rigid-prim frame at COM; qdot rad/s or m/s',
+                    'gpu_uuid': os.environ.get('CUDA_VISIBLE_DEVICES'),
+                    'scene_attributes': {str(p.GetPath()): {a.GetName(): str(a.Get()) for a in p.GetAttributes()}
+                                         for p in stage.Traverse() if p.IsA(UsdPhysics.Scene)}}
+        Path(args.output).write_text(json.dumps(metadata, indent=2) + '\n')
+        with open(args.output + '.jsonl', 'x') as stream:
+            for step in range(round(4 / dt)):
+                simulation.step(render=False)
+                scene.update(dt)
+                transforms = array(view.get_link_transforms())[0]
+                velocity = array(view.get_link_velocities())[0]
+                rotation = Rotation.from_quat(transforms[:, 3:]).as_matrix()
+                com_W = transforms[:, :3] + np.einsum('nij,nj->ni', rotation, com_local)
+                omega_B = np.einsum('nji,nj->ni', rotation, velocity[:, 3:])
+                kinetic = .5 * masses * np.sum(velocity[:, :3] ** 2, axis=-1)
+                kinetic += .5 * np.einsum('ni,nij,nj->n', omega_B, inertias, omega_B)
+                record = {'step': step + 1, 'pose_W_xyzw': transforms.tolist(),
+                          'com_W_m': com_W.tolist(), 'velocity_W': velocity.tolist(),
+                          'q': array(view.get_dof_positions())[0].tolist(),
+                          'qdot': array(view.get_dof_velocities())[0].tolist(),
+                          'kinetic_J': kinetic.tolist(),
+                          'potential_J': (masses * 9.81 * com_W[:, 2]).tolist(),
+                          'support_pose': array(scene['workbench'].root_view.get_link_transforms())[0].tolist(),
+                          'support_velocity': array(scene['workbench'].root_view.get_link_velocities())[0].tolist(),
+                          'support_qdot': array(scene['workbench'].root_view.get_dof_velocities())[0].tolist(),
+                          'contacts': {}}
+                for key in sensors['adjustable_wrench']:
+                    contact = scene[key].contact_view
+                    # Copy before the next getter: normal/friction share count/start buffers.
+                    normal, points, directions, separation, counts, starts = map(array, contact.get_normal_contact_data(dt=1.))
+                    friction, anchors, fcounts, fstarts = map(array, contact.get_friction_contact_data(dt=1.))
+                    normal_matrix = array(contact.get_normal_contact_force_matrix(dt=1.))[0]
+                    friction_matrix = array(contact.get_friction_contact_force_matrix(dt=1.))[0]
+                    item = {'normal_impulse_W': normal_matrix.tolist(),
+                            'friction_impulse_W': friction_matrix.tolist(),
+                            'net_normal_impulse_W': array(contact.get_net_normal_contact_forces(dt=1.)).tolist(),
+                            'net_friction_impulse_W': array(contact.get_net_friction_contact_forces(dt=1.)).tolist(),
+                            'pairs': []}
+                    for pair in range(contact.filter_count):
+                        count, start = int(counts[0, pair]), int(starts[0, pair])
+                        fcount, fstart = int(fcounts[0, pair]), int(fstarts[0, pair])
+                        assert start + count <= len(normal) and fstart + fcount <= len(friction)
+                        if count or fcount:
+                            item['pairs'].append({'filter': pair,
+                                'normal_Ns': normal[start:start + count].tolist(),
+                                'point_W_m': points[start:start + count].tolist(),
+                                'normal_W': directions[start:start + count].tolist(),
+                                'separation_m': separation[start:start + count].tolist(),
+                                'friction_Ns_W': friction[fstart:fstart + fcount].tolist(),
+                                'anchor_W_m': anchors[fstart:fstart + fcount].tolist()})
+                    record['contacts'][key] = item
+                stream.write(json.dumps(record, separators=(',', ':')) + '\n')
+                if (step + 1) % 1000 == 0:
+                    stream.flush()
+                    print('CONTACT_STEP', step + 1, flush=True)
+        print('CONTACT_OBSERVATION_COMPLETE acceptance_pass=False', flush=True)
+    finally:
+        app.close(exit_code=0 if sys.exc_info()[0] is None else 1)
+
+
+if __name__ == '__main__':
+    main()
