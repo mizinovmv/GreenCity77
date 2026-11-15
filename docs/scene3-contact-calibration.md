@@ -667,3 +667,11 @@ At the user's workflow update, R134/R137/R139/R140 were already terminal:
 exit1/143/0/0 respectively. Fresh PID inspection finds no owned native job;
 GPUs return to282/431MiB. No job is cancelled or restarted after that update.
 All logs, source snapshots, caches and unsuccessful evidence are preserved.
+
+Refreshed #3 plan was read after the supervisor board refresh. #25 owns the
+minimal reference/100GreenWBC diagnostic; #26 owns one-mallet physical pickup.
+Scene3 thresholds/scope remain unchanged. The executable reuse whitelist and
+canonical task spec now explicitly include the authorized existing Green WBC;
+box_cardboard_open_a01 and the six pinned asset roots remain unchanged. This
+metadata/documentation sync changes no numerical physics parameter and provides
+no additional runtime acceptance.

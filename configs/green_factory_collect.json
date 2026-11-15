@@ -24,7 +24,11 @@
     "reuse_from_old_project": [
       "robot geometry",
       "joint definitions",
-      "inertial properties"
+      "inertial properties",
+      "authorized Green WBC controller",
+      "authorized Green WBC weights",
+      "authorized Green WBC configuration",
+      "authorized Green WBC joint/observation mappings"
     ],
     "floating_base": true
   },

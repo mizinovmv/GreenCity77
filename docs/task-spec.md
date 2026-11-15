@@ -40,8 +40,19 @@ teleportation or scripted attachment, independent resets, and evidence of 100
 active environments with per-env outcomes. SimReady profile metadata and static
 source tests do not establish successful simulation or control.
 
-Only the Green robot assets may come from the old project. Source assets,
-heavy caches, weights and runtime outputs remain outside Git. Scene Build #3
+The old project may supply Green robot geometry, joints and inertial properties.
+The user's 2026-11-14 authorization also permits the existing Green WBC controller,
+weights, configuration and joint/observation mappings. Old scenes and runtimes
+must not be reused. Source assets, heavy caches, weights and runtime outputs
+remain outside Git. Scene Build #3
 updates the executable task config and PR #8 to match this document; it must
 remove old YCB/Arena-object references from the final implementation. Robot
 preparation #10 is independent of this object-set change.
+
+The simplified implementation path uses ready Arena Unitree/GR1 examples as
+reference diagnostics in [#25](https://github.com/mizinovmv/isaac-lab-arena/issues/25),
+including a minimal stage with 100 Green environments driven by WBC. Physical pickup of one rubber mallet
+by Green is tracked in [#26](https://github.com/mizinovmv/isaac-lab-arena/issues/26).
+These stages provide diagnostics and integration milestones; final acceptance
+still requires actual Green, the 10-metre walk, all four physically collected,
+released and settled tools, and 100 complete parallel factory episodes.

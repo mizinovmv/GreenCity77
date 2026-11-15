@@ -6,9 +6,10 @@ simulations: walk 10 metres, then collect a rubber mallet, combination pliers, P
 screwdriver and adjustable wrench into an open collection crate. Collection order is unrestricted. All four must remain
 released and settled inside the crate at completion.
 
-Only robot assets (geometry, joints, inertial properties) may be reused from
+Robot assets (geometry, joints, inertial properties) may be reused from
 `/home/mmv/dev/mmv-green-robotics/green_challenge_sim/assets/green_open_source`.
-Do not reuse old scenes, policies or runtime. Do not substitute another robot,
+The user also authorizes the existing Green WBC controller, weights, configuration
+and joint/observation mappings. Do not reuse old scenes, runtimes or other policies. Do not substitute another robot,
 a combination wrench, random actions, root teleportation, object teleportation,
 or scripted attachment for the requested physical walking and collection.
 
