@@ -32,7 +32,7 @@ class DiagnosticSupportTests(unittest.TestCase):
         self.assertTrue(UsdPhysics.CollisionAPI(other).GetCollisionEnabledAttr().Get())
         self.assertTrue(UsdPhysics.CollisionAPI(flat).GetCollisionEnabledAttr().Get())
         self.assertEqual(flat.GetParent(), body.GetPrim())
-        self.assertEqual(UsdShade.MaterialBindingAPI(flat).ComputeBoundMaterial(materialPurpose='physics')[0], material)
+        self.assertEqual(UsdShade.MaterialBindingAPI(flat).ComputeBoundMaterial(materialPurpose='physics')[0].GetPath(), material.GetPath())
         self.assertEqual(PhysxSchema.PhysxCollisionAPI(flat).GetContactOffsetAttr().Get(), contact.GetContactOffsetAttr().Get())
         self.assertEqual(PhysxSchema.PhysxCollisionAPI(flat).GetRestOffsetAttr().Get(), contact.GetRestOffsetAttr().Get())
         self.assertEqual(before, {a.GetName(): a.Get() for a in body.GetPrim().GetAttributes()})
