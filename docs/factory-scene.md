@@ -79,3 +79,13 @@ GPU contact evidence — native tensors отдельно для каждого r
 r51/r78/r95/r97/r101, r87 damping calibration, r93/r94 geometry evidence,
 r103/r104 сравнение. Полные Green walking/grasp/release episodes остаются
 отдельной интеграцией. QA/Review и100-env physical acceptance обязательны.
+
+
+Matched support diagnostics R150/R152 keep the corrected R147 inertia cache:
+original workbench and analytic negative-control support both fail short-window
+settling. R153 changes only pair friction mixing to min in the analytic case and
+meets that short motion window, showing contact-law sensitivity, not a justified
+source-material correction. Analytic support/min mixing are diagnostic-only and
+are not used by this scene. Full100env physics remains unaccepted; reproduction,
+condition matching, raw hashes and limitations are in
+[contact calibration](scene3-contact-calibration.md#matched-support-negative-control-r150r152-not-an-asset-replacement).

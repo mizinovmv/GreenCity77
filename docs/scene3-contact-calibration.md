@@ -1095,3 +1095,220 @@ was changed. Pinned Arena author-environment informed the composition/runtime
 boundary; existing make_scene/spawner and native tensors were reused. A small
 custom torque witness was necessary because placement/Object Control Runner
 does not distinguish principal-frame readback semantics from inertial response.
+
+
+## Matched support negative control R150/R152 (not an asset replacement)
+
+The requested one-wrench support A/B now uses the corrected R147 cache,
+physical GPU0 UUID60a2d9e3-3053-f72f-5467-c694faca4de3, world origin
+(112.5,-112.5,0), original initial wrench pose, materials, joints and contact
+profile, dt0.5ms,64/4 iterations,8000steps/4s. `make_scene` and the existing
+`diagnose_wrench_contacts.py` observer are reused. Neither placement nor Object
+Control Runner answers the contact-manifold question, so this is a small
+extension of the existing observer, not a new simulation framework.
+Pinned Arena AGENTS/README/author-environment and installed110.4.4 tensor and
+USD schema sources were read before implementation. Native execution remains
+in the existing authorized uv environment, without reinstall/SDK upgrades.
+
+A is the original ready workbench. B disables ONLY its main table mesh collider
+at initial construction and adds a diagnostic analytic cuboid under the SAME
+fixed table rigid prim. All other bench colliders, articulation, visuals, scene
+objects and source files remain. The cuboid's XY footprint comes from original
+mesh face186824, the independently inspected planar tabletop; its bottom is20mm
+below the top, away from the wrench. It inherits exactly the original physics
+material (painted black metal, despite the top's wood visual), with identical
+contact/rest offsets. B is NEVER the accepted bench, cache or product scene.
+
+Independent source-triangle intersections at six footprint locations find top
+z=.668312668800354m, bottom=.6402695178985596m and vertical top normal.
+The actual native SDF is additionally queried on a5x5 grid covering the complete
+initial wrench projection. All sampled gradients are(0,0,1); after four bounded
+local-z corrections all sampled heights are.6683055758476257m. B is constructed
+at that measured height, not an arbitrary plane pose. The final SDF distance
+residual is about-4.05micrometres, so the measurement does NOT establish an exact
+zero surface to submicrometre precision or certify the entire tabletop.
+Initial full-visual minimum to measured-support gap is identical A/B:
+.005007401108968912m. Native initial wrench poses and velocities are bit-identical.
+
+The installed tensor api.py prose says SDF then gradient; its actual maintained
+TACSL caller uses gradient xyz then distance. The measured vertical gradient,
+distance sign and bounded surface query agree with that caller. Raw samples and
+results are retained, rather than hiding this version-specific contract mismatch.
+Scene queries are disabled by the unchanged production scene configuration:
+all raycast requests return hit=false in BOTH runs. These raycasts are NOT a
+collision-fidelity or no-contact proof, and scene-query settings were not changed.
+The evidence for actual contact is the native contact stream; SDF queries and
+analytic construction bound the independent initial surface match.
+
+Both runs complete exit0 with `acceptance_pass=false`. R150 trace SHA256 equals
+R149 exactly: added observation did not alter the original trajectory. A/B's
+five executed runtime-file hashes match each other. A executes eec7f03; B
+a01a3b3, whose only difference is a USD-wrapper comparison in the guard test.
+Native wrench mass/full inertia/COM and every joint getter are identical.
+Native bench mass/inertia/COM also remain identical. B's shape getters include
+the disabled original shape plus the new same-material shape: seven entries
+instead of six, NOT an unexplained changed coefficient. The added tuple is
+(.5,.40000000596,.15000000596), with offsets(.002000000095,.001000000047).
+Other shape properties match after accounting for that extra entry. Source
+material attributes and physics scene settings are identical.
+
+| Native last3–4s peak | A: authored support | B: analytic negative control |
+| --- | ---: | ---: |
+| Body v m/s | .011264887 | .034620028 |
+| Knurl v m/s | .012198668 | .032290370 |
+| Jaw v m/s | .012474291 | .055278770 |
+| Body/jaw omega rad/s | .301613903 | 4.487506195 |
+| Knurl omega rad/s | 1.573263179 | 4.631970244 |
+| Knurl absolute qdot rad/s | 1.609956503 | 4.869231224 |
+| Jaw absolute qdot m/s | .009064873 | .040896498 |
+
+Only filter0 (the table rigid body) carries nonzero impulses in either run.
+All other bench links/crate/ground filters are zero; net minus filtered impulse
+is exactly zero. Detailed normal-plus-friction impulses agree with aggregates
+within4.61e-9Ns(A)/1.07e-8Ns(B). Maximum bench-link velocity is3.76e-9m/s,
+angular1.37e-8rad/s in BOTH. There is no observed moving/second support.
+First nonzero contact impulse occurs at step48/.024s in BOTH, on knurl.
+Normal impulse sums are(0,0,.125948791)Ns(A)/(0,0,.125666718)Ns(B), but
+friction resultants differ: (.000597740,.000440142,0)Ns(A) versus
+(-.004269275,-.003467038,0)Ns(B). Knurl qdot immediately becomes
+1.969541788 versus4.045036316rad/s. Thus even matched support height and first
+impact time do not make the contact manifolds identical; raw contact points,
+anchors, normals and first20 impact steps are retained in each support audit.
+This comparison cannot attribute amplitude differences to only SDF interpolation.
+
+Last-second reported contact separation ranges are positive:
+.00198218→.00399172m(A), .00180932→.00453066m(B). They include inactive
+zero-impulse contact records and contact skin, not visual mesh penetration.
+A's normal z reaches.985525; B's.999590. The analytic top is geometrically flat,
+but wrench SDFs/articulation and the contact law are still present in B.
+
+| Hypothesis | Observation | Narrow conclusion |
+| --- | --- | --- |
+| Workbench SDF is necessary for the short contact failure | B still fails every link's angular threshold | Rejected as a necessary condition in this matched scene; bench SDF effects elsewhere remain possible |
+| Initial support penetration explains A/B | Same independent initial gap and first impulse step | No initial-penetration difference observed at measured precision; manifold difference remains |
+| A moving or hidden second support drives B | Bench nearly stationary; only table filter active; net/filter/detail agree | Not observed |
+| Material-pair/contact-articulation response remains relevant | Similar first normal impulse, different tangential impulses and knurl response | Motivates one separate pair-mixing diagnostic; not proof of a material defect |
+
+The guard `test_diagnostic_support.py` checks disabling only the selected
+collider, unchanged other collider/body properties, same inherited material and
+offsets, measured top height, and no new rigid body or MassAPI. Its no-op
+mutation fails at the collider-disable assertion; corrected implementation
+passes in native USD with no skip. The first unit attempt R151 had an incorrect
+comparison of two USD Material wrappers pointing to the same prim; it failed
+before B launch and is preserved. R152 compares their paths and passes red/green.
+This test protects diagnostic construction; it is not factory physics acceptance.
+
+Evidence remains outside Git: immutable `/home/mmv/isaac_lab_arena/issue3-support-r150/`
+and `issue3-support-r152/` source/launch/manifest snapshots;
+`issue3-support-r151/analyze-v2.py` is the streaming independent audit, and
+`logs/issue3-support-r{150,152}.*` contain metadata,8000line traces, audit,
+scoped timeout/native PIDs, start/end/log/exit. `issue3-support-comparison.json`
+records exact matching conditions and native shape arrays.
+
+
+### Single-factor material mixing follow-up R153
+
+Because the matched analytic support also failed, the next bounded experiment
+keeps that SAME analytic case and changes exactly one contact-law selection:
+`physxMaterial:frictionCombineMode` on its bound bench material, average→min.
+This is diagnostic-only; no product/cache material or coefficient is changed.
+No continuous values are fitted, no grid follows. The pre-launch reason is the
+nearly identical first normal impulse versus different tangential impulse and
+knurl response in R150/R152. This motivates testing pair-mixing sensitivity,
+not asserting tangential friction is defective or that min is more physical.
+
+Read installed PhysxSchema110.4.4 schema.usda SHA256
+`eaef57fc794f6114d3641c00bbc3f3141abc9f8bfe8480d61d4bafc4a33a1904`:
+frictionCombineMode defaults to average and accepts average/min/multiply/max.
+The [official material schema](https://docs.omniverse.nvidia.com/kit/docs/omni_usd_schema_physics/latest/physxschema/class_physx_schema_physx_material_a_p_i.html)
+and [PhysX pair-mode rule](https://nvidia-omniverse.github.io/PhysX/physx/5.4.0/_api_build/struct_px_combine_mode.html)
+confirm that min overrides average for this pair. This does not identify the
+actual hardware's empirical pair coefficient. The same source coefficients
+remain(.5,.4) for the support,(.4,.4) for body and(.3,.3) for jaw/knurl.
+Consequently nominal effective body static friction changes.45→.4 (dynamic
+stays.4), jaw/knurl static.4→.3/dynamic.35→.3. Restitution, contact/rest offsets,
+geometry, inertia, passive joints and source bearing coefficients stay unchanged.
+The installed schema does not expose a disableStrongFriction attribute; no
+unsupported USD attribute or speculative low-level material setter is used.
+
+R153 executes e71e4aa with a nine-line optional diagnostic switch added to the
+same observer. The switch requires analytic support and asserts the original
+combine default before changing it at initial construction. B's unchanged
+path has no new physics writes. Native shape material coefficients/offsets,
+all masses/COM/full inertias, wrench joint properties and scene readbacks match
+R152. Only the bound support material adds PhysxMaterialAPI with min mixing;
+its other newly exposed fields read default zero compliance and average
+restitution/damping modes. The tensor material getter returns coefficients,
+not a native pair-combine enum; the composed attribute readback must not be
+misreported as direct native enum readback.
+
+
+R153 completes8000steps/4s, exit0, `acceptance_pass=false`. Last-second native
+body/knurl/jaw v peaks are(.000236874,.000301467,.000237903)m/s; omega peaks
+(.018793171,.018793173,.018793171)rad/s. Absolute qdot peaks are
+2.2034e-8rad/s for knurl and.000281205m/s for jaw. This bounded window meets
+the motion limits, but is NOT the accepted scene or full physics protocol.
+Only table filter0 is active; net/filter residual0, detailed/aggregate residual
+<=1.077e-8Ns; bench motion is unchanged. B/C metadata verifies identical
+initial full visual bounds/gap/native poses/velocities, analytic height,
+collider-enabled map, bound material path, native shape getters, all wrench
+joint/mass/inertia properties, GPU and scene settings.
+
+The complete B/C traces are bit-identical through step47. The first difference
+is contact step48, with knurl qdot4.045036316→1.793347478rad/s and first normal
+impulse.125666718→.125901471Ns. First friction resultant becomes
+(-.004434609,-.000246657,0)Ns. This supports a causal effect of the one selected
+mixing rule on this diagnostic trajectory, not a source-material authoring
+error. Long-horizon robustness, original-bench response, actual empirical pair
+friction and robot pickup/release are not established. The setting is therefore
+NOT adopted in `make_scene`, the prepared cache or contact profile. No new100env
+batch is justified by this result.
+
+| Additional hypothesis | Observation | Decision |
+| --- | --- | --- |
+| Average pair mixing is required for this analytic-case short failure | Min case meets last-second motion bounds, first47steps identical | Contact response is mixing-sensitive; no claim that source average is defective |
+| Min is a source-faithful product correction | Source defaults to average; no empirical pair measurement supports min | Rejected as a product change; retain original profile |
+
+Reproduce from the immutable source snapshots using each `launch.sh` in remote
+tmux after inspecting existing processes/resources. A uses `--support authored`;
+B adds `--support analytic --matched-surface <R150 metadata>`; C additionally
+adds `--diagnostic-min-friction-mix`. Cache remains R147, prepared wrench
+SHA256 `78df6f7dbfef449e01f63c019bf9bf50e7d5ea1a4f3a6b0aaa304d7d5dd6116f`.
+Streaming audit command in the pinned runtime is
+`python issue3-support-r151/analyze-v2.py issue3-support-r150 issue3-support-r152`;
+C is audited separately to preserve the A/B comparison artifact. Supplemental
+`logs/issue3-support-mixing-comparison.json` records the B/C condition match and
+first divergent step. Raw assets, traces and snapshots stay outside Git.
+
+| Run | Metadata SHA256 | Trace SHA256 |
+| --- | --- | --- |
+| R150 | ed4c9b15b8f7f8bbb0506f774dce63f1f283386c1b4709c9b0f2edd9482008e9 | 05d27089d8ae4700d23b8ea1ce4adf31854ac1dbd4f9a2d5798f49584d7c32ea |
+| R152 | 2c9ad7e8041557a5dd80faff624706ad8bb3beab387a3ee35a3204a3c5e64db1 | b21831a6ea44be070658dc77c233c738ead50c16b94ab239c9091b756c5d02f3 |
+| R153 | b7e87a5ada342ed4357a8bf7ec672012ac0fdf61e80f5c5cc088ae94b3088cf9 | ebff86cbdb0d59815c088d9663dac028df31ebcee6fe395026ad53a9481f71b2 |
+
+Independent audit helper SHA256:
+`ada922dc7c3a3785085a45bd2e1fbac588ddf8f7a1ecd37eac60eb615c3acf5c`.
+Per-run `.json.support-audit.json` SHA256s are
+`edbec3cea933f09acc45308a95ad2a2e413990e4d4441643dedf93f61ee6ee6f`(A),
+`5fd5468c2dc7c868f6864ac38b8d9cd3afc2b2a18564fd53602440832b259520`(B),
+`fd886fe10158892ce78d5e8dc0cb6bbebdc9ada99c551b82450327971cf065b5`(C).
+
+Source checks:110 unittest cases OK with12skips locally (no USD/PhysX schema);
+the new guard separately passes native USD red/green without skips. All PR
+Python/shell/JSON syntax, required setup/prepare/config commands and diff check
+pass. Inline self-review without children: Standards finds no new blocking
+finding in the diagnostic delta; Spec confirms the A/B and one categorical
+follow-up are complete while full physical AC remain unfulfilled. Independent
+exact-head QA/Review are pending, not replaced by this self-review. The actual
+root board config is auto/auto_max_lines0, not an inferred400-line approval.
+No merge, Done or watch follows.
+
+All owned R150/R151-unit/R152-unit/R152/R153 jobs are terminal with exit
+artifacts, their identified timeout/native processes absent and own tmux
+sessions gone. GPU0/1 read282/437MiB;33GiB free. No foreign process,
+reverse tunnel, package, model or runtime installation changed. R134 whole-
+wrench post failure and R137 table209 failures remain binding. Final100env
+24s/real-impulse/24s all-link continuous1s/whole-visual containment/live box
+bounds/signed support/ground/wake/reset/native-fidelity gates are still required
+on one head/profile. Card3 returns Ready and claim releases for bounded WIP
+continuation; not QA/Done and not an external/human access blocker.
