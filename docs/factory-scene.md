@@ -89,3 +89,20 @@ source-material correction. Analytic support/min mixing are diagnostic-only and
 are not used by this scene. Full100env physics remains unaccepted; reproduction,
 condition matching, raw hashes and limitations are in
 [contact calibration](scene3-contact-calibration.md#matched-support-negative-control-r150r152-not-an-asset-replacement).
+
+The opt-in `support-min-candidate` contact model is **unaccepted**. Select it
+with `--contact-model support-min-candidate` in either physics witness, or set
+`runtime.support_contact_model` to that value for callers of `make_scene`.
+The committed default is `baseline`; `--contact-model baseline` explicitly opts
+out. The shared spawner references each resolved source physics material into a
+private material and changes only `physxMaterial:frictionCombineMode` to `min`.
+It rebinds only the main workbench tabletop mesh and the one cardboard-box
+mesh. All other bench links retain their original bindings. Box floor, walls
+and box/ground contacts share that one mesh and are all in scope; robot/support
+contacts also use the selected law if integrated later, and are not yet tested.
+Original material coefficients, geometry, mass/full inertia and joints remain.
+This is a reversible simulation contact-model assumption, not a source defect
+claim or empirical hardware identification. Native coefficient getters cannot
+read the combine enum: composed USD readback and actual motion/contact evidence
+must be reported separately. R147's source full-inertia correction and its
+prepared cache remain mandatory. No analytic support belongs to this profile.

@@ -36,6 +36,7 @@ def replace_support(stage, mesh, top_points, height):
 def main():
     from isaaclab.app import AppLauncher
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--contact-model', choices=['baseline', 'support-min-candidate'], default=None)
     parser.add_argument('--cache', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--source-head', required=True)
@@ -62,7 +63,7 @@ def main():
         project = Path(__file__).resolve().parents[1]
         config = json.loads((project / 'configs/green_factory_collect.json').read_text())
         audit = json.loads((project / 'configs/factory_asset_sources.generated.json').read_text())
-        description = make_scene(args.cache)
+        description = make_scene(args.cache, contact_model=args.contact_model)
         tools = ['adjustable_wrench'] if args.only_wrench else config['task']['objects']
         # Initial construction only: env0 matches the accepted 100-env grid's origin.
         shift = {1: (112.5, -112.5, 0), 2: (100, -112.5, 0), 100: (0, 0, 0)}[args.num_envs]
@@ -178,6 +179,9 @@ def main():
             if a.GetName().startswith(('physics:', 'physx'))} for p in stage.Traverse()
             if p.HasAPI(UsdPhysics.MaterialAPI) and any('/' + n + '/' in str(p.GetPath())
             for n in ['workbench', 'adjustable_wrench'])}
+        control['support_collider_bindings'] = {str(p.GetPath()): str(UsdShade.MaterialBindingAPI(p).ComputeBoundMaterial(materialPurpose='physics')[0].GetPath())
+            for p in stage.Traverse() if p.HasAPI(UsdPhysics.CollisionAPI)
+            and any('/' + n + '/' in str(p.GetPath()) for n in ['workbench', 'crate'])}
         control['physics_binding'] = str(UsdShade.MaterialBindingAPI(active_support).ComputeBoundMaterial(materialPurpose='physics')[0].GetPath())
         visual_points = []
         xforms = UsdGeom.XformCache()
@@ -206,11 +210,11 @@ def main():
                  if a.GetName().startswith(('physics:', 'physx'))}
                  for p in stage.Traverse() if any('/' + n + '/' in str(p.GetPath())
                  for n in ['adjustable_wrench', 'workbench'])}
-        paths = ['scenes/green_factory.py', 'configs/green_factory_collect.json',
+        paths = ['scenes/support_contact_model.py', 'scenes/green_factory.py', 'configs/green_factory_collect.json',
                  'configs/factory_asset_sources.generated.json',
                  'configs/factory_contact_profile.generated.usda', 'scripts/diagnose_wrench_contacts.py']
         metadata = {'acceptance_pass': False, 'source_head': args.source_head,
-                    'support_control': control,
+                    'support_control': control, 'contact_model': args.contact_model or config['runtime'].get('support_contact_model', 'baseline'),
                     'source_sha256': {p: hashlib.sha256((project / p).read_bytes()).hexdigest() for p in paths},
                     'dt_s': dt, 'steps': round(4 / dt), 'body_names': wrench.body_names,
                     'joint_names': wrench.joint_names, 'native': properties,

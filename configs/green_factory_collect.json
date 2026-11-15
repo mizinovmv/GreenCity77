@@ -15,7 +15,8 @@
     "friction_correlation_distance_m": 0.001,
     "solver_min_velocity_iterations": 0,
     "automatic_sleep_threshold_m2_s2": 0.0,
-    "scene_settle_duration_s": 24.0
+    "scene_settle_duration_s": 24.0,
+    "support_contact_model": "baseline"
   },
   "robot": {
     "name": "GreenChallenge",

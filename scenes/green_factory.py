@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def make_scene(cache):
+def make_scene(cache, contact_model=None):
     import isaaclab.sim as sim
     from isaaclab.actuators import ImplicitActuatorCfg
     from isaaclab_physx.sim.schemas import PhysxArticulationCfg, PhysxCollisionCfg, PhysxRigidBodyCfg
@@ -19,6 +19,9 @@ def make_scene(cache):
     audit = json.loads((ROOT / 'configs/factory_asset_sources.generated.json').read_text())
     model = audit['contact_profile']
     runtime = json.loads((ROOT / 'configs/green_factory_collect.json').read_text())['runtime']
+    contact_model = contact_model or runtime.get('support_contact_model', 'baseline')
+    if contact_model not in ('baseline', 'support-min-candidate'):
+        raise ValueError(f'Unknown support contact model: {contact_model}')
     sleep_energy = runtime.get('automatic_sleep_threshold_m2_s2')
     if hashlib.sha256((cache / 'arena/contact_profile.usda').read_bytes()).hexdigest() != model['usd_sha256']:
         raise ValueError('Contact profile hash mismatch')
@@ -36,6 +39,9 @@ def make_scene(cache):
         if assembly:
             addons.update(articulation_props={('/Geometry/table_01_obj_00' if name == 'workbench' else ''): [PhysxArticulationCfg(sleep_threshold=sleep_energy, enabled_self_collisions=False, solver_position_iteration_count=runtime['solver_position_iterations'], solver_velocity_iteration_count=runtime['solver_velocity_iterations'])]},
                           fix_root_link=(name == 'workbench'))
+        if contact_model == 'support-min-candidate' and name in ('workbench', 'crate'):
+            from scenes.support_contact_model import spawn_min_support
+            addons['func'] = spawn_min_support
         item = Object(name=name, usd_path=str(prepared),
                       object_type=ObjectType.ARTICULATION if assembly else ObjectType.RIGID,
                       spawn_cfg_addon=addons)
