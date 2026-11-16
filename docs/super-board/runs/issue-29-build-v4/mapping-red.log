@@ -1,0 +1,14 @@
+F...........
+======================================================================
+FAIL: test_large_batch_contact_mapping_rejects_a_real_sensor_offset (test_wheel_rl.ContactMappingTests.test_large_batch_contact_mapping_rejects_a_real_sensor_offset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v4-source/tests/test_wheel_rl.py", line 150, in test_large_batch_contact_mapping_rejects_a_real_sensor_offset
+    with self.assertRaises(AssertionError):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: AssertionError not raised
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.071s
+
+FAILED (failures=1)

@@ -77,10 +77,14 @@ and critic each have [128,128] ELU hidden layers; separate normalization, actor
 Gaussian std0.3, clip actions1, 32 controls/update, 5 epochs×4 minibatches,
 adaptive LR0.0003, KL0.01, clip0.2, gamma0.99, lambda0.95, entropy0.005.
 
-Initial budget: native debug1/2, then 8 env ×64 updates, training seed20261116,
-900 s maximum walltime/run. Scale only after finite physics/data, verified torque
-and reset paths **and** improved first-episode balance. Do not repeat blind seeds
-if balance does not improve. Eight training environments do not satisfy #31. The first8-env pilot stopped after17 updates at a physical divergence; a constrained2-env pilot completed8 updates, then a real2-update restart was checked. All balance attempts still failed; no expansion is approved by those results.
+Historical initial budget: native debug1/2, then8env×64updates, training
+seed20261116,900s/run. The first8env pilot stopped after17updates at a physical
+divergence;2env pilots and process restart verified smaller batches, with all
+mean-policy balance attempts still falling. These results do not satisfy #31.
+Continuation v4 below supersedes the old stable-balance prerequisite for collecting
+more exploration data: a finite8env failure/reset/optimizer pipeline permits one
+predeclared larger-batch sample-size experiment. Stable balance remains required
+before motion curriculum or final heldout evaluation. No blind seed grid.
 
 Before every launch inspect `ssh -G ml-rig`, local/remote tmux, existing PIDs/logs,
 GPU memory and disk. Use a fresh external directory and a dedicated remote tmux:
@@ -172,3 +176,59 @@ timeout bootstrapping. Only selected episode resets clear the latch. Native fail
 are reported separately from physical falls and survival timeouts, never as success.
 Old checkpoints are rejected for this changed reward/termination contract. Stable
 balance and the frozen heldout motion acceptance remain outstanding.
+
+## Larger on-policy batch pilot (continuation v4)
+
+The v8 data comprise only4096transitions, minibatches of16 and203 training
+terminations (median age0.14s, q90 0.46s, no timeouts). Adaptive LR was1e-5 at
+all64 update boundaries; mean entropy rose9.31→10.72. This is evidence of a
+small, noisy learning experiment, not proof that PPO or the robot cannot balance.
+Clipped applied action fraction was0.30035%; no demonstrated ordering/unit/offset
+bug justified changing the action map. Reward/control means: survival+.01925,
+upright+.01660, native-failure−.04883, smoothness−.00177, torque−.00098.
+The terminal failure cost is−1, not−100 per transition. Native reward-manager
+TensorBoard episode terms are divided by the5s maximum episode length; they
+must not be mistaken for an average reward rate over the short failed episodes.
+
+`--num_envs 32` or64 permits larger training batches only with `--safe_terminal`.
+This does not satisfy #31 robustness acceptance. The controlled hypothesis is
+more on-policy samples per update (32env gives1024 samples, minibatches256), with
+unchanged observation/action/reward/physics/PPO configuration. The same contractv2
+checkpoint is reused with model/Adam/RNG and new seeded episodes; no legacy walking
+checkpoint or fresh-seed grid. RSL5.5 explicitly restores adaptive LR from the
+saved optimizer param group; no replacement optimizer/schedule is introduced.
+
+`--trace_stride 32` records representative full training controls and full
+baseline/post-policy phases. All terminal transition records, episode outcomes,
+native failure substep state/error logs, every-substep isolation/nonfinite/failure
+checks and every-control finite obs/reward/timeout guards remain active.
+Motor telemetry stays on-device until a record is serialized. Every real update
+records sampled action/advantage/return/observation statistics, KL per minibatch,
+actual clipped actor/critic gradient norms before Adam, normalizer ranges,
+episode age quantiles and failure/timeout counts. `first-rollout.pt` preserves
+one real rollout with model/Adam/RNG outside Git for read-only diagnosis. The final
+update alone uses the existing exact replay check; no per-update deep copy is added.
+Sparse training traces cannot replace the full frozen motion evaluation proof.
+
+Predeclared budget:8env×4updates,900s gate, then one32env×128updates/131072
+transitions,2400s maximum, training seed20261116, GPU0<20GiB used and artifacts<8GiB.
+Expansion gate is finite gradients/data, valid counted failures/resets/isolation,
+resource fit and measured throughput; an untrained exploration failure is not a
+fatal prerequisite. First-episode/all training episode ages, native failure rate
+and timeouts assess learning, not reward alone. Further64env/iteration expansion
+requires >=25% median/q90 survival improvement and valid numeric lifecycle; it is
+not automatic. `GREEN_WHEEL_WALL_SECONDS` supports60..2400s (default900); the
+launcher retains timeout PID, native PID, command, source/runtime snapshots,
+logs, exit status and start/end times. Inspect those before any restart.
+
+The first32env attempt (`stand32-v13`) failed before PPO at the existing native
+contact-view order audit. At>25points, default `torch.cdist` switches to a matrix
+product; squared large coordinates can cancel near-zero distances. A behavioral
+counterexample also shows it accepting a real1mm sensor offset at large world
+coordinates. Direct pairwise subtraction/norm preserves the same1e-4m tolerance
+and bijection check, rejects the offset and avoids the cancellation. Native
+`*-contact-position-check.json` stores both distances and raw positions. This
+corrects a measurement defect; it does not relax isolation or alter contact
+physics.1/2env trajectory equivalence and a fresh32env mapping are required before
+attributing the startup failure to this numerical issue. No PPO state was lost;
+the70-update checkpoint from8env remains the continuation point.

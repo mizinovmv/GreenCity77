@@ -12,7 +12,8 @@ def save(path, value):
 
 
 class LearningAudit:
-    def __init__(self, env):
+    def __init__(self, env, trace_stride=1):
+        self.trace_stride = trace_stride
         self.env = env
         self.robot = env.scene['robot']
         self.wheels, _ = self.robot.find_joints(['left_wheel_joint', 'right_wheel_joint'], preserve_order=True)
@@ -42,10 +43,14 @@ class LearningAudit:
             assert sensor.body_names == [side+'_wheel']
             poses = sensor.body_physx_view.get_transforms()
             poses = poses if isinstance(poses, torch.Tensor) else wp.to_torch(poses)
-            distance = torch.cdist(self.robot.data.body_link_pos_w.torch[:, body], poses[:, :3])
-            mapping = distance.argmin(-1)
-            assert len(set(mapping.cpu().tolist())) == env.num_envs
-            assert float(distance.min(-1).values.max()) < 1e-4
+            from .learning import contact_mapping
+            positions = self.robot.data.body_link_pos_w.torch[:, body]
+            mapping = contact_mapping(positions, poses[:, :3])
+            save(side+'-contact-position-check.json', dict(
+                body_positions=positions.cpu().tolist(), sensor_positions=poses[:, :3].cpu().tolist(),
+                mapping=mapping.cpu().tolist(), tolerance_m=1e-4,
+                direct_error_m=(positions-poses[mapping, :3]).norm(dim=-1).cpu().tolist(),
+                legacy_cdist_error_m=torch.cdist(positions, poses[:, :3]).min(-1).values.cpu().tolist()))
             self.maps.append(mapping)
         env.green_contact_maps = self.maps
         save('mappings.json', {'joint_names': self.robot.joint_names,
@@ -67,11 +72,15 @@ class LearningAudit:
             self.max_power = max(self.max_power, float((result*speed).max()))
             assert self.max_power <= 150.001
             self.last_applied = result.detach().clone()
-            self.last_motor = dict(command=effort.detach().cpu().tolist(), speed=speed.detach().cpu().tolist(),
-                                   applied=result.detach().cpu().tolist())
+            self.last_motor_tensors = dict(command=effort.detach().clone(), speed=speed.detach().clone(),
+                                           applied=result.detach().clone())
             return result
         motor._clip_effort = checked_clip
         env.green_audit = self
+
+    @property
+    def last_motor(self):
+        return {k: v.cpu().tolist() for k, v in self.last_motor_tensors.items()}
 
     def sample(self, fallen):
         from isaaclab.utils.math import quat_apply
@@ -82,7 +91,7 @@ class LearningAudit:
         self.speed_peak = torch.maximum(self.speed_peak, speed.amax(0))
         self.speed_exceedances += (speed > r.data.joint_vel_limits.torch + .001).sum(0)
         assert torch.allclose(r.data.applied_torque.torch[:, self.wheels], self.last_applied, atol=1e-5), 'Native torque buffer differs from motor dispatch'
-        assert torch.allclose(torch.tensor(self.last_motor['command'], device=self.env.device),
+        assert torch.allclose(self.last_motor_tensors['command'],
             self.env.action_manager.action[:, -2:]*30., atol=1e-5), 'Policy effort action path mismatch'
         q = r.data.joint_pos.torch
         mimic = max(float((q[:, f]-a*q[:, lead]-b).abs().max()) for f, lead, a, b in self.mimics)
@@ -113,19 +122,23 @@ class LearningAudit:
         for i in range(self.env.num_envs):
             if bool(fallen[i] | timeout[i] | failed[i]):
                 row = {'phase': getattr(self.env, 'green_phase', 'debug'), 'env': i, 'control': self.controls, 'age_s': float(self.env.episode_length_buf[i]*self.env.step_dt),
-                       'fall': bool(fallen[i]), 'native_failure': bool(failed[i]), 'timeout': bool(timeout[i] & ~failed[i])}
+                       'fall': bool(fallen[i]), 'native_failure': bool(failed[i]), 'timeout': bool(timeout[i] & ~failed[i]),
+                       'root': r.data.root_state_w.torch[i].cpu().tolist(),
+                       'gravity': r.data.projected_gravity_b.torch[i].cpu().tolist()}
                 self.episodes.append(row)
                 self.failure_counts[i] += int(failed[i])
                 self.falls[i] += int(fallen[i]); self.timeouts[i] += int(timeout[i] & ~fallen[i] & ~failed[i])
         def cpu(value):
             return value.detach().cpu().tolist()
-        self.trace.write(json.dumps({'phase': getattr(self.env, 'green_phase', 'debug'), 'control': self.controls, 'age': cpu(self.env.episode_length_buf),
-            'root': cpu(r.data.root_state_w.torch), 'gravity': cpu(r.data.projected_gravity_b.torch),
-            'q': cpu(q), 'dq': cpu(r.data.joint_vel.torch), 'torque': cpu(r.data.applied_torque.torch),
-            'command': cpu(self.env.command_manager.get_command('velocity')), 'action': cpu(self.env.action_manager.action),
-            'wheel_velocity': cpu(velocity), 'axle': cpu(axle), 'contact_offset': cpu(offset),
-            'contact_force': cpu(force), 'slip': cpu(slip), 'fall': cpu(fallen), 'native_failure': cpu(failed),
-            'motor_last_substep': getattr(self, 'last_motor', None), 'mimic_error': mimic})+'\n')
+        from .training_metrics import retain_trace
+        if retain_trace(self.controls, self.trace_stride, getattr(self.env, 'green_phase', 'debug')):
+            self.trace.write(json.dumps({'phase': getattr(self.env, 'green_phase', 'debug'), 'control': self.controls, 'age': cpu(self.env.episode_length_buf),
+                'root': cpu(r.data.root_state_w.torch), 'gravity': cpu(r.data.projected_gravity_b.torch),
+                'q': cpu(q), 'dq': cpu(r.data.joint_vel.torch), 'torque': cpu(r.data.applied_torque.torch),
+                'command': cpu(self.env.command_manager.get_command('velocity')), 'action': cpu(self.env.action_manager.action),
+                'wheel_velocity': cpu(velocity), 'axle': cpu(axle), 'contact_offset': cpu(offset),
+                'contact_force': cpu(force), 'slip': cpu(slip), 'fall': cpu(fallen), 'native_failure': cpu(failed),
+                'motor_last_substep': getattr(self, 'last_motor', None), 'mimic_error': mimic})+'\n')
         self.controls += 1
 
     def snapshot(self):
@@ -163,7 +176,7 @@ class LearningAudit:
         if hasattr(self.env, 'green_failure_log'):
             self.env.green_failure_log.close()
         self.physics.close()
-        report = dict(controls=self.controls, falls=self.falls, timeouts=self.timeouts,
+        report = dict(controls=self.controls, full_trace_stride_training=self.trace_stride, falls=self.falls, timeouts=self.timeouts,
             native_failures=self.failure_counts, episodes=self.episodes, motor_calls=self.motor_calls, motor_error=self.motor_error,
             max_motoring_power_w=self.max_power, peak_mimic_rad=self.peak_mimic,
             speed_peak_rad_s=self.speed_peak.cpu().tolist(),

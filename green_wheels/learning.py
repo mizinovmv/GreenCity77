@@ -43,3 +43,14 @@ def reward_terms(vx, yaw, command, gravity_z, height, loaded):
             'upright': torch.exp(-10.*(gravity_z + 1.).abs()) * supported,
             'track': torch.exp(-((vx-command[:, 0])/.3)**2) * supported,
             'yaw': torch.exp(-((yaw-command[:, 1])/.4)**2) * supported}
+
+
+def contact_mapping(body_positions, sensor_positions):
+    """Resolve native sensor order without relaxing the position/uniqueness check."""
+    # cdist's matrix-multiply path (>25 points) cancels small separations
+    # at large world coordinates. Direct differences preserve the fixed tolerance.
+    distance = (body_positions[:, None] - sensor_positions[None, :]).norm(dim=-1)
+    mapping = distance.argmin(-1)
+    assert len(set(mapping.cpu().tolist())) == body_positions.shape[0]
+    assert float(distance.min(-1).values.max()) < 1e-4
+    return mapping

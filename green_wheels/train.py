@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import random
+import time
 
 def measure_balance(wrapped, runner, seed, phase):
     """First episode of every pilot environment on the same training seed, no selection."""
@@ -37,15 +38,20 @@ def main():
     from isaaclab.app import AppLauncher
     parser = argparse.ArgumentParser()
     AppLauncher.add_app_launcher_args(parser)
-    parser.add_argument('--num_envs', type=int, choices=(1, 2, 8), default=2)
+    parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
     parser.add_argument('--mode', choices=('debug', 'train', 'characterize'), default='debug')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
     parser.add_argument('--safe_terminal', action='store_true')
+    parser.add_argument('--trace_stride', type=int, default=1)
     parser.add_argument('--native_video', action='store_true')
     args = parser.parse_args()
+    if not 1 <= args.trace_stride <= 128:
+        raise ValueError('Bounded trace stride 1..128 required')
+    if args.num_envs > 8 and not args.safe_terminal:
+        raise ValueError('Expanded training requires counted native failure terminals')
     if not 1 <= args.iterations <= 256:
         raise ValueError('Bounded 1..256 updates required')
     if args.mode == 'characterize' and not args.checkpoint:
@@ -74,7 +80,8 @@ def main():
         result = {'args': vars(args), 'execution_error': None, 'scope': 'bounded wheel RL pilot, no locomotion acceptance'}
         try:
             wrapped = RslRlVecEnvWrapper(env, clip_actions=1.)
-            audit = LearningAudit(env)
+            audit = LearningAudit(env, args.trace_stride)
+            from .training_metrics import retain_trace, gradient_summary, rollout_summary, tensor_summary
             transitions = Path('transitions.jsonl').open('w', buffering=1)
             original_step = wrapped.step
             def checked_step(action):
@@ -85,7 +92,8 @@ def main():
                 timeouts = extra.get('time_outs', torch.zeros_like(done))
                 if bool((failed & (~done.bool() | timeouts.bool())).any()):
                     raise AssertionError('Native failure must terminate without timeout bootstrap')
-                transitions.write(json.dumps(dict(control=audit.controls-1,
+                if retain_trace(audit.controls-1, args.trace_stride, getattr(env, 'green_phase', 'debug'), bool(done.any())):
+                    transitions.write(json.dumps(dict(control=audit.controls-1,
                     phase=getattr(env, 'green_phase', 'debug'), reward=reward.cpu().tolist(),
                     done=done.cpu().tolist(), native_failure=failed.cpu().tolist(),
                     timeout=timeouts.cpu().tolist(), age_after=env.episode_length_buf.cpu().tolist(),
@@ -143,6 +151,20 @@ def main():
                 if args.checkpoint:
                     restore_rng(info['rng'])
                 optimizer_steps = [0]
+                gradients = []
+                kl_values = []
+                original_kl = runner.alg.actor.get_kl_divergence
+                def measured_kl(*values):
+                    kl = original_kl(*values)
+                    kl_values.append(float(kl.mean()))
+                    if not bool(torch.isfinite(kl).all()):
+                        raise RuntimeError('Nonfinite PPO KL')
+                    return kl
+                runner.alg.actor.get_kl_divergence = measured_kl
+                def before_step(optimizer, *_):
+                    gradients.append({name: gradient_summary(model.parameters())
+                                      for name, model in (('actor', runner.alg.actor), ('critic', runner.alg.critic))})
+                gradient_hook = runner.alg.optimizer.register_step_pre_hook(before_step)
                 def counted(optimizer, *_):
                     optimizer_steps[0] += 1
                     result['optimizer_steps'] = optimizer_steps[0]
@@ -155,16 +177,33 @@ def main():
                 updates = [0]
                 curve = Path('updates.jsonl').open('w')
                 def measured_update():
+                    started = time.monotonic()
                     updates[0] += 1
+                    gradients.clear(); kl_values.clear()
+                    sampled = rollout_summary(runner.alg)
+                    if updates[0] == 1:
+                        torch.save(dict(algorithm=runner.alg.save(), storage=runner.alg.storage, rng=rng_state()),
+                                   'first-rollout.pt')
                     if updates[0] == args.iterations:
                         loss, replay = verify_update_replay(runner.alg, original_update)
                         save('resume-update-replay.json', replay)
                     else:
                         loss = original_update()
                     result['completed_updates'] = updates[0]
+                    training_episodes = [row for row in audit.episodes if row['phase'] == 'train']
+                    ages = torch.tensor([row['age_s'] for row in training_episodes])
+                    measurement = dict(rollout=sampled, kl=kl_values, gradients=gradients,
+                        learning_rate=runner.alg.learning_rate, update_wall_s=time.monotonic()-started,
+                        episode_age_quantiles=torch.quantile(ages, torch.tensor([.1,.5,.9])).tolist() if ages.numel() else [],
+                        native_failures=sum(audit.failure_counts), timeouts=sum(audit.timeouts),
+                        normalizer_mean=tensor_summary(runner.alg.actor.obs_normalizer._mean),
+                        normalizer_std=tensor_summary(runner.alg.actor.obs_normalizer._std))
                     curve.write(json.dumps({'update': updates[0], 'loss': loss, 'optimizer_steps': optimizer_steps[0],
-                        'episodes': len(audit.episodes), 'falls': list(audit.falls)})+'\n')
+                        'episodes': len(audit.episodes), 'falls': list(audit.falls), 'measurement': measurement})+'\n')
                     curve.flush()
+                    print(json.dumps(dict(progress_update=updates[0], samples=sampled['samples'],
+                        lr=runner.alg.learning_rate, age_quantiles=measurement['episode_age_quantiles'],
+                        failures=measurement['native_failures'], timeouts=measurement['timeouts'])), flush=True)
                     return loss
                 runner.alg.update = measured_update
                 original_save = runner.save
@@ -177,6 +216,7 @@ def main():
                 runner.learn(num_learning_iterations=args.iterations)
                 curve.close()
                 hook.remove()
+                gradient_hook.remove()
                 result['optimizer_steps'] = optimizer_steps[0]
                 result['completed_updates'] = args.iterations
                 learned = dict(runner.alg.actor.named_parameters())

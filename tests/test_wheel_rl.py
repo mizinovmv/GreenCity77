@@ -113,6 +113,39 @@ class WheelLearningTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 tensor_error(state, state)
 
+@unittest.skipUnless(torch is not None, 'requires torch in the pinned mlrig runtime')
+class TrainingMeasurementTests(unittest.TestCase):
+    def test_sparse_trace_keeps_all_evaluation_and_terminal_transitions(self):
+        from green_wheels.training_metrics import retain_trace
+        self.assertFalse(retain_trace(1, 32, 'train'))
+        self.assertTrue(retain_trace(32, 32, 'train'))
+        self.assertTrue(retain_trace(1, 32, 'after-pilot'))
+        self.assertTrue(retain_trace(1, 32, 'train', terminal=True))
+        with self.assertRaises(ValueError):
+            retain_trace(1, 0, 'train')
+
+    def test_gradient_summary_rejects_nan_and_records_real_gradient(self):
+        from green_wheels.training_metrics import gradient_summary
+        parameter = torch.nn.Parameter(torch.tensor([3., 4.]))
+        (parameter.square().sum()/2).backward()
+        self.assertAlmostEqual(gradient_summary([parameter])['norm'], 5.)
+        parameter.grad[0] = float('nan')
+        with self.assertRaises(RuntimeError):
+            gradient_summary([parameter])
+
+@unittest.skipUnless(torch is not None, 'requires torch in the pinned mlrig runtime')
+class ContactMappingTests(unittest.TestCase):
+    def test_large_batch_contact_mapping_rejects_a_real_sensor_offset(self):
+        from green_wheels.learning import contact_mapping
+        # Thirty-two widely spaced environments, permuted sensor order.
+        positions = torch.tensor([[i*25.+.12345, .18923, .18295] for i in range(32)])
+        sensors = positions.flip(0).clone()
+        sensors[:, 2] += 5e-6
+        self.assertEqual(contact_mapping(positions, sensors).tolist(), list(reversed(range(32))))
+        sensors[10, 2] += .001
+        with self.assertRaises(AssertionError):
+            contact_mapping(positions, sensors)
+
 
 if __name__ == '__main__':
     unittest.main()

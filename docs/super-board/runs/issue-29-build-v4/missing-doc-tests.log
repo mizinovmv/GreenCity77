@@ -1,0 +1,22 @@
+....................................................E..ssssssss....................Warp DeprecationWarning: warp.config.quiet is deprecated; use warp.config.log_level = warp.LOG_WARNING to suppress the init banner.
+.............................................
+======================================================================
+{"prepared_urdf": "/tmp/tmp3k1vrs57/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
+ERROR: test_documented_gate_rejects_missing_and_invalid_artifacts (test_import_green_robot.GateTests.test_documented_gate_rejects_missing_and_invalid_artifacts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v4-source/tests/test_import_green_robot.py", line 43, in test_documented_gate_rejects_missing_and_invalid_artifacts
+    gate = next(line.strip().removesuffix(' || status=1') for line in doc.read_text().splitlines()
+                                                                      ^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1027, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/mmv/isaac_lab_arena/issue29/v4-source/docs/green-usd-conversion.md'
+
+----------------------------------------------------------------------
+Ran 128 tests in 0.805s
+
+FAILED (errors=1, skipped=8)

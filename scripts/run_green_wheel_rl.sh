@@ -2,6 +2,8 @@
 # Dedicated remote tmux only. Never overwrite an earlier run.
 set -euo pipefail
 : "${GREEN_RUN_ROOT:?fresh external directory required}"
+wall_seconds=${GREEN_WHEEL_WALL_SECONDS:-900}
+[[ "$wall_seconds" =~ ^[0-9]+$ ]] && (( wall_seconds >= 60 && wall_seconds <= 2400 )) || exit 64
 entrypoint=${GREEN_WHEEL_ENTRYPOINT:-green_wheels.train}
 [[ "$entrypoint" == green_wheels.train || "$entrypoint" == green_wheels.diagnose ]] || exit 64
 runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
@@ -27,7 +29,7 @@ export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y ISAACSIM_ASSET_ROOT=/home/mmv/isaa
 cd "$GREEN_RUN_ROOT"
 date -u +%FT%TZ > start.utc
 printf '%q ' "$runtime/.venv/bin/python" -u -m "$entrypoint" "$@" > command.txt
-timeout --signal=TERM --kill-after=15s 900s "$runtime/.venv/bin/python" -u -m "$entrypoint" "$@" > run.log 2>&1 &
+timeout --signal=TERM --kill-after=15s "${wall_seconds}s" "$runtime/.venv/bin/python" -u -m "$entrypoint" "$@" > run.log 2>&1 &
 job=$!
 printf '%s\n' "$job" > pid
 set +e
