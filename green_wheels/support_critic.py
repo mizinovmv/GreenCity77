@@ -1,8 +1,5 @@
 """Opt-in privileged support observations; never an actor/inference input."""
 import copy
-import torch
-from .resume import algorithm_change, tensor_error, rng_state, restore_rng
-from .velocity import training_contract
 
 FEATURES = ['root_height_m/(1+abs(root_height_m))',
             'left_positive_world_Fz/(weight_N+left_positive_world_Fz)',
@@ -11,6 +8,7 @@ PARENT_SHA = '4c3e3fea8359a1de9f5d0ce2493c74ab75f8d7944e0b5b1a965fa82e2f36520b'
 
 
 def contract():
+    from .velocity import training_contract
     result = training_contract(2, 'stand', .01, 'velocity-v1')
     result.update(version=4, critic_support=dict(version=1, actor_dim=166, critic_dim=169,
         order=['policy166']+FEATURES, plane_world_z_m=0., gravity_m_s2=9.81,
@@ -30,6 +28,7 @@ def validate_options(args):
 
 
 def support_features(height_m, force_w, weight_n):
+    import torch
     if (force_w.shape != (height_m.shape[0], 2, 3) or weight_n.shape != height_m.shape or
             not bool(torch.isfinite(height_m).all() & torch.isfinite(force_w).all() &
                      torch.isfinite(weight_n).all() & (weight_n > 0).all())):
@@ -40,6 +39,7 @@ def support_features(height_m, force_w, weight_n):
 
 def native_support(env):
     """No cached force/history: observation manager reads post-step or freshly reset sensor rows."""
+    import torch
     robot = env.scene['robot']
     if not hasattr(env, 'green_support_maps'):
         import warp as wp
@@ -61,6 +61,9 @@ def native_support(env):
 
 def migrate(algorithm, checkpoint, expected, requested_algorithm, obs):
     """Single explicit v2->v4 migration on installed RSL5.5.1; strict everywhere else."""
+    import torch
+    from .resume import algorithm_change, tensor_error, rng_state, restore_rng
+    from .velocity import training_contract
     from rsl_rl.models import MLPModel
     from tensordict import TensorDict
     previous = training_contract(2, 'stand', .01, 'velocity-v1')
@@ -70,7 +73,8 @@ def migrate(algorithm, checkpoint, expected, requested_algorithm, obs):
     if (algorithm.actor.obs_groups != ['policy'] or algorithm.actor.obs_dim != 166 or
             algorithm.critic.obs_groups != ['critic'] or algorithm.critic.obs_dim != 169 or
             obs['policy'].shape[-1] != 166 or obs['critic'].shape[-1] != 169 or
-            not torch.equal(obs['critic'][:, :166], obs['policy'])):
+            not torch.equal(obs['critic'][:, :166], obs['policy']) or
+            not bool(torch.isfinite(obs['critic']).all())):
         raise ValueError('Privileged feature leak or invalid observation routing')
     if algorithm.optimizer.state_dict()['state']:
         raise ValueError('Migration must precede any optimizer update')
@@ -145,12 +149,24 @@ def migrate(algorithm, checkpoint, expected, requested_algorithm, obs):
 def verify_native(wrapped, runner, audit, probe=False):
     """Resolve latest native force rows and prove no actor leak/neighbor reset corruption."""
     from tensordict import TensorDict
+    import torch
+    from .resume import tensor_error, rng_state, restore_rng
     from .rl_audit import save
     env = wrapped.unwrapped
     robot = env.scene['robot']
     rng = rng_state()
     try:
         assert bool((env.scene.env_origins[:,2] == 0.).all()), 'Flat floor assumption violated'
+        from pxr import Usd, UsdGeom, UsdPhysics
+        from isaacsim.core.utils.stage import get_current_stage
+        planes = [prim for prim in Usd.PrimRange(get_current_stage().GetPrimAtPath('/World/Ground'))
+                  if prim.GetTypeName() == 'Plane' and prim.HasAPI(UsdPhysics.CollisionAPI)]
+        assert len(planes) == 1, 'Expected exactly one physical flat plane'
+        matrix = UsdGeom.Xformable(planes[0]).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+        assert abs(matrix.ExtractTranslation()[2]) < 1e-8
+        plane = UsdGeom.Plane(planes[0])
+        assert str(plane.GetAxisAttr().Get()) == 'Z', 'Floor normal must be world Z'
+        assert all(abs(matrix[2][i]-(1. if i==2 else 0.)) < 1e-8 for i in range(3))
         assert all(torch.equal(a,b) for a,b in zip(env.green_support_maps,audit.maps))
         frames = []
         runner.alg.eval_mode()
@@ -171,7 +187,8 @@ def verify_native(wrapped, runner, audit, probe=False):
                 frames.append(dict(step=step,height_m=h.cpu().tolist(),force_w=force.cpu().tolist(),
                     weight_n=(robot.data.body_mass.torch.sum(-1)*9.81).cpu().tolist(),features=expected.cpu().tolist()))
                 wrapped.step(action)
-        result = dict(pass_native=True,actor_dim=166,critic_dim=169,actor_only_input_error=0.,
+        result = dict(plane_path=str(planes[0].GetPath()), plane_world_z_m=0., gravity_m_s2=9.81,
+                      pass_native=True,actor_dim=166,critic_dim=169,actor_only_input_error=0.,
                       native_feature_error=0.,contact_maps=[m.cpu().tolist() for m in audit.maps],
                       force_sample='latest post-step sensor update_period0; no history; reset rows from Lab sensor.reset')
         if probe:

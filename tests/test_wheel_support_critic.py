@@ -21,6 +21,13 @@ class SupportCriticTests(unittest.TestCase):
         self.assertTrue(torch.equal(actual[1, 1:], torch.zeros(2)))
         self.assertAlmostEqual(actual[0, 1].item(), 1/3, places=6)
         self.assertGreater(actual[1, 0], actual[0, 0])
+        from green_wheels.learning import reward_terms
+        values = reward_terms(torch.zeros(3),torch.zeros(3),torch.zeros(3,2),
+            torch.full((3,),-1.),h,torch.tensor([True,False,True]))
+        self.assertGreater(values['upright'][0],values['upright'][1])
+        # Lower root aliases the same actor state too, but changes the actual fall predicate.
+        lower = support_features(torch.tensor([.9]),force[:1],torch.tensor([200.]))
+        self.assertLess(lower[0,0],actual[0,0])
         for bad in (float('nan'), float('inf')):
             broken = force.clone(); broken[0, 0, 0] = bad
             with self.assertRaises(ValueError): support_features(h, broken, torch.full((3,), 200.))
@@ -98,3 +105,18 @@ class SupportCriticTests(unittest.TestCase):
             self.assertEqual(tensor_error(before,alg.save()),0.)
         with self.assertRaises(ValueError):validate_contract(parent['infos'],contract())
         with self.assertRaises(ValueError):validate_contract({'training_contract':contract()},parent['infos']['training_contract'])
+
+
+class SupportOptionsTests(unittest.TestCase):
+    def test_opt_in_requires_declared_velocity_checkpoint_and_keeps_legacy_path(self):
+        from types import SimpleNamespace
+        from green_wheels.support_critic import validate_options
+        values = dict(support_critic=True,migrate_support_critic=True,checkpoint='parent.pt',
+            actor_transfer=False,wheel_control='velocity-v1',safe_terminal=True,balance_objective='legacy',
+            entropy_coef=0.,stage='stand',mode='train',matched_evaluation=True)
+        validate_options(SimpleNamespace(**values))
+        for change in ({'support_critic':False},{'checkpoint':None},{'actor_transfer':True},
+                       {'wheel_control':'torque'},{'safe_terminal':False},{'balance_objective':'lateral-v1'},
+                       {'entropy_coef':.005},{'stage':'turn'},{'mode':'debug'},{'matched_evaluation':False}):
+            with self.assertRaises(ValueError):validate_options(SimpleNamespace(**dict(values,**change)))
+        validate_options(SimpleNamespace(support_critic=False,migrate_support_critic=False))
