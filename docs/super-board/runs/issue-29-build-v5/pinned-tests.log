@@ -1,0 +1,7 @@
+.......................................................ssssssss....................Warp DeprecationWarning: warp.config.quiet is deprecated; use warp.config.log_level = warp.LOG_WARNING to suppress the init banner.
+..............................................
+----------------------------------------------------------------------
+Ran 129 tests in 0.933s
+
+OK (skipped=8)
+{"prepared_urdf": "/tmp/tmpaqzsy_2g/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}

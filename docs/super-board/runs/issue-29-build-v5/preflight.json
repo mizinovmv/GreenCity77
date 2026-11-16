@@ -1,0 +1,46 @@
+{
+  "29": {
+    "number": 29,
+    "title": "🚗 [feature] Green Wheels: RL езда, поворот и торможение",
+    "candidates": [
+      {
+        "ref": "#23",
+        "kind": "closed-issue",
+        "title": "🎬 [feature] Video: яркая нативная запись Green для соцсетей",
+        "sim": 0.5
+      },
+      {
+        "ref": "#5",
+        "kind": "closed-issue",
+        "title": "🚶 [feature] Control: физическая ходьба Green на 10 метров",
+        "sim": 0.5
+      },
+      {
+        "ref": "#25",
+        "kind": "closed-issue",
+        "title": "🧪 [feature] Reference: простой стенд и 100 ходящих Green",
+        "sim": 0.4
+      },
+      {
+        "ref": "#14",
+        "kind": "closed-issue",
+        "title": "🤖 [feature] Robot: конвертация проверенного Green в USD",
+        "sim": 0.4
+      },
+      {
+        "ref": "#10",
+        "kind": "closed-issue",
+        "title": "🤖 [feature] Robot assets: подготовить и проверить модель Green",
+        "sim": 0.4
+      }
+    ],
+    "blockedBy": [],
+    "conflictWith": [],
+    "verdict": "hold",
+    "tag": "done",
+    "reason": "already delivered",
+    "evidence": [
+      "issue #28 closed: \"🛞 [feature] Green Wheels: модель колёс и стенд приводов\""
+    ]
+  }
+}
