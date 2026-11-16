@@ -158,13 +158,14 @@ class WheelEnvCfg(ManagerBasedRLEnvCfg):
     sim = sim.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
 
-def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy', wheel_control='torque', support_critic=False):
+def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy', wheel_control='torque', support_critic=False, *, episode_seconds=5.):
     from green_arena.embodiment import GreenChallengeEmbodiment
     from .model import spawn_wheels
     from .motor import load_profile
     from .actuator import WheelMotorCfg
     profile = load_profile(os.environ['GREEN_WHEEL_PROFILE'])
     cfg = WheelEnvCfg()
+    cfg.episode_length_s = episode_seconds
     if support_critic:
         from .support_critic import native_support
         cfg.observations.critic = Observations.Policy()
@@ -215,7 +216,7 @@ def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=Fa
         video_profile['camera'].update(eye=[3., -4., 2.], lookat=[0., 0., .8], window_width=640, window_height=480)
         apply_profile(cfg, video_profile, Path('video').resolve(), include_background=False, light_name='light')
         cfg.video_recorders[0].frame_stride = 2
-        cfg.video_recorders[0].output_filename_prefix = 'green-wheels-RL-PILOT'
+        cfg.video_recorders[0].output_filename_prefix = 'green-wheels-DIAGNOSTIC' if episode_seconds != 5. else 'green-wheels-RL-PILOT'
     env = ManagerBasedRLEnv(cfg=cfg)
     env.green_embodiment = embodiment
     env.green_wheel_control = wheel_control

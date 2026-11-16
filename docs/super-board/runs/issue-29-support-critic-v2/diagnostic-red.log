@@ -1,0 +1,13 @@
+E
+======================================================================
+ERROR: test_horizon_extension_is_explicit_frozen_training_seed_only (test_wheel_stand_diagnostic.StandDiagnosticTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-67f0e30a-d68fb239363b2a8b/tests/test_wheel_stand_diagnostic.py", line 13, in test_horizon_extension_is_explicit_frozen_training_seed_only
+    from green_wheels.stand_diagnostic import diagnostic_horizon
+ModuleNotFoundError: No module named 'green_wheels.stand_diagnostic'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

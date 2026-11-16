@@ -92,6 +92,7 @@ def main():
     parser.add_argument('--support_critic', action='store_true')
     parser.add_argument('--migrate_support_critic', action='store_true')
     parser.add_argument('--support_probe', action='store_true')
+    parser.add_argument('--diagnostic_stand_seconds', type=float, choices=(5., 20.))
     parser.add_argument('--wheel_control', choices=('torque', 'velocity-v1'), default='torque')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
@@ -131,6 +132,8 @@ def main():
         raise ValueError('Support probe requires 1/2env characterization')
     validate_evaluation_protocol(args)
     validate_collector(args)
+    from .stand_diagnostic import diagnostic_horizon
+    episode_seconds = diagnostic_horizon(args)
     initialization = velocity_initialization(args)
     if initialization is None and args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
@@ -156,7 +159,8 @@ def main():
         agent.algorithm.entropy_coef = args.entropy_coef
         algorithm_config = agent.to_dict()['algorithm']
         algorithm_resume = None
-        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective, args.wheel_control, args.support_critic)
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective, args.wheel_control, args.support_critic,
+                       episode_seconds=episode_seconds)
         from .velocity import training_contract
         contract = training_contract(3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
                                     args.stage, env.step_dt, args.wheel_control)
@@ -296,6 +300,10 @@ def main():
                         result['reset_isolation'] = audit.reset_check()
                         return
                 if args.mode == 'characterize':
+                    if args.diagnostic_stand_seconds:
+                        result['diagnostic'] = dict(scope='DIAGNOSTIC only; no full29 acceptance',
+                            timeout_seconds=episode_seconds, training_timeout_seconds=5.,
+                            intervention='episode TIMEOUT only; parent actor/critic/Adam/statistics frozen')
                     if args.matched_evaluation:
                         from .evaluation import frozen_balance
                         save('characterization.json', frozen_balance(wrapped, runner, audit, args.seed, contract))
@@ -304,6 +312,12 @@ def main():
                     result['checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
                     result['optimizer_steps'] = 0
                     result['reset_isolation'] = audit.reset_check()
+                    try:
+                        env.scene['robot'].write_root_pose_to_sim_index(root_pose=env.scene['robot'].data.root_pose_w.torch)
+                    except RuntimeError:
+                        result['root_write_guard'] = True
+                    else:
+                        raise AssertionError('Root write guard absent')
                     return
                 baseline = None
                 if not args.matched_evaluation:
