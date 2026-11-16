@@ -91,8 +91,13 @@ class LearningAudit:
         self.speed_peak = torch.maximum(self.speed_peak, speed.amax(0))
         self.speed_exceedances += (speed > r.data.joint_vel_limits.torch + .001).sum(0)
         assert torch.allclose(r.data.applied_torque.torch[:, self.wheels], self.last_applied, atol=1e-5), 'Native torque buffer differs from motor dispatch'
-        assert torch.allclose(self.last_motor_tensors['command'],
-            self.env.action_manager.action[:, -2:]*30., atol=1e-5), 'Policy effort action path mismatch'
+        if self.env.green_wheel_control == 'velocity-v1':
+            from .velocity import speed_reference, velocity_effort
+            reference = speed_reference(self.env.action_manager.action[:, -2:])
+            expected = velocity_effort(reference, self.last_motor_tensors['speed'])
+        else:
+            expected = self.env.action_manager.action[:, -2:]*30.
+        assert torch.allclose(self.last_motor_tensors['command'], expected, atol=1e-5), 'Wheel action path mismatch'
         q = r.data.joint_pos.torch
         mimic = max(float((q[:, f]-a*q[:, lead]-b).abs().max()) for f, lead, a, b in self.mimics)
         self.peak_mimic = max(self.peak_mimic, mimic)

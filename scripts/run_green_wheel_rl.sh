@@ -5,7 +5,7 @@ set -euo pipefail
 wall_seconds=${GREEN_WHEEL_WALL_SECONDS:-900}
 [[ "$wall_seconds" =~ ^[0-9]+$ ]] && (( wall_seconds >= 60 && wall_seconds <= 2400 )) || exit 64
 entrypoint=${GREEN_WHEEL_ENTRYPOINT:-green_wheels.train}
-[[ "$entrypoint" == green_wheels.train || "$entrypoint" == green_wheels.diagnose ]] || exit 64
+[[ "$entrypoint" == green_wheels.train || "$entrypoint" == green_wheels.diagnose || "$entrypoint" == green_wheels.velocity_bench ]] || exit 64
 runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 [[ ! -e "$GREEN_RUN_ROOT" ]] || exit 73

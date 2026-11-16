@@ -158,7 +158,7 @@ class WheelEnvCfg(ManagerBasedRLEnvCfg):
     sim = sim.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
 
-def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy'):
+def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy', wheel_control='torque'):
     from green_arena.embodiment import GreenChallengeEmbodiment
     from .model import spawn_wheels
     from .motor import load_profile
@@ -190,6 +190,16 @@ def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=Fa
     # Passive mimic followers have no action channel. Physical limits still apply.
     cfg.actions.wheels = JointEffortActionCfg(asset_name='robot',
         joint_names=['left_wheel_joint', 'right_wheel_joint'], preserve_order=True, scale=30.)
+    if wheel_control == 'velocity-v1':
+        from .actuator import WheelVelocityMotorCfg
+        from .velocity_action import WheelSpeedActionCfg
+        robot.actuators['wheel_motor'] = WheelVelocityMotorCfg(joint_names_expr=['.*wheel_joint'],
+            stiffness=0., damping=0., actuator_effort_limit=30., joint_effort_limit=30.,
+            actuator_velocity_limit=20., joint_velocity_limit=20.)
+        cfg.actions.wheels = WheelSpeedActionCfg(asset_name='robot',
+            joint_names=['left_wheel_joint', 'right_wheel_joint'], preserve_order=True)
+    elif wheel_control != 'torque':
+        raise ValueError('Unknown wheel control interface')
     vx, yaw = command_ranges(stage)
     cfg.commands.velocity.ranges.lin_vel_x = vx
     cfg.commands.velocity.ranges.ang_vel_z = yaw
@@ -204,6 +214,7 @@ def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=Fa
         cfg.video_recorders[0].output_filename_prefix = 'green-wheels-RL-PILOT'
     env = ManagerBasedRLEnv(cfg=cfg)
     env.green_embodiment = embodiment
+    env.green_wheel_control = wheel_control
     env.green_profile = profile
     actual = env.scene['robot']
     if balance_objective not in ('legacy', 'lateral-v1'):

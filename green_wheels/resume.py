@@ -11,6 +11,14 @@ def validate_contract(info, expected):
         raise ValueError('Incompatible checkpoint observation/action/reward/termination contract')
 
 
+def load_compatible(runner, path, expected):
+    """Reject changed action semantics BEFORE RSL mutates models or optimizer."""
+    checkpoint = torch.load(path, weights_only=False, map_location='cpu')
+    validate_contract(checkpoint.get('infos'), expected)
+    del checkpoint
+    return runner.load(path)
+
+
 def algorithm_change(previous, requested, allow_entropy_change=False):
     """Fail closed on silent algorithm drift; the one declared pilot changes entropy only."""
     if previous is None:

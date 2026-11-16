@@ -1,0 +1,1 @@
+{"wrong-sign": {"exit": 1, "behavioral_rejection": true}, "unbounded-reference": {"exit": 1, "behavioral_rejection": true}, "nonfinite-bypass": {"exit": 1, "behavioral_rejection": true}}

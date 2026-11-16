@@ -17,3 +17,24 @@ class WheelMotor(IdealPDActuator):
 @configclass
 class WheelMotorCfg(IdealPDActuatorCfg):
     class_type = WheelMotor
+
+
+class WheelVelocityMotor(WheelMotor):
+    """1ms feedback in Articulation.write_data_to_sim -> explicit torque compute."""
+    def compute(self, control_action, joint_pos, joint_vel):
+        from .velocity import velocity_effort
+        # Forbid a hidden feed-forward effort path around the speed controller.
+        if not bool(torch.isfinite(control_action.joint_efforts).all()) or bool(
+                (control_action.joint_efforts != 0.).any()):
+            raise ValueError('Velocity interface forbids feed-forward wheel effort')
+        self.computed_effort = velocity_effort(control_action.joint_velocities, joint_vel)
+        self.applied_effort = self._clip_effort(self.computed_effort, joint_vel)
+        control_action.joint_efforts = self.applied_effort
+        control_action.joint_positions = None
+        control_action.joint_velocities = None
+        return control_action
+
+
+@configclass
+class WheelVelocityMotorCfg(WheelMotorCfg):
+    class_type = WheelVelocityMotor

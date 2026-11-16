@@ -1,0 +1,13 @@
+E
+======================================================================
+ERROR: test_signed_tracking_and_reference_bound (test_wheel_velocity_red.WheelVelocityTests.test_signed_tracking_and_reference_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/test_wheel_velocity_red.py", line 12, in test_signed_tracking_and_reference_bound
+    from green_wheels.velocity import speed_reference, velocity_effort
+ModuleNotFoundError: No module named 'green_wheels.velocity'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

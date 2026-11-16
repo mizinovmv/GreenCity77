@@ -45,6 +45,7 @@ def main():
     parser.add_argument('--mechanics', action='store_true')
     parser.add_argument('--balance_objective', choices=('legacy', 'lateral-v1'), default='legacy')
     parser.add_argument('--actor_transfer', action='store_true')
+    parser.add_argument('--wheel_control', choices=('torque', 'velocity-v1'), default='torque')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
     parser.add_argument('--comparison_checkpoint')
@@ -53,6 +54,8 @@ def main():
     parser.add_argument('--trace_stride', type=int, default=1)
     parser.add_argument('--native_video', action='store_true')
     args = parser.parse_args()
+    if args.wheel_control != 'torque' and (args.mode not in ('train', 'characterize') or args.actor_transfer):
+        raise ValueError('Speed-reference policy requires its own train/characterize contract; no torque actor transfer')
     if not 1 <= args.trace_stride <= 128:
         raise ValueError('Bounded trace stride 1..128 required')
     if args.num_envs > 8 and not args.safe_terminal:
@@ -87,7 +90,7 @@ def main():
         from .rl_task import make_env
         from .rl_config import WheelPPOCfg
         from .rl_audit import LearningAudit, save
-        from .resume import rng_state, restore_rng, verify_update_replay, validate_contract
+        from .resume import rng_state, restore_rng, verify_update_replay, validate_contract, load_compatible
         random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
         agent = handle_deprecated_rsl_rl_cfg(WheelPPOCfg(), check_rsl_rl_version())
         agent.device = args.device
@@ -95,9 +98,10 @@ def main():
         agent.algorithm.entropy_coef = args.entropy_coef
         algorithm_config = agent.to_dict()['algorithm']
         algorithm_resume = None
-        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective)
-        contract = dict(version=3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
-                        stage=args.stage, control_dt=env.step_dt)
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective, args.wheel_control)
+        from .velocity import training_contract
+        contract = training_contract(3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
+                                    args.stage, env.step_dt, args.wheel_control)
         audit = None
         transitions = None
         mechanics = None
@@ -184,7 +188,7 @@ def main():
                         info = parent['infos']
                         torch.save(dict(algorithm=runner.alg.save(), protocol=algorithm_resume), 'transfer-state.pt')
                     else:
-                        info = runner.load(args.checkpoint)
+                        info = load_compatible(runner, args.checkpoint, contract)
                         validate_contract(info, contract)
                     if args.mode == 'train' and not args.actor_transfer:
                         from .resume import algorithm_change

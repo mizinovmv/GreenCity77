@@ -1,0 +1,16 @@
+E
+======================================================================
+ERROR: /home/mmv/isaac_lab_arena/issue29/test_wheel_velocity_red (unittest.loader._FailedTest./home/mmv/isaac_lab_arena/issue29/test_wheel_velocity_red)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: /home/mmv/isaac_lab_arena/issue29/test_wheel_velocity_red
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named '/home/mmv/isaac_lab_arena/issue29/test_wheel_velocity_red'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

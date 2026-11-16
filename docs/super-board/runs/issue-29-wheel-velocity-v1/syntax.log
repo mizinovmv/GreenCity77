@@ -1,0 +1,2 @@
+PASS full PR syntax {'.py': 26, '.sh': 1, '.json': 11} and required project commands
+PASS whitespace
