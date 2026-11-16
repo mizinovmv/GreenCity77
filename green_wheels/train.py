@@ -73,6 +73,7 @@ def main():
     parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
+    parser.add_argument('--training_deadline_epoch', type=float, default=None)
     parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare', 'authority', 'supported-hip', 'supported-hip-counterfactual'), default='debug')
     parser.add_argument('--mechanics', action='store_true')
     parser.add_argument('--balance_objective', choices=('legacy', 'lateral-v1'), default='legacy')
@@ -294,6 +295,11 @@ def main():
                             assert bool(torch.isfinite(parameter).all())
                 hook = runner.alg.optimizer.register_step_post_hook(counted)
                 before = {k: v.detach().clone() for k, v in runner.alg.actor.named_parameters()}
+                from .lifecycle import UpdateBoundary, SafeTrainingStop, atomic_save
+                boundary = UpdateBoundary(args.training_deadline_epoch) if args.training_deadline_epoch else None
+                start_iteration = runner.current_learning_iteration
+                result['planned_updates'] = args.iterations
+                result['safe_budget_stop'] = False
                 original_update = runner.alg.update
                 updates = [0]
                 curve = Path('updates.jsonl').open('w')
@@ -327,6 +333,10 @@ def main():
                     print(json.dumps(dict(progress_update=updates[0], samples=sampled['samples'],
                         lr=runner.alg.learning_rate, age_quantiles=measurement['episode_age_quantiles'],
                         failures=measurement['native_failures'], timeouts=measurement['timeouts'])), flush=True)
+                    if boundary:
+                        # Native runner sets iter only AFTER update() returns. This save is after full Adam.
+                        runner.current_learning_iteration = start_iteration+updates[0]-1
+                        boundary.completed(lambda: runner.save('checkpoint.pt'))
                     return loss
                 runner.alg.update = measured_update
                 original_save = runner.save
@@ -335,9 +345,14 @@ def main():
                     details.update(training_contract=contract, rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
                         updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart',
                         algorithm_config=algorithm_config, algorithm_resume=algorithm_resume, lineage=lineage)
-                    original_save(path, infos=details)
+                    atomic_save(path, lambda temporary: original_save(temporary, infos=details))
+                    result['saved_updates'] = updates[0]
                 runner.save = recoverable_save
-                runner.learn(num_learning_iterations=args.iterations)
+                try:
+                    runner.learn(num_learning_iterations=args.iterations)
+                except SafeTrainingStop:
+                    result['safe_budget_stop'] = True
+                    runner.logger.stop_logging_writer()
                 curve.close()
                 hook.remove()
                 gradient_hook.remove()
