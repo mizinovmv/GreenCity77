@@ -100,3 +100,46 @@ AFTER-full-update save deadline; measured finaleval reserve256.587s. Exact curre
 command, start/deadline and phase PIDs are in run/progress.json and each command.txt.
 If access stays unavailable, a finite-bound external-block handoff is required; no
 unobserved training/finaleval/terminal reconciliation/quality PASS may be claimed.
+
+## Finite-bound access handoff
+
+Access remained unavailable through repeated BatchMode/ConnectTimeout10 banner failures;
+SSH ControlMaster probe also failed, no control socket established. Local client session
+failures are terminal; remote main job is NOT declared terminal. No normal-stop signal,
+restart, duplicate launch or unconfirmed checkpoint transfer. #29 Blocked on actual access,
+PRdraft; release Builder claim for supervising-session continuation. CIrollup empty;
+independent QA/Review pending. Author notes explain changes, never count as approval.
+
+Configured remote bounds:7200s combined coordinator watchdog from launch.start.utc,
+<=2400s each native phase, post-complete-update safe deadline preserving measured
+256.587s finaleval reserve. Main target256updates is a maximum; actual main saved/final
+counts after8observed completed updates remain unknown. No new native phase may be
+launched until the existing coordinator and all retained phase artifacts are reconciled.
+Admission observed at2026-11-16T10:28:27.644Z proves coordinator already running then;
+its configured7200s window ends before12:28:28Z (plus emergency process cleanup if needed).
+This is a configured bound, not evidence of actual exit or finaleval completion.
+
+After access returns, first read existing state (never rerun launch.sh):
+
+```bash
+ssh -o BatchMode=yes -o ConnectTimeout=10 ml-rig 'python3 - <<'"'"'PY'"'"'
+from pathlib import Path
+import json
+b=Path("/home/mmv/isaac_lab_arena/issue29/velocity-learning-v4")
+print((b/"launch.start.utc").read_text())
+for f in ("launch.pid","launch.exit.status","run/pid","run/exit.status","run/progress.json"):
+ p=b/f; print(f,p.read_text() if p.exists() else "MISSING")
+for pid in (1355289,1355297,1359199):
+ p=Path("/proc",str(pid),"cmdline");print(pid,p.read_bytes().replace(b"\0",b" ") if p.exists() else "absent")
+PY'
+```
+
+Then inspect ALL phases listed in progress.json, their PID/nativePID/log/exit/result/
+checkpoint/physics/characterization/source hashes. Exact config and commands are retained
+under run/<phase>/. Main completed/saved/Adam/transitions and readiness2separate must be
+reconciled from actual artifacts; verify saved iter and full resume proofs, all first/
+additional/censored outcomes and final frozen64 before any success statement. External
+analyze.py/reconcile.py and their sources remain in root for bounded offline audit after
+native jobs terminate. Prior source-test terminal artifact is source/tests.exit.status=0
+(the test launch trap used its final cwd); tests.pid1355753 already absent. All logs and
+old failed outputs stay retained; no output/weight/assets/video/curves committed to Git.
