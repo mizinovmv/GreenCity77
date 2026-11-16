@@ -1,0 +1,13 @@
+.E.
+======================================================================
+ERROR: test_large_collectors_require_compatible_resume_and_cannot_expand_frozen_eval (test_wheel_velocity_learning.VelocityLearningTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-f0ab776e-0bf86f4ef80b9344/tests/test_wheel_velocity_learning.py", line 34, in test_large_collectors_require_compatible_resume_and_cannot_expand_frozen_eval
+    from green_wheels.train import validate_collector
+ImportError: cannot import name 'validate_collector' from 'green_wheels.train' (/root/.t3/worktrees/isaac-lab-arena/t3-f0ab776e-0bf86f4ef80b9344/green_wheels/train.py)
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.051s
+
+FAILED (errors=1)

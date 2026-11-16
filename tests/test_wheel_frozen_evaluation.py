@@ -87,3 +87,9 @@ class EvaluationTests(unittest.TestCase):
                     {'entropy_coef':.005}, {'stage':'translate'}, {'actor_transfer':True}):
             with self.assertRaises(ValueError):
                 validate_evaluation_protocol(SimpleNamespace(**dict(config, **bad)))
+
+    def test_larger_training_population_cannot_be_compared_as_frozen_eval(self):
+        from green_wheels.evaluation import compare_frozen
+        for count in (128, 256):
+            with self.assertRaises(ValueError):
+                compare_frozen(self.report(count=64), self.report(count=count))

@@ -29,3 +29,15 @@ class VelocityLearningTests(unittest.TestCase):
         self.assertTrue(duration_regression(baseline, [.2, .4, .5]))
         self.assertFalse(duration_regression(baseline, [.6, .7, .8]))
         self.assertFalse(duration_regression(baseline, []))
+
+    def test_large_collectors_require_compatible_resume_and_cannot_expand_frozen_eval(self):
+        from green_wheels.train import validate_collector
+        for count in (128, 256):
+            args = self.args(num_envs=count, iterations=2, matched_evaluation=True, checkpoint='parent.pt')
+            validate_collector(args)
+            for changes in ({'mode':'characterize'}, {'checkpoint':None}, {'safe_terminal':False},
+                            {'matched_evaluation':False}, {'wheel_control':'torque'}, {'stage':'turn'}):
+                with self.assertRaises(ValueError):
+                    validate_collector(SimpleNamespace(**dict(vars(args), **changes)))
+        with self.assertRaises(ValueError):
+            validate_collector(self.args(num_envs=4096, matched_evaluation=True, checkpoint='parent.pt'))

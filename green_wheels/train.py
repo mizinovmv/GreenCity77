@@ -40,6 +40,17 @@ def validate_evaluation_protocol(args):
         raise ValueError('Matched v2 requires compatible velocity checkpoint, unchanged safe legacy stand')
 
 
+def validate_collector(args):
+    """Large collection is opt-in compatible training; frozen evaluation stays fixed."""
+    if args.num_envs not in (1, 2, 8, 32, 64, 128, 256):
+        raise ValueError('Unsupported collector population')
+    if args.num_envs > 64:
+        validate_evaluation_protocol(args)
+        if (args.mode != 'train' or not args.matched_evaluation or not args.checkpoint or
+                not args.safe_terminal or args.wheel_control != 'velocity-v1'):
+            raise ValueError('Large collector requires matched compatible velocity training')
+
+
 def measure_balance(wrapped, runner, seed, phase, stochastic=False, fixed_horizon=False):
     """First episode of every pilot environment on the same training seed, no selection."""
     import torch
@@ -70,7 +81,7 @@ def main():
     from isaaclab.app import AppLauncher
     parser = argparse.ArgumentParser()
     AppLauncher.add_app_launcher_args(parser)
-    parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
+    parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64, 128, 256), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
     parser.add_argument('--training_deadline_epoch', type=float, default=None)
@@ -112,6 +123,7 @@ def main():
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
     validate_evaluation_protocol(args)
+    validate_collector(args)
     initialization = velocity_initialization(args)
     if initialization is None and args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
