@@ -1,0 +1,11 @@
+/home/mmv/isaac_lab_arena/issue29/support-critic-v1/verified-final-source.tar.gz: OK
+{'commit': '10087fa5a2120f551da2d23107ac853108660883', 'archive_sha256': 'e66d66ad9691c333a150edeef00971cecf459983f5cc6648b1c7fc0d490ea32b', 'compared_files': 516, 'different': [], 'native_source': 'd75ac8e', 'before_tests': True}
+.......................................................ssssssss.....{"prepared_urdf": "/tmp/tmpmpchcds2/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
+...................................../home/mmv/isaac_lab_arena/issue29/support-critic-v1/verified-final-source/green_wheels/resume.py:89: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+................................................................
+----------------------------------------------------------------------
+Ran 169 tests in 2.103s
+
+OK (skipped=8)

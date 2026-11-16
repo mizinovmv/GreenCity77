@@ -400,3 +400,37 @@ issue-29-wheel-velocity-learning-v3/cli-exit-mutation.log:8 (`AssertionError: 0 
 The same failure exists at requiredparent e44eb80 against4293aed. Historical failed
 receipt is preserved byte-for-byte. New-wave diff e44eb80->current has no whitespace
 errors. FullPR Python/shell/JSON syntax gates pass; wholePR whitespace is not claimedPASS.
+
+## Final current-source validation and terminal reconciliation
+
+Verifiedfullgitarchive10087fa5a2120f551da2d23107ac853108660883 SHA
+ e66d66ad9691c333a150edeef00971cecf459983f5cc6648b1c7fc0d490ea32b checked BEFORE
+ extraction/tests.516source/testing inputs outside this run's report folder equal
+ executednative source-v5,0differences. Native pinned fullsuite169tests/8skips,
+0errors/0failures,exit0(2.103s), receipt pinned-final-tests.log. All later commits
+change this run's report/receipts only; executable/test source remains identical.
+35Python/1shell/16JSON/project syntaxPASS; new-wave whitespacePASS. Inherited
+wholePR v3mutation-log whitespace remains disclosed, not silently rewritten.
+
+Finalreconciliation exit0:173oldweight-artifacts SHA-identical,304unique recorded
+PIDs(all262prior plus new) absent, no own tmux. All8successfulnativephases/coordinator/
+outer/proofs/analysis/finaltests exit0; initial API probe/launcher/test-fixture
+failures and expectednegativecontrol exit1 retained. GPUback282/446MiB;
+sampledGPUmax3045MiB<20480, totalnewoutputs2819822879bytes<8589934592.
+Core3937.021768s; through final sourcechecks/reconciliation4603.329888s<5400.
+No rawphysics/weights deleted or rewritten; losslesscompression policy unused.
+Remote evidence under /home/mmv/isaac_lab_arena/issue29/support-critic-v1:
+analysis.json(fulloutcomes/flags/censor/exposure/source/checkpoint/bytehashes),
+final-reconciliation.json,verified-final-source-identity.json,alllogs/exits/PIDs/
+commands/configs/source snapshots and18checkpoint/rollout-state artifacts.
+
+Final frozen128:56pairedbetter>=.25s/8worse vsbaseline, regressiongateFALSE;
+median5.000s/56survivors,65allterminals(0fall/9native/56timeout),39.66censoredtailseconds.
+Across3frozenpoints all278terminals/192firstoutcomes/151.48tailseconds/960env-s retained.
+Main2457outcomes=354fall+768native+1335timeouts,0flagoverlaps. No fall/native or
+native/timeout bootstrap ambiguity. Full#29/heldout/cap compliance remain open.
+
+Standards/Spec selfreview complete against e44eb80; nochildren/agentCLI. Independent
+QA/Review pending; own explanatory COMMENTED notes are not approval. Rootconfig
+explicit auto_max_lines0 used. NoQA/Done/merge/watch. Ready/releaseclaim handoff follows
+PR publication and author-note readback; no new training permitted by this pilot.
