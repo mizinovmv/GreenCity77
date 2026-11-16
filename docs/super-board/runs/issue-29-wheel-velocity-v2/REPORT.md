@@ -264,7 +264,7 @@ GREEN_WHEEL_ENTRYPOINT=green_wheels.velocity_bench GREEN_RUN_ROOT=/home/mmv/isaa
 Надёжный баланс/learned forward/back/turn/stop10m/3heldout/native video и
 независимые QA/Review остаются открыты. Общая factory/100env цель не выполнена.
 
-root-cause-hash: e1b1c20c23e7
+root-cause-hash: df810eb5a3a6
 
 ## Artifact/source SHA256
 
@@ -306,3 +306,8 @@ Controller/model/profile одинаковы во всех новых snapshots; 
 |configs/green_wheels.json|04e648d19273243fc989353ba8e6dcc54b353317396a3d415b262307f96bf8f8|
 
 External offline.py SHA256: `5337ca7892d23b8e9e95837119b6e029ab9b7b2538854aea30ced71ac5155a0b`.
+
+Final read-only identity:38/38executable/profile/launcher files match both
+full1/full2 immutable snapshots AND final pinned test-source. File-level author
+notes121/121 verified (11new/2updated),1existing inline retained,0fallback.
+Own COMMENTED notes are explanations, not independent review approval.
