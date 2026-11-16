@@ -45,3 +45,16 @@ Only authorized selected/epoch resets; no root force/dq clip/state replay/hidden
 fixture/finger lock. Remote tmux, fresh external run dirs, source/runtime/config/
 command/PID/nativePID/log/exit artifacts. Inspect before restart; SSH timeout is
 not an exit. All jobs reconciled at handoff, weights/outputs outside Git.
+
+## Prospective scheduling correction after readiness64 timeout
+
+2026-11-16 ~07:01UTC: readiness64 finished4finite updates/replay0 and retained
+checkpoint, then180s timeout during post-first-episode measurement. Both timeout
+and native PIDs confirmed absent before further launch. Do not rerun training.
+One separate characterization64<=240s, ZERO optimizer updates, same saved
+checkpoint/seed, completes all first episodes and64env selected-reset/isolation.
+Only if this passes plus original4update finite/cap/source/replay evidence,
+admit the ONE fresh pilot. Integrated readiness64 remains exit124, not PASS.
+Count this characterization conservatively against total3600s as well; bound
+pilot2400s plus actual completed wall must remain<3600 before launch. No extra
+training grid or checkpoints selected by balance success.
