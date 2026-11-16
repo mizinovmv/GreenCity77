@@ -184,8 +184,8 @@ checks pass, but learned physical-cap compliance does not. All failed traces ret
 Next32 projected artifacts8712288161bytes>8589934592cap (pre-finaleval size6349096881,
 conservative38048341bytes/update,1.5x safety+512MiB reserve), despite~2997s remaining.
 Updates193–256 never launched. Final frozen64 mandatory and completed from saved192.
-Core combined wall4403.005s; through read-only final reconciliation4540.697s<7200.
-Actual sampled GPUmax3037MiB<20480, final wave6542670439bytes<8GiB before small receipt
+Core combined wall4403.005s; through current-head tests/final reconciliation4907.441s<7200.
+Actual sampled GPUmax3037MiB<20480, final wave6550033816bytes<8GiB before small receipt
 writes. GPUback282/446MiB,100GiBfree. Artifacts kept, no hidden compression/deletion.
 
 ## Access history, reconciliation and reproducibility
@@ -199,7 +199,7 @@ then160saved; interim finite-bound handoff text was not evidence of exit. Existi
 client ControlMaster enabled monitoring; separate probes occasionally timed out while
 existing client returned delayed state. No ML state saved/killed by client signals.
 
-All85native runs terminal, all259recorded uniquePIDs absent; no own coordinator/native/
+All85native runs terminal, all262recorded uniquePIDs absent; no own coordinator/native/
 tests/analysis tmux remains. All123old artifacts immutable:74originalhistory+22v2+27v3.
 All9new phase exits/coordinator/outer/source tests/read-only audits0.40/40source identity
 each phase. No lost v4updates or unverified live jobs at handoff. Full raw results under
@@ -224,8 +224,14 @@ frozen mode num_envs64. Full driver/proof/analysis/admission source hashes below
 Source checks165tests/8pinned skips,165/33local skips,33Python/1shell/15JSON/projectsyntax/
 whitespace PASS. Behavioral reset/scoring/isolation/lifecycle tests retained. Source test
 trap's final cwd put its first exit artifact in source/tests.exit.status=0; testPID1355753
-absent. Fullgitarchive pin/checksum gate before tests; later docs do not change executable
-or test source. Static/source checks are not native physics acceptance.
+absent. Final fullgitarchive997dec6a8e798ad1cf01c063f7abfcba668f0804 SHA256
+ce11ae12fe8767900a6372a332cc685bc813fbdaeb888590b03011e1dd562fb5
+passed checksum gate BEFORE final pinned tests:165tests/8skips exit0. Current-head local
+suite165/33skips plus33Python/1shell/15JSON/project/whitespace PASS. All40native executable/
+profile files and30test files byte-identical to verified-final-source; later changes only
+report/receipts. final-tests.sh uses absolute exit path, records shell/timeout/native PIDs;
+all absent at second reconciliation. Prior pre-final-tests reconciliation/budget proof
+retained separately. Static/source checks are not native physics acceptance.
 
 ## Remaining acceptance and handoff
 

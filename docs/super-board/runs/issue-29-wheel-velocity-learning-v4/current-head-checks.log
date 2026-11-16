@@ -1,0 +1,7 @@
+.......................................................ssssssss....................s....................ssss...................sssssssssssssss...............sssss...
+----------------------------------------------------------------------
+Ran 165 tests in 1.713s
+
+OK (skipped=33)
+{"prepared_urdf": "/tmp/tmpy21xvdb1/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
+{'Python': 33, 'shell': 1, 'JSON': 15} project-required syntax and whitespace PASS; only receipt/report changes since8419b5f
