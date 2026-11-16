@@ -1,0 +1,13 @@
+.F...........
+======================================================================
+FAIL: test_fixed_frozen_horizon_retains_first_outcome_for_every_environment (test_wheel_rl.TrainingMeasurementTests.test_fixed_frozen_horizon_retains_first_outcome_for_every_environment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v6-tests/tests/test_wheel_rl.py", line 143, in test_fixed_frozen_horizon_retains_first_outcome_for_every_environment
+    self.assertEqual(wrapped.steps, 4)
+AssertionError: 3 != 4
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.057s
+
+FAILED (failures=1)

@@ -118,16 +118,7 @@ class LearningAudit:
                             for side, mapping in zip(('left', 'right'), self.maps)], 1)
         assert bool(torch.isfinite(force).all() & torch.isfinite(slip).all()), 'Nonfinite contact data'
         self.physics.counts += (force[:, :, 2] > 5.).any(-1).cpu().numpy()
-        timeout = self.env.episode_length_buf >= self.env.max_episode_length-1
-        for i in range(self.env.num_envs):
-            if bool(fallen[i] | timeout[i] | failed[i]):
-                row = {'phase': getattr(self.env, 'green_phase', 'debug'), 'env': i, 'control': self.controls, 'age_s': float(self.env.episode_length_buf[i]*self.env.step_dt),
-                       'fall': bool(fallen[i]), 'native_failure': bool(failed[i]), 'timeout': bool(timeout[i] & ~failed[i]),
-                       'root': r.data.root_state_w.torch[i].cpu().tolist(),
-                       'gravity': r.data.projected_gravity_b.torch[i].cpu().tolist()}
-                self.episodes.append(row)
-                self.failure_counts[i] += int(failed[i])
-                self.falls[i] += int(fallen[i]); self.timeouts[i] += int(timeout[i] & ~fallen[i] & ~failed[i])
+        self.record_outcomes(fallen, failed)
         def cpu(value):
             return value.detach().cpu().tolist()
         from .training_metrics import retain_trace
@@ -140,6 +131,20 @@ class LearningAudit:
                 'contact_force': cpu(force), 'slip': cpu(slip), 'fall': cpu(fallen), 'native_failure': cpu(failed),
                 'motor_last_substep': getattr(self, 'last_motor', None), 'mimic_error': mimic})+'\n')
         self.controls += 1
+
+    def record_outcomes(self, fallen, failed):
+        # The timeout term runs before fall/sample; use its current native value.
+        # Lab 3 expires at max_episode_length, not the former max-1 estimate.
+        timeout = self.env.termination_manager.get_term('timeout')
+        for i in range(self.env.num_envs):
+            if bool(fallen[i] | timeout[i] | failed[i]):
+                row = {'phase': getattr(self.env, 'green_phase', 'debug'), 'env': i, 'control': self.controls, 'age_s': float(self.env.episode_length_buf[i]*self.env.step_dt),
+                       'fall': bool(fallen[i]), 'native_failure': bool(failed[i]), 'timeout': bool(timeout[i] & ~failed[i]),
+                       'root': self.robot.data.root_state_w.torch[i].cpu().tolist(),
+                       'gravity': self.robot.data.projected_gravity_b.torch[i].cpu().tolist()}
+                self.episodes.append(row)
+                self.failure_counts[i] += int(failed[i])
+                self.falls[i] += int(fallen[i]); self.timeouts[i] += int(timeout[i] & ~fallen[i] & ~failed[i])
 
     def snapshot(self):
         env, r = self.env, self.robot

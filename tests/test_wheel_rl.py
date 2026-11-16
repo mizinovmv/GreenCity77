@@ -106,6 +106,21 @@ class WheelLearningTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_contract(old, contract)
 
+    def test_algorithm_intervention_is_explicit_and_rejects_other_drift(self):
+        from green_wheels.resume import algorithm_change
+        previous = dict(entropy_coef=.005, gamma=.99, learning_rate=.0003)
+        requested = dict(previous, entropy_coef=0.)
+        with self.assertRaises(ValueError):
+            algorithm_change(previous, requested)
+        change = algorithm_change(previous, requested, allow_entropy_change=True)
+        self.assertEqual(change['changed'], {'entropy_coef': {'before': .005, 'after': 0.}})
+        self.assertEqual(previous['entropy_coef'], .005)
+        self.assertFalse(algorithm_change(requested, requested)['changed'])
+        with self.assertRaises(ValueError):
+            algorithm_change(previous, dict(requested, gamma=.999), allow_entropy_change=True)
+        with self.assertRaises(ValueError):
+            algorithm_change(None, requested, allow_entropy_change=True)
+
     def test_replay_rejects_nonfinite_optimizer_state(self):
         from green_wheels.resume import tensor_error
         for bad in (float('nan'), float('inf')):
@@ -115,6 +130,62 @@ class WheelLearningTests(unittest.TestCase):
 
 @unittest.skipUnless(torch is not None, 'requires torch in the pinned mlrig runtime')
 class TrainingMeasurementTests(unittest.TestCase):
+    def test_timeout_audit_waits_for_the_actual_native_terminal(self):
+        from types import SimpleNamespace as NS
+        from green_wheels.rl_audit import LearningAudit
+        actual = torch.tensor([False, False])
+        audit = LearningAudit.__new__(LearningAudit)
+        audit.env = NS(num_envs=2, max_episode_length=500, step_dt=.01,
+            episode_length_buf=torch.tensor([499, 7]),
+            termination_manager=NS(get_term=lambda name: actual))
+        audit.robot = NS(data=NS(root_state_w=NS(torch=torch.zeros(2, 13)),
+                               projected_gravity_b=NS(torch=torch.tensor([[0., 0., -1.]]*2))))
+        audit.controls = 0
+        audit.episodes, audit.falls, audit.timeouts, audit.failure_counts = [], [0, 0], [0, 0], [0, 0]
+        clear = torch.zeros(2, dtype=torch.bool)
+        audit.record_outcomes(clear, clear)
+        self.assertEqual(audit.episodes, [])
+        audit.env.episode_length_buf[0] = 500
+        actual[0] = True
+        audit.record_outcomes(clear, clear)
+        self.assertEqual(len(audit.episodes), 1)
+        self.assertEqual(audit.timeouts, [1, 0])
+        self.assertAlmostEqual(audit.episodes[0]['age_s'], 5.)
+
+    def test_fixed_frozen_horizon_retains_first_outcome_for_every_environment(self):
+        from green_wheels.train import measure_balance
+        class Env:
+            num_envs, max_episode_length, step_dt, device = 2, 4, .01, 'cpu'
+            def seed(self, seed):
+                self.last_seed = seed
+        class Wrapped:
+            unwrapped = Env()
+            def reset(self):
+                self.steps = 0
+                return torch.zeros(2, 1), {}
+            def step(self, action):
+                self.steps += 1
+                # env0 fails immediately and again later; its first failure must survive.
+                self.unwrapped.green_last_fall = torch.tensor([self.steps == 1, False])
+                self.unwrapped.green_last_native_failure = torch.tensor([False, self.steps == 3])
+                return torch.zeros(2, 1), None, torch.tensor([True, self.steps >= 3]), {}
+        class Runner:
+            def get_inference_policy(self, device):
+                def policy(obs, stochastic_output):
+                    self.sampled = stochastic_output
+                    return obs
+                return policy
+        wrapped, runner = Wrapped(), Runner()
+        result = measure_balance(wrapped, runner, 123, 'compare', stochastic=True, fixed_horizon=True)
+        self.assertEqual(wrapped.steps, 4)
+        self.assertTrue(runner.sampled)
+        self.assertEqual(result['episodes'], [
+            dict(env=0, duration_s=.01, fall=True, native_failure=False),
+            dict(env=1, duration_s=.03, fall=False, native_failure=True)])
+        measure_balance(wrapped, runner, 123, 'baseline')
+        self.assertEqual(wrapped.steps, 3)
+        self.assertFalse(runner.sampled)
+
     def test_sparse_trace_keeps_all_evaluation_and_terminal_transitions(self):
         from green_wheels.training_metrics import retain_trace
         self.assertFalse(retain_trace(1, 32, 'train'))

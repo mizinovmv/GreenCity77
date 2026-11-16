@@ -11,6 +11,20 @@ def validate_contract(info, expected):
         raise ValueError('Incompatible checkpoint observation/action/reward/termination contract')
 
 
+def algorithm_change(previous, requested, allow_entropy_change=False):
+    """Fail closed on silent algorithm drift; the one declared pilot changes entropy only."""
+    if previous is None:
+        raise ValueError('Missing parent algorithm configuration provenance')
+    changed = {key: dict(before=previous.get(key), after=requested.get(key))
+               for key in previous.keys() | requested.keys() if previous.get(key) != requested.get(key)}
+    permitted = {'entropy_coef': dict(before=.005, after=0.)}
+    if changed and (not allow_entropy_change or changed != permitted):
+        raise ValueError(f'Undeclared algorithm configuration change: {changed}')
+    return dict(changed=changed, semantics='controlled algorithm intervention' if changed else 'same algorithm configuration',
+                optimizer='restore complete Adam moments/step/adaptive LR; no reset',
+                physics='new seeded episodes; no PhysX contact-cache restore')
+
+
 def rng_state():
     return dict(python=random.getstate(), numpy=np.random.get_state(), torch=torch.get_rng_state(),
                 cuda=torch.cuda.get_rng_state_all())

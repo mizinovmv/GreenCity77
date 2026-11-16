@@ -1,0 +1,28 @@
+....F..........
+======================================================================
+FAIL: test_timeout_audit_waits_for_the_actual_native_terminal (test_wheel_rl.TrainingMeasurementTests.test_timeout_audit_waits_for_the_actual_native_terminal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v6-tests/tests/test_wheel_rl.py", line 147, in test_timeout_audit_waits_for_the_actual_native_terminal
+    self.assertEqual(audit.episodes, [])
+AssertionError: Lists differ: [{'phase': 'debug', 'env': 0, 'control': 0[186 chars].0]}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'phase': 'debug', 'env': 0, 'control': 0, 'age_s': 4.989999771118164, 'fall': False, 'native_failure': False, 'timeout': True, 'root': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 'gravity': [0.0, 0.0, -1.0]}
+
++ []
+- [{'age_s': 4.989999771118164,
+-   'control': 0,
+-   'env': 0,
+-   'fall': False,
+-   'gravity': [0.0, 0.0, -1.0],
+-   'native_failure': False,
+-   'phase': 'debug',
+-   'root': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+-   'timeout': True}]
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.089s
+
+FAILED (failures=1)

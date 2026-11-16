@@ -1,0 +1,2 @@
+PASS PR Python/shell/JSON syntax {".py": 17, ".sh": 1, ".json": 7}
+PASS required setup_mlrig.sh, prepare_green_robot.py, factory JSON

@@ -232,3 +232,41 @@ corrects a measurement defect; it does not relax isolation or alter contact
 physics.1/2env trajectory equivalence and a fresh32env mapping are required before
 attributing the startup failure to this numerical issue. No PPO state was lost;
 the70-update checkpoint from8env remains the continuation point.
+
+## Matched frozen policies and one entropy intervention (v6)
+
+`--mode compare --num_envs 8 --stage stand --safe_terminal --checkpoint <326>
+--comparison_checkpoint <454>` runs both trained checkpoints with deterministic
+and stochastic outputs, 500controls/arm, training seed20261116. No PPO updates.
+Every arm logs raw backend q/dq/root and observation before its first control,
+requires exact initial equality, and compares full saved algorithm state before/
+after, including normalizers and Adam. Standard native failure/reset/finite/
+contact/isolation guards remain active. All first outcomes and additional episodes
+inside the fixed horizon are retained. COM/axle/target/reward instrumentation is
+read-only and cannot establish stable stand or independent solver torque truth.
+
+The v6 controlled learning arm uses `--entropy_coef 0` (default remains.005).
+Only explicit checkpointed safe-terminal training can select it. It retains
+learned mean/std/normalizers/Adam moments/step/adaptive LR/RNG and physical
+contractv2; there is no manual std shrink or physics/action/reward change.
+The existing v18 run is the explicit entropy.005 baseline from checkpoint326;
+checkpoint454 is preserved rather than silently replaced. This is an algorithm
+intervention, not exact continuation of the former objective.
+
+`resume-protocol.json` and checkpoint infos record the full algorithm config,
+parent checkpoint SHA and changed fields. Older checkpoint config provenance is
+read from its original run config.json. Undeclared algorithm drift fails closed;
+only the declared.005→0 entropy change is permitted. Adaptive LR is restored from
+Adam and stays governed by native KL logic. [v6 plan](../super-board/runs/issue-29-build-v6/experiment-plan.md)
+limits this arm to64env×128updates/wall2400s, checkpoint every16updates, after
+matched diagnostics and native1/2 source regressions. Final replay adds20actual
+Adam calls. No extra unchanged training, seed grid, heldout tuning or automatic
+motion expansion follows a failed pilot. Frozen final motion acceptance remains
+unchanged; detailed results and limits belong in REPORT v6.
+
+Episode audit uses the current native timeout term, computed before the fall
+callback. Pinned Lab3 `mdp.time_out` expires at `max_episode_length`; the former
+`max-1` audit estimate counted a nonterminal4.99s row before a real5s timeout.
+V6 preserves original artifacts and reconciles counts against retained true-done
+transitions: v17 had2actual training timeouts rather than4audit rows; v22 has1real
+post-policy timeout rather than2rows. Frozen first-episode outcomes are unchanged.

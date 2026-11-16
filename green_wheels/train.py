@@ -8,7 +8,7 @@ from pathlib import Path
 import random
 import time
 
-def measure_balance(wrapped, runner, seed, phase):
+def measure_balance(wrapped, runner, seed, phase, stochastic=False, fixed_horizon=False):
     """First episode of every pilot environment on the same training seed, no selection."""
     import torch
     env = wrapped.unwrapped
@@ -20,14 +20,14 @@ def measure_balance(wrapped, runner, seed, phase):
     rows = [None]*env.num_envs
     with torch.inference_mode():
         for step in range(env.max_episode_length):
-            obs, _, done, _ = wrapped.step(policy(obs))
+            obs, _, done, _ = wrapped.step(policy(obs, stochastic_output=stochastic))
             for i in range(env.num_envs):
                 if bool(active[i] & done[i].bool()):
                     rows[i] = {'env': i, 'duration_s': (step+1)*env.step_dt,
                                'fall': bool(env.green_last_fall[i]),
                                'native_failure': bool(env.green_last_native_failure[i])}
                     active[i] = False
-            if not bool(active.any()):
+            if not fixed_horizon and not bool(active.any()):
                 break
     assert all(row is not None for row in rows), 'Missing first-episode result'
     env.green_phase = 'train'
@@ -41,9 +41,11 @@ def main():
     parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
-    parser.add_argument('--mode', choices=('debug', 'train', 'characterize'), default='debug')
+    parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare'), default='debug')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
+    parser.add_argument('--comparison_checkpoint')
+    parser.add_argument('--entropy_coef', type=float, choices=(0., .005), default=.005)
     parser.add_argument('--safe_terminal', action='store_true')
     parser.add_argument('--trace_stride', type=int, default=1)
     parser.add_argument('--native_video', action='store_true')
@@ -56,6 +58,10 @@ def main():
         raise ValueError('Bounded 1..256 updates required')
     if args.mode == 'characterize' and not args.checkpoint:
         raise ValueError('Characterization requires a frozen trained checkpoint')
+    if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
+        raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
+    if args.entropy_coef != .005 and (args.mode != 'train' or not args.checkpoint or not args.safe_terminal):
+        raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
     if args.native_video:
         args.enable_cameras = True
         args.visualizer = ['kit']
@@ -73,6 +79,9 @@ def main():
         agent = handle_deprecated_rsl_rl_cfg(WheelPPOCfg(), check_rsl_rl_version())
         agent.device = args.device
         agent.seed = args.seed
+        agent.algorithm.entropy_coef = args.entropy_coef
+        algorithm_config = agent.to_dict()['algorithm']
+        algorithm_resume = None
         env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal)
         contract = dict(version=2 if args.safe_terminal else 1, stage=args.stage, control_dt=env.step_dt)
         audit = None
@@ -133,9 +142,29 @@ def main():
                     raise AssertionError('Root write guard absent')
             else:
                 runner = create_rsl_rl_runner(wrapped, agent, log_dir=str(Path('checkpoints').resolve()))
+                if args.mode == 'compare':
+                    from .policy_diagnostic import compare_policies
+                    save('comparison.json', compare_policies(wrapped, runner, audit, args, contract))
+                    result['optimizer_steps'] = 0
+                    result['reset_isolation'] = audit.reset_check()
+                    return
                 if args.checkpoint:
                     info = runner.load(args.checkpoint)
                     validate_contract(info, contract)
+                    if args.mode == 'train':
+                        from .resume import algorithm_change
+                        previous = info.get('algorithm_config')
+                        if previous is None:
+                            parent = Path(args.checkpoint).resolve().parent
+                            config_path = parent/'config.json'
+                            if not config_path.exists():
+                                config_path = parent.parent/'config.json'
+                            previous = json.loads(config_path.read_text())['agent']['algorithm']
+                        algorithm_resume = algorithm_change(previous, algorithm_config,
+                                                            allow_entropy_change=args.entropy_coef == 0.)
+                        algorithm_resume['parent_checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
+                        algorithm_resume['algorithm_config'] = algorithm_config
+                        save('resume-protocol.json', algorithm_resume)
                     runner.current_learning_iteration += 1  # upstream saved iter is zero-based
                     env.seed(args.seed)
                     wrapped.reset()  # documented new-episode resume, never restore PhysX contacts
@@ -210,7 +239,8 @@ def main():
                 def recoverable_save(path, infos=None):
                     details = dict(infos or {})
                     details.update(training_contract=contract, rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
-                        updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart')
+                        updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart',
+                        algorithm_config=algorithm_config, algorithm_resume=algorithm_resume)
                     original_save(path, infos=details)
                 runner.save = recoverable_save
                 runner.learn(num_learning_iterations=args.iterations)

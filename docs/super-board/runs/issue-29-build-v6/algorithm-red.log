@@ -1,0 +1,13 @@
+....E.........
+======================================================================
+ERROR: test_algorithm_intervention_is_explicit_and_rejects_other_drift (test_wheel_rl.WheelLearningTests.test_algorithm_intervention_is_explicit_and_rejects_other_drift)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v6-tests/tests/test_wheel_rl.py", line 110, in test_algorithm_intervention_is_explicit_and_rejects_other_drift
+    from green_wheels.resume import algorithm_change
+ImportError: cannot import name 'algorithm_change' from 'green_wheels.resume' (/home/mmv/isaac_lab_arena/issue29/v6-tests/green_wheels/resume.py)
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.051s
+
+FAILED (errors=1)
