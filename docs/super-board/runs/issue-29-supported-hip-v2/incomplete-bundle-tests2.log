@@ -1,0 +1,40 @@
+EE.........................................ssssssss....................Warp DeprecationWarning: warp.config.quiet is deprecated; use warp.config.log_level = warp.LOG_WARNING to suppress the init banner.
+....................../home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/green_wheels/resume.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+.....................................
+======================================================================
+ERROR: test_episode (unittest.loader._FailedTest.test_episode)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_episode
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_episode.py", line 4, in <module>
+    from green_factory.episode import EpisodeMonitor, Observation, ToolObservation, TOOL_IDS
+ModuleNotFoundError: No module named 'green_factory'
+
+
+======================================================================
+ERROR: test_episode_qa (unittest.loader._FailedTest.test_episode_qa)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_episode_qa
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_episode_qa.py", line 5, in <module>
+    from green_factory.episode import EpisodeMonitor, Observation, ToolObservation
+ModuleNotFoundError: No module named 'green_factory'
+
+
+----------------------------------------------------------------------
+Ran 130 tests in 1.821s
+
+FAILED (errors=2, skipped=8)
+{"prepared_urdf": "/tmp/tmpscuvbk9u/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}

@@ -41,7 +41,7 @@ def main():
     parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
-    parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare', 'authority', 'supported-hip'), default='debug')
+    parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare', 'authority', 'supported-hip', 'supported-hip-counterfactual'), default='debug')
     parser.add_argument('--mechanics', action='store_true')
     parser.add_argument('--balance_objective', choices=('legacy', 'lateral-v1'), default='legacy')
     parser.add_argument('--actor_transfer', action='store_true')
@@ -59,7 +59,7 @@ def main():
         raise ValueError('Expanded training requires counted native failure terminals')
     if not 1 <= args.iterations <= 256:
         raise ValueError('Bounded 1..256 updates required')
-    if args.mode == 'supported-hip' and (args.num_envs != 8 or args.seed != 20261116 or not args.safe_terminal or
+    if args.mode in ('supported-hip', 'supported-hip-counterfactual') and (args.num_envs != 8 or args.seed != 20261116 or not args.safe_terminal or
             not args.checkpoint or args.balance_objective != 'legacy' or args.entropy_coef != 0. or args.actor_transfer or args.stage != 'stand'):
         raise ValueError('Supported hip requires fixed 8env/seed, v22 checkpoint, legacy stand and safe terminals')
     if args.mode == 'characterize' and not args.checkpoint:
@@ -73,7 +73,7 @@ def main():
         raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
-    if args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip') or not args.checkpoint or not args.safe_terminal):
+    if args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
     if args.native_video:
         args.enable_cameras = True
@@ -164,7 +164,7 @@ def main():
                     raise AssertionError('Root write guard absent')
             else:
                 runner = create_rsl_rl_runner(wrapped, agent, log_dir=str(Path('checkpoints').resolve()))
-                if args.mode == 'supported-hip':
+                if args.mode in ('supported-hip', 'supported-hip-counterfactual'):
                     from .supported_hip import run
                     result['supported_hip'] = run(wrapped, runner, audit, args, contract)
                     result['optimizer_steps'] = 0

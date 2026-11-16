@@ -1,0 +1,54 @@
+F
+======================================================================
+FAIL: test_only_window_replays_reference_commands_and_clamps_actual_dispatch (seam_tests.CounterfactualDispatchTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-98ace0ff-09162877bd93155a/tests/test_wheel_supported_hip.py", line 74, in test_only_window_replays_reference_commands_and_clamps_actual_dispatch
+    self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 80, 1)[0], [.25, .25]+[.2]*41)
+AssertionError: Lists differ: [0.65, 0.65, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0[168 chars] 0.6] != [0.25, 0.25, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0[168 chars] 0.2]
+
+First differing element 0:
+0.65
+0.25
+
+Diff is 1380 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.086s
+
+FAILED (failures=1)
+F
+======================================================================
+FAIL: test_only_window_replays_reference_commands_and_clamps_actual_dispatch (seam_tests.CounterfactualDispatchTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-98ace0ff-09162877bd93155a/tests/test_wheel_supported_hip.py", line 73, in test_only_window_replays_reference_commands_and_clamps_actual_dispatch
+    self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 79, 1), live)
+AssertionError: Lists differ: [[0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2[167 chars]0.2]] != [[0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6[167 chars]0.6]]
+
+First differing element 0:
+[0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2[166 chars] 0.2]
+[0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6[166 chars] 0.6]
+
+Diff is 1550 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.095s
+
+FAILED (failures=1)
+F
+======================================================================
+FAIL: test_early_and_post_window_terminals_cannot_rescue_matched_first_attempt (seam_tests.CounterfactualDispatchTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-98ace0ff-09162877bd93155a/tests/test_wheel_supported_hip.py", line 93, in test_early_and_post_window_terminals_cannot_rescue_matched_first_attempt
+    self.assertEqual(result['valid_pairs'], 6)
+AssertionError: 8 != 6
+
+----------------------------------------------------------------------
+Ran 1 test in 0.060s
+
+FAILED (failures=1)
+NEGATIVE REJECTED live_parent_instead_of_baseline
+NEGATIVE REJECTED replay_outside_window
+NEGATIVE REJECTED terminal_endpoint_borrowing

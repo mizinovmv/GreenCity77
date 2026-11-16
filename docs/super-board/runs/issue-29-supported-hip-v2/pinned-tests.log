@@ -1,0 +1,10 @@
+.......................................................ssssssss....................Warp DeprecationWarning: warp.config.quiet is deprecated; use warp.config.log_level = warp.LOG_WARNING to suppress the init banner.
+....................../home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/green_wheels/resume.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+.....................................
+----------------------------------------------------------------------
+Ran 142 tests in 1.814s
+
+OK (skipped=8)
+{"prepared_urdf": "/tmp/tmp_1hrn832/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}

@@ -64,3 +64,33 @@ class SupportedHipTests(unittest.TestCase):
         arms = self.arms()
         for e in range(4): arms[1]['rows'][89]['omega_x'][e] = .06
         self.assertEqual(summarize(arms)['decision'], 'FAIL')
+
+
+class CounterfactualDispatchTests(unittest.TestCase):
+    def test_only_window_replays_reference_commands_and_clamps_actual_dispatch(self):
+        from green_wheels.supported_hip import counterfactual_dispatch
+        live, reference = [[.6]*43], [[.2]*43]
+        self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 79, 1), live)
+        self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 80, 1)[0], [.25, .25]+[.2]*41)
+        self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 89, -1)[0][:3], [.15000000000000002]*2+[.2])
+        self.assertEqual(counterfactual_dispatch(live, reference, NAMES, 90, 1), live)
+        self.assertEqual(counterfactual_dispatch(live, [[.99]*43], NAMES, 80, 1)[0][:3], [1., 1., .99])
+        self.assertEqual(live, [[.6]*43])
+        self.assertEqual(reference, [[.2]*43])
+        with self.assertRaises(ValueError): counterfactual_dispatch(live, [[float('nan')]*43], NAMES, 80, 1)
+        with self.assertRaises(ValueError): counterfactual_dispatch(live, reference*2, NAMES, 80, 1)
+
+    def test_live_invalid_output_is_rejected_even_when_reference_would_be_dispatched(self):
+        from green_wheels.supported_hip import counterfactual_dispatch
+        with self.assertRaises(ValueError):
+            counterfactual_dispatch([[float('nan')]*43], [[0.]*43], NAMES, 80, 1)
+
+    def test_early_and_post_window_terminals_cannot_rescue_matched_first_attempt(self):
+        arms = SupportedHipTests().arms()
+        arms[0]['rows'][2]['done'][4] = True
+        arms[1]['rows'][110]['done'][5] = True
+        result = summarize(arms)
+        self.assertEqual(result['valid_pairs'], 6)
+        self.assertFalse(result['pairs'][4]['valid'])
+        self.assertFalse(result['pairs'][5]['valid'])
+        self.assertEqual(result['pairs'][4]['terminal_counts'], [1, 0, 0])

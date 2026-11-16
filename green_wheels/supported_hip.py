@@ -21,6 +21,18 @@ def dispatch(raw, names, control, sign):
              for j, v in enumerate(row)] for row in raw]
 
 
+def counterfactual_dispatch(raw, reference, names, control, sign):
+    """Diagnostic ONLY: baseline action replay for 100ms, never state replay.
+
+    Live inference still observes actual preceding dispatch, including reset zeros.
+    All channels use baseline commands inside the window to remove parent response.
+    """
+    dispatch(raw, names, control, 0)  # validate live inference even when unused
+    if len(reference) != len(raw):
+        raise ValueError('Baseline reference must match the live environment batch')
+    return dispatch(reference if 80 <= control < 90 else raw, names, control, sign)
+
+
 def summarize(arms):
     """Only first attempts of the SAME env in all three arms can form a pair."""
     if len(arms) != 3:
@@ -54,10 +66,11 @@ def run(wrapped, runner, audit, args, contract):
     """Fresh seeded resets only; parent recomputed every 10ms including feedback."""
     import torch
     import warp as wp
-    from isaaclab.utils.math import quat_apply
+    from isaaclab.utils.math import quat_apply, quat_apply_inverse
     from .resume import tensor_error, validate_contract
     from .rl_audit import save
     env, robot = audit.env, audit.robot
+    counterfactual = args.mode == 'supported-hip-counterfactual'
     assert (env.num_envs, args.seed, env.step_dt, env.physics_dt) == (8, 20261116, .01, .001)
     assert env.green_balance_objective == 'legacy' and contract['version'] == 2
     assert hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest() == PARENT_SHA
@@ -70,8 +83,11 @@ def run(wrapped, runner, audit, args, contract):
     order = robot.joint_ordering
     indices = list(order.user_to_backend_indices) if order else list(range(robot.num_joints))
     assert [robot.backend_joint_names[i] for i in indices] == list(robot.joint_names)
+    body_indices = [robot.backend_body_names.index(n) for n in robot.body_names]
+    local_com = robot.data.body_com_pose_b.torch[:, :, :3].clone()
+    masses = robot.data.body_mass.torch.clone()
     old_sim_step, old_sample = env.sim.step, audit.sample
-    arms, rows = [], []
+    arms, rows, baseline = [], [], []
     phase, control, native_step, recording = '', 0, 0, False
     cpu = lambda v: v.detach().cpu().tolist()
     def read(v):
@@ -82,6 +98,19 @@ def run(wrapped, runner, audit, args, contract):
                     root_xyzw=cpu(read(robot.root_view.get_root_transforms())))
     def joined(values):
         return [sum((values[key][e] for key in values), []) for e in range(8)]
+    def native_geometry():
+        # Read backend directly: scene/data timestamps are not refreshed inside sim.step.
+        pose = read(robot.root_view.get_link_transforms())[:, body_indices]
+        root = read(robot.root_view.get_root_transforms())
+        velocity = read(robot.root_view.get_root_velocities())
+        quat = root[:, 3:]
+        gravity = quat_apply_inverse(quat, torch.tensor([0., 0., -1.], device=env.device))
+        com = ((pose[:, :, :3] + quat_apply(pose[:, :, 3:], local_com))*masses[:, :, None]).sum(1)/masses.sum(1, keepdim=True)
+        relative = com-pose[:, audit.bodies, :3].mean(1)
+        return dict(gravity_b=cpu(gravity), roll_from_gravity=cpu(torch.atan2(-gravity[:, 1], -gravity[:, 2])),
+                    omega_b=cpu(quat_apply_inverse(quat, velocity[:, 3:])),
+                    com_relative_axle_w=cpu(relative), com_relative_axle_b=cpu(quat_apply_inverse(quat, relative)),
+                    com_w=cpu(com), root_velocity_w=cpu(velocity))
     with Path('supported-native.jsonl').open('w', buffering=1) as substeps, Path('supported-controls.jsonl').open('w', buffering=1) as trace:
         def step(*a, **kw):
             nonlocal native_step
@@ -97,6 +126,7 @@ def run(wrapped, runner, audit, args, contract):
                     (dt=1.)).reshape(8, 1, 3)[mapping, 0]) for kind in ('normal', 'friction')}
             substeps.write(json.dumps(dict(phase=phase, control=control, native_step=native_step,
                 time_s=(native_step+1)*env.physics_dt, **native(), target=target,
+                **(native_geometry() if counterfactual else {}),
                 actuator_torque_telemetry=telemetry, wheel_impulse_ns=forces,
                 failed=cpu(env.green_failures.failed)))+'\n')
             native_step += 1
@@ -126,12 +156,16 @@ def run(wrapped, runner, audit, args, contract):
         env.sim.step, audit.sample = step, sample
         try:
             save('supported-protocol.json', dict(seed=args.seed, parent_sha256=PARENT_SHA, optimizer_updates=0,
+                counterfactual=counterfactual,
+                reference='baseline raw actions ALL43 channels only controls80..89; live actual obs otherwise' if counterfactual else 'live parent',
+                acceptance='diagnostic only; .03 is historical research criterion, not physics impossibility or task acceptance',
                 arms=[0, 1, -1], amplitude_rad=.0075, amplitude_normalized=.05, window_controls=[80, 90],
                 controls=120, num_envs=8, physics_dt=env.physics_dt, control_dt=env.step_dt,
                 required_valid_pairs=6, both_wheel_fz_gt_n=20, median_abs_half_difference_min=.03,
                 omega_frame='body', root_transform_quaternion='XYZW', roll='atan2(-gravity_b.y,-gravity_b.z)',
                 impulse_sample_interval_s=env.physics_dt, torque='implicit drive telemetry, NOT solver impulse',
-                action_path='raw parent + residual, clamp[-1,1], wrapper clamp, native scale/default/physical clip',
+                body_user_to_backend=body_indices, quaternion_convention='XYZW including quat_apply',
+                action_path='reference_parent + residual, clamp[-1,1], wrapper clamp, native scale/default/physical clip',
                 hip_channels=[names.index(n) for n in HIPS], user_to_backend=indices,
                 effort_caps=cpu(robot.data.joint_effort_limits.torch), speed_caps=cpu(robot.data.joint_vel_limits.torch)))
             with torch.inference_mode():
@@ -146,10 +180,17 @@ def run(wrapped, runner, audit, args, contract):
                     recording = True
                     for control in range(120):
                         raw = policy(obs, stochastic_output=False)
-                        applied = torch.tensor(dispatch(cpu(raw), names, control, sign), device=env.device, dtype=raw.dtype)
+                        raw_cpu = cpu(raw)
+                        if arm == 0:
+                            baseline.append(raw_cpu)
+                        reference = baseline[control] if counterfactual and 80 <= control < 90 else raw_cpu
+                        values = (counterfactual_dispatch(raw_cpu, reference, names, control, sign)
+                                  if counterfactual else dispatch(raw_cpu, names, control, sign))
+                        applied = torch.tensor(values, device=env.device, dtype=raw.dtype)
                         obs, _, done, extra = wrapped.step(applied)
                         row = rows[-1]
-                        row.update(raw_parent=cpu(raw), applied=cpu(applied), done=cpu(done),
+                        assert row['action'] == cpu(applied), 'Actual action dispatch differs from diagnostic command'
+                        row.update(raw_parent=raw_cpu, reference_parent=reference, applied=cpu(applied), done=cpu(done),
                                    age_after=cpu(env.episode_length_buf), obs_after=cpu(obs['policy']))
                         trace.write(json.dumps(row)+'\n')
                         # Includes actual dispatch in next parent observation; reset rows correctly contain zero.

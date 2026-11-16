@@ -1,0 +1,146 @@
+EEEE..........E.........E..ssssssssEE..................Warp DeprecationWarning: warp.config.quiet is deprecated; use warp.config.log_level = warp.LOG_WARNING to suppress the init banner.
+..........EE./home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/green_wheels/resume.py:81: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+.....................................
+======================================================================
+ERROR: test_episode (unittest.loader._FailedTest.test_episode)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_episode
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_episode.py", line 4, in <module>
+    from green_factory.episode import EpisodeMonitor, Observation, ToolObservation, TOOL_IDS
+ModuleNotFoundError: No module named 'green_factory'
+
+
+======================================================================
+ERROR: test_episode_qa (unittest.loader._FailedTest.test_episode_qa)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_episode_qa
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_episode_qa.py", line 5, in <module>
+    from green_factory.episode import EpisodeMonitor, Observation, ToolObservation
+ModuleNotFoundError: No module named 'green_factory'
+
+
+======================================================================
+ERROR: test_forward_evidence (unittest.loader._FailedTest.test_forward_evidence)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_forward_evidence
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_forward_evidence.py", line 2, in <module>
+    from green_locomotion.forward_evidence import GaitEpisode
+ModuleNotFoundError: No module named 'green_locomotion'
+
+
+======================================================================
+ERROR: test_gait_boundaries (unittest.loader._FailedTest.test_gait_boundaries)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_gait_boundaries
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_gait_boundaries.py", line 4, in <module>
+    from green_locomotion.forward_evidence import GaitEpisode
+ModuleNotFoundError: No module named 'green_locomotion'
+
+
+======================================================================
+ERROR: test_green_locomotion (unittest.loader._FailedTest.test_green_locomotion)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_green_locomotion
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_green_locomotion.py", line 5, in <module>
+    from green_locomotion.evidence import Episode, verify_files, write_report
+ModuleNotFoundError: No module named 'green_locomotion'
+
+
+======================================================================
+ERROR: test_documented_gate_rejects_missing_and_invalid_artifacts (test_import_green_robot.GateTests.test_documented_gate_rejects_missing_and_invalid_artifacts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_import_green_robot.py", line 43, in test_documented_gate_rejects_missing_and_invalid_artifacts
+    gate = next(line.strip().removesuffix(' || status=1') for line in doc.read_text().splitlines()
+                                                                      ^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1027, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/docs/green-usd-conversion.md'
+
+======================================================================
+ERROR: test_handoff_tracks_native_target_from_either_gait_arm_phase (test_old_wbc.ProofGateTest.test_handoff_tracks_native_target_from_either_gait_arm_phase)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_old_wbc.py", line 11, in test_handoff_tracks_native_target_from_either_gait_arm_phase
+    from green_locomotion.probe_wbc import handoff_metrics
+ModuleNotFoundError: No module named 'green_locomotion'
+
+======================================================================
+ERROR: test_selected_reset_grace_does_not_exempt_survivor (test_old_wbc.ProofGateTest.test_selected_reset_grace_does_not_exempt_survivor)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_old_wbc.py", line 20, in test_selected_reset_grace_does_not_exempt_survivor
+    from green_locomotion.probe_wbc import support_gate
+ModuleNotFoundError: No module named 'green_locomotion'
+
+======================================================================
+ERROR: test_standing_resume (unittest.loader._FailedTest.test_standing_resume)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_standing_resume
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_standing_resume.py", line 6, in <module>
+    from green_locomotion.resume_standing import native_arguments, owned_checkpoint, validate_environment_count
+ModuleNotFoundError: No module named 'green_locomotion'
+
+
+======================================================================
+ERROR: test_step_reference (unittest.loader._FailedTest.test_step_reference)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_step_reference
+Traceback (most recent call last):
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/.local/share/uv/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/unittest/loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "/home/mmv/isaac_lab_arena/issue29/supported-hip-v2/source/tests/test_step_reference.py", line 2, in <module>
+    from green_locomotion.step_reference import reference
+ModuleNotFoundError: No module named 'green_locomotion'
+
+
+----------------------------------------------------------------------
+Ran 105 tests in 1.617s
+
+FAILED (errors=10, skipped=8)
+{"prepared_urdf": "/tmp/tmp0uqmld5f/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
