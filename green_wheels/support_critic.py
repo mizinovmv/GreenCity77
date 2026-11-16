@@ -162,6 +162,11 @@ def verify_native(wrapped, runner, audit, probe=False):
         planes = [prim for prim in Usd.PrimRange(get_current_stage().GetPrimAtPath('/World/Ground'))
                   if prim.GetTypeName() == 'Plane' and prim.HasAPI(UsdPhysics.CollisionAPI)]
         assert len(planes) == 1, 'Expected exactly one physical flat plane'
+        scenes = [UsdPhysics.Scene(prim) for prim in get_current_stage().Traverse()
+                  if prim.IsA(UsdPhysics.Scene)]
+        assert len(scenes) == 1, 'Expected one native physics scene'
+        assert abs(float(scenes[0].GetGravityMagnitudeAttr().Get())-9.81) < 1e-5
+        assert tuple(scenes[0].GetGravityDirectionAttr().Get()) == (0.,0.,-1.)
         matrix = UsdGeom.Xformable(planes[0]).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
         assert abs(matrix.ExtractTranslation()[2]) < 1e-8
         plane = UsdGeom.Plane(planes[0])

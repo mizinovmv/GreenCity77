@@ -180,6 +180,12 @@ class LearningAudit:
         self.env.reset(env_ids=torch.tensor([0], device=self.env.device))
         after = self.snapshot()
         result = compare_neighbors(before, after, 0)
+        if 'critic' in self.env.obs_buf:
+            from .support_critic import native_support
+            critic = self.env.obs_buf['critic']
+            assert torch.equal(critic[:, :166], self.env.obs_buf['policy'])
+            assert torch.equal(critic[:, 166:], native_support(self.env)), 'Stale/reset critic support row'
+            result['critic_reset_feature_error'] = 0.
         result['before'] = {k: v.tolist() if hasattr(v, 'tolist') else v for k, v in before.items()}
         result['after'] = {k: v.tolist() if hasattr(v, 'tolist') else v for k, v in after.items()}
         save('reset-isolation.json', result)
