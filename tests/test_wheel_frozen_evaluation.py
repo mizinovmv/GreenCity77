@@ -72,3 +72,18 @@ class EvaluationTests(unittest.TestCase):
                       ([True], [False], [True], [True])):
             with self.assertRaises(ValueError):
                 EpisodeExposure(1, 1, .01).record(*flags)
+
+    def test_expanded_velocity_cannot_fall_back_to_incomparable_legacy_gate(self):
+        from types import SimpleNamespace
+        from green_wheels.train import validate_evaluation_protocol
+        config = dict(mode='train', wheel_control='velocity-v1', iterations=128,
+                      matched_evaluation=False, checkpoint=None, safe_terminal=True,
+                      balance_objective='legacy', entropy_coef=0., stage='stand', actor_transfer=False)
+        with self.assertRaises(ValueError):
+            validate_evaluation_protocol(SimpleNamespace(**config))
+        config.update(matched_evaluation=True, checkpoint='compatible.pt')
+        validate_evaluation_protocol(SimpleNamespace(**config))
+        for bad in ({'checkpoint':None}, {'safe_terminal':False}, {'balance_objective':'lateral-v1'},
+                    {'entropy_coef':.005}, {'stage':'translate'}, {'actor_transfer':True}):
+            with self.assertRaises(ValueError):
+                validate_evaluation_protocol(SimpleNamespace(**dict(config, **bad)))

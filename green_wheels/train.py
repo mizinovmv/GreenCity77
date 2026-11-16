@@ -28,6 +28,18 @@ def duration_regression(baseline_durations, recent_durations):
                 < .5*statistics.median(baseline_durations))
 
 
+def validate_evaluation_protocol(args):
+    """Expanded velocity learning has no stochastic-vs-mean legacy fallback."""
+    if (args.mode == 'train' and args.wheel_control == 'velocity-v1' and
+            args.iterations >= 32 and not args.matched_evaluation):
+        raise ValueError('Expanded velocity learning requires cadenced matched evaluation')
+    if args.matched_evaluation and (not args.checkpoint or not args.safe_terminal or
+            args.wheel_control != 'velocity-v1' or args.balance_objective != 'legacy' or
+            args.entropy_coef != 0. or args.stage != 'stand' or args.actor_transfer or
+            args.mode not in ('train', 'characterize')):
+        raise ValueError('Matched v2 requires compatible velocity checkpoint, unchanged safe legacy stand')
+
+
 def measure_balance(wrapped, runner, seed, phase, stochastic=False, fixed_horizon=False):
     """First episode of every pilot environment on the same training seed, no selection."""
     import torch
@@ -98,11 +110,7 @@ def main():
         raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
-    if args.matched_evaluation and (not args.checkpoint or not args.safe_terminal or
-            args.wheel_control != 'velocity-v1' or args.balance_objective != 'legacy' or
-            args.entropy_coef != 0. or args.stage != 'stand' or args.actor_transfer or
-            args.mode not in ('train', 'characterize')):
-        raise ValueError('Matched v2 requires compatible velocity checkpoint, unchanged safe legacy stand')
+    validate_evaluation_protocol(args)
     initialization = velocity_initialization(args)
     if initialization is None and args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
@@ -288,10 +296,6 @@ def main():
                 before = {k: v.detach().clone() for k, v in runner.alg.actor.named_parameters()}
                 original_update = runner.alg.update
                 updates = [0]
-                midpoint_regressions = []
-                window_start = [0]
-                class PilotRegressionStop(Exception):
-                    pass
                 curve = Path('updates.jsonl').open('w')
                 def measured_update():
                     started = time.monotonic()
@@ -323,24 +327,6 @@ def main():
                     print(json.dumps(dict(progress_update=updates[0], samples=sampled['samples'],
                         lr=runner.alg.learning_rate, age_quantiles=measurement['episode_age_quantiles'],
                         failures=measurement['native_failures'], timeouts=measurement['timeouts'])), flush=True)
-                    if initialization is not None and args.iterations == 128 and updates[0] in (32, 64):
-                        import statistics
-                        recent = training_episodes[window_start[0]:]
-                        window_start[0] = len(training_episodes)
-                        baseline_median = statistics.median(row['duration_s'] for row in baseline['episodes'])
-                        recent_median = statistics.median(row['age_s'] for row in recent) if recent else None
-                        regressed = duration_regression([row['duration_s'] for row in baseline['episodes']],
-                                                        [row['age_s'] for row in recent])
-                        midpoint_regressions.append(regressed)
-                        save(f'midpoint-{updates[0]}.json', dict(baseline_median_s=baseline_median,
-                            window_median_s=recent_median, episodes=len(recent), resource_stop_window=regressed,
-                            rule='historical v1 resource gate; stochastic vs mean is NOT learning regression'))
-                        previous_iteration = runner.current_learning_iteration
-                        runner.current_learning_iteration = start_iteration + updates[0] - 1
-                        runner.save(f'midpoint-{updates[0]}.pt')
-                        runner.current_learning_iteration = previous_iteration
-                        if len(midpoint_regressions) == 2 and all(midpoint_regressions):
-                            raise PilotRegressionStop('historical v1 resource stop: stochastic durations below mean baseline; incomparable populations')
                     return loss
                 runner.alg.update = measured_update
                 original_save = runner.save
@@ -351,12 +337,7 @@ def main():
                         algorithm_config=algorithm_config, algorithm_resume=algorithm_resume, lineage=lineage)
                     original_save(path, infos=details)
                 runner.save = recoverable_save
-                start_iteration = runner.current_learning_iteration
-                try:
-                    runner.learn(num_learning_iterations=args.iterations)
-                except PilotRegressionStop as error:
-                    runner.current_learning_iteration = start_iteration + updates[0] - 1
-                    result['predeclared_stop'] = str(error)
+                runner.learn(num_learning_iterations=args.iterations)
                 curve.close()
                 hook.remove()
                 gradient_hook.remove()
