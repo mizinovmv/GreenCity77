@@ -22,7 +22,7 @@ def velocity_initialization(args):
 
 
 def duration_regression(baseline_durations, recent_durations):
-    """One predeclared window; callers require both32/64 windows before stopping."""
+    """Historical v1 resource predicate, NOT evidence of learning regression."""
     import statistics
     return bool(recent_durations and statistics.median(recent_durations)
                 < .5*statistics.median(baseline_durations))
@@ -68,6 +68,8 @@ def main():
     parser.add_argument('--wheel_control', choices=('torque', 'velocity-v1'), default='torque')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
+    parser.add_argument('--matched_evaluation', action='store_true',
+                        help='v2: disposable frozen evaluation or externally evaluated resume chunks')
     parser.add_argument('--comparison_checkpoint')
     parser.add_argument('--entropy_coef', type=float, choices=(0., .005), default=.005)
     parser.add_argument('--safe_terminal', action='store_true')
@@ -96,6 +98,11 @@ def main():
         raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
+    if args.matched_evaluation and (not args.checkpoint or not args.safe_terminal or
+            args.wheel_control != 'velocity-v1' or args.balance_objective != 'legacy' or
+            args.entropy_coef != 0. or args.stage != 'stand' or args.actor_transfer or
+            args.mode not in ('train', 'characterize')):
+        raise ValueError('Matched v2 requires compatible velocity checkpoint, unchanged safe legacy stand')
     initialization = velocity_initialization(args)
     if initialization is None and args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
@@ -238,13 +245,19 @@ def main():
                     initialization['initial_state_sha256'] = hashlib.sha256(Path('initial-state.pt').read_bytes()).hexdigest()
                     save('initialization.json', initialization)
                 if args.mode == 'characterize':
-                    save('characterization.json', measure_balance(wrapped, runner, args.seed, 'characterization'))
+                    if args.matched_evaluation:
+                        from .evaluation import frozen_balance
+                        save('characterization.json', frozen_balance(wrapped, runner, audit, args.seed, contract))
+                    else:
+                        save('characterization.json', measure_balance(wrapped, runner, args.seed, 'characterization'))
                     result['checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
                     result['optimizer_steps'] = 0
                     result['reset_isolation'] = audit.reset_check()
                     return
-                baseline = measure_balance(wrapped, runner, args.seed, 'baseline')
-                save('baseline.json', baseline)
+                baseline = None
+                if not args.matched_evaluation:
+                    baseline = measure_balance(wrapped, runner, args.seed, 'baseline')
+                    save('baseline.json', baseline)
                 env.seed(args.seed)
                 wrapped.reset()
                 if args.checkpoint:
@@ -319,14 +332,14 @@ def main():
                                                         [row['age_s'] for row in recent])
                         midpoint_regressions.append(regressed)
                         save(f'midpoint-{updates[0]}.json', dict(baseline_median_s=baseline_median,
-                            window_median_s=recent_median, episodes=len(recent), regressed=regressed,
-                            rule='both32/64windows median < half baseline -> stop64'))
+                            window_median_s=recent_median, episodes=len(recent), resource_stop_window=regressed,
+                            rule='historical v1 resource gate; stochastic vs mean is NOT learning regression'))
                         previous_iteration = runner.current_learning_iteration
                         runner.current_learning_iteration = start_iteration + updates[0] - 1
                         runner.save(f'midpoint-{updates[0]}.pt')
                         runner.current_learning_iteration = previous_iteration
                         if len(midpoint_regressions) == 2 and all(midpoint_regressions):
-                            raise PilotRegressionStop('persistent duration regression at32and64')
+                            raise PilotRegressionStop('historical v1 resource stop: stochastic durations below mean baseline; incomparable populations')
                     return loss
                 runner.alg.update = measured_update
                 original_save = runner.save
@@ -357,7 +370,8 @@ def main():
                     'resume_semantics': 'optimizer/model restart at NEW episode; no PhysX contact-cache continuation'})
                 validate_contract(torch.load('checkpoint.pt', weights_only=False, map_location='cpu')['infos'], contract)
                 result['checkpoint_compatibility'] = True
-                save('after-pilot.json', measure_balance(wrapped, runner, args.seed, 'after-pilot'))
+                if not args.matched_evaluation:
+                    save('after-pilot.json', measure_balance(wrapped, runner, args.seed, 'after-pilot'))
                 result['checkpoint_sha256'] = hashlib.sha256(Path('checkpoint.pt').read_bytes()).hexdigest()
                 result['reset_isolation'] = audit.reset_check()
                 try:
