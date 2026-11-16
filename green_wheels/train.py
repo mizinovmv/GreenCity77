@@ -23,7 +23,8 @@ def measure_balance(wrapped, runner, seed, phase):
             for i in range(env.num_envs):
                 if bool(active[i] & done[i].bool()):
                     rows[i] = {'env': i, 'duration_s': (step+1)*env.step_dt,
-                               'fall': bool(env.green_last_fall[i])}
+                               'fall': bool(env.green_last_fall[i]),
+                               'native_failure': bool(env.green_last_native_failure[i])}
                     active[i] = False
             if not bool(active.any()):
                 break
@@ -42,6 +43,7 @@ def main():
     parser.add_argument('--mode', choices=('debug', 'train', 'characterize'), default='debug')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
+    parser.add_argument('--safe_terminal', action='store_true')
     parser.add_argument('--native_video', action='store_true')
     args = parser.parse_args()
     if not 1 <= args.iterations <= 256:
@@ -60,18 +62,37 @@ def main():
         from .rl_task import make_env
         from .rl_config import WheelPPOCfg
         from .rl_audit import LearningAudit, save
-        from .resume import rng_state, restore_rng, verify_update_replay
+        from .resume import rng_state, restore_rng, verify_update_replay, validate_contract
         random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
         agent = handle_deprecated_rsl_rl_cfg(WheelPPOCfg(), check_rsl_rl_version())
         agent.device = args.device
         agent.seed = args.seed
-        env = make_env(args.num_envs, args.seed, args.stage, args.native_video)
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal)
+        contract = dict(version=2 if args.safe_terminal else 1, stage=args.stage, control_dt=env.step_dt)
         audit = None
+        transitions = None
         result = {'args': vars(args), 'execution_error': None, 'scope': 'bounded wheel RL pilot, no locomotion acceptance'}
         try:
             wrapped = RslRlVecEnvWrapper(env, clip_actions=1.)
             audit = LearningAudit(env)
-            save('config.json', {'args': vars(args), 'agent': agent.to_dict(), 'env': env.cfg.to_dict(),
+            transitions = Path('transitions.jsonl').open('w', buffering=1)
+            original_step = wrapped.step
+            def checked_step(action):
+                obs, reward, done, extra = original_step(action)
+                if not bool(torch.isfinite(obs['policy']).all() & torch.isfinite(reward).all()):
+                    raise RuntimeError('Nonfinite observation/reward cannot enter PPO')
+                failed = env.green_last_native_failure
+                timeouts = extra.get('time_outs', torch.zeros_like(done))
+                if bool((failed & (~done.bool() | timeouts.bool())).any()):
+                    raise AssertionError('Native failure must terminate without timeout bootstrap')
+                transitions.write(json.dumps(dict(control=audit.controls-1,
+                    phase=getattr(env, 'green_phase', 'debug'), reward=reward.cpu().tolist(),
+                    done=done.cpu().tolist(), native_failure=failed.cpu().tolist(),
+                    timeout=timeouts.cpu().tolist(), age_after=env.episode_length_buf.cpu().tolist(),
+                    observation_reward_finite=True))+'\n')
+                return obs, reward, done, extra
+            wrapped.step = checked_step
+            save('config.json', {'args': vars(args), 'agent': agent.to_dict(), 'env': env.cfg.to_dict(), 'training_contract': contract,
                 'versions': {n: importlib.metadata.version(n) for n in ('torch', 'rsl-rl-lib', 'isaaclab', 'isaacsim')}})
             if args.mode == 'debug':
                 # Deterministic analytic probes only validate action dispatch, never count as a policy.
@@ -106,6 +127,7 @@ def main():
                 runner = create_rsl_rl_runner(wrapped, agent, log_dir=str(Path('checkpoints').resolve()))
                 if args.checkpoint:
                     info = runner.load(args.checkpoint)
+                    validate_contract(info, contract)
                     runner.current_learning_iteration += 1  # upstream saved iter is zero-based
                     env.seed(args.seed)
                     wrapped.reset()  # documented new-episode resume, never restore PhysX contacts
@@ -148,7 +170,7 @@ def main():
                 original_save = runner.save
                 def recoverable_save(path, infos=None):
                     details = dict(infos or {})
-                    details.update(rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
+                    details.update(training_contract=contract, rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
                         updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart')
                     original_save(path, infos=details)
                 runner.save = recoverable_save
@@ -171,6 +193,8 @@ def main():
             result['execution_error'] = repr(error)
             raise
         finally:
+            if transitions:
+                transitions.close()
             if audit:
                 result['physics'] = audit.close()
             env.close()

@@ -33,6 +33,19 @@ def fall(env):
     return fallen
 
 
+def timeout(env):
+    expired = mdp.time_out(env)
+    state = getattr(env, 'green_failures', None)
+    return state.timeouts(expired) if state is not None else expired
+
+
+def native_failure(env):
+    state = getattr(env, 'green_failures', None)
+    result = state.failed.clone() if state is not None else torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    env.green_last_native_failure = result.clone()
+    return result
+
+
 def loaded(env):
     # Both sensors observe only their own wheel; runtime checks resolve view order.
     maps = getattr(env, 'green_contact_maps', [slice(None), slice(None)])
@@ -52,6 +65,8 @@ def reset(env, env_ids):
     """Only episode reset may write native states; manager handles actions and counters."""
     env.green_reset_active = True
     try:
+        if hasattr(env, 'green_failures'):
+            env.green_failures.reset(env_ids)
         mdp.reset_scene_to_default(env, env_ids, reset_joint_targets=True)
         robot = env.scene['robot']
         pose = robot.data.default_root_pose.torch[env_ids].clone()
@@ -94,6 +109,7 @@ class Rewards:
     yaw = RewardTermCfg(func=reward, weight=1., params={'term': 'yaw'})
     torque = RewardTermCfg(func=mdp.joint_torques_l2, weight=-.00001)
     smooth = RewardTermCfg(func=mdp.action_rate_l2, weight=-.02)
+    failure = RewardTermCfg(func=native_failure, weight=-100.)
     limits = RewardTermCfg(func=mdp.joint_pos_limits, weight=-2.)
 
 
@@ -104,8 +120,9 @@ class Events:
 
 @configclass
 class Terminations:
-    timeout = TerminationTermCfg(func=mdp.time_out, time_out=True)
+    timeout = TerminationTermCfg(func=timeout, time_out=True)
     fall = TerminationTermCfg(func=fall)
+    native_failure = TerminationTermCfg(func=native_failure)
 
 
 @configclass
@@ -129,7 +146,7 @@ class WheelEnvCfg(ManagerBasedRLEnvCfg):
     sim = sim.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
 
-def make_env(num_envs, seed, stage='stand', native_video=False):
+def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False):
     from green_arena.embodiment import GreenChallengeEmbodiment
     from .model import spawn_wheels
     from .motor import load_profile
@@ -180,6 +197,9 @@ def make_env(num_envs, seed, stage='stand', native_video=False):
     assert (actual.num_bodies, actual.num_joints, actual.is_fixed_base) == (110, 55, False)
     assert env.action_manager.total_action_dim == 43
     env.green_reset_active = False
+    if safe_terminal:
+        from .failures import install
+        install(env)
     for name in dir(actual):
         if name.startswith(('write_root_', 'write_joint_state', 'write_joint_position', 'write_joint_velocity')):
             original = getattr(actual, name)

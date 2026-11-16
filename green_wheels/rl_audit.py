@@ -27,6 +27,7 @@ class LearningAudit:
         self.controls = 0
         self.falls = [0]*env.num_envs
         self.timeouts = [0]*env.num_envs
+        self.failure_counts = [0]*env.num_envs
         self.motor_calls = 0
         self.motor_error = 0.
         self.max_power = 0.
@@ -86,7 +87,11 @@ class LearningAudit:
         q = r.data.joint_pos.torch
         mimic = max(float((q[:, f]-a*q[:, lead]-b).abs().max()) for f, lead, a, b in self.mimics)
         self.peak_mimic = max(self.peak_mimic, mimic)
-        if mimic >= .05:
+        fault = getattr(self.env, 'green_failures', None)
+        failed = fault.failed.clone() if fault is not None else torch.zeros_like(fallen)
+        bad_mimic = torch.stack([(q[:, f]-a*q[:, lead]-b).abs() >= .05
+                                 for f, lead, a, b in self.mimics]).any(0)
+        if bool((bad_mimic & ~failed).any()):
             save('physics-fault.json', {'control': self.controls, 'mimic_error': mimic,
                 'q': q.cpu().tolist(), 'dq': r.data.joint_vel.torch.cpu().tolist(),
                 'root': r.data.root_state_w.torch.cpu().tolist(),
@@ -106,11 +111,12 @@ class LearningAudit:
         self.physics.counts += (force[:, :, 2] > 5.).any(-1).cpu().numpy()
         timeout = self.env.episode_length_buf >= self.env.max_episode_length-1
         for i in range(self.env.num_envs):
-            if bool(fallen[i] | timeout[i]):
+            if bool(fallen[i] | timeout[i] | failed[i]):
                 row = {'phase': getattr(self.env, 'green_phase', 'debug'), 'env': i, 'control': self.controls, 'age_s': float(self.env.episode_length_buf[i]*self.env.step_dt),
-                       'fall': bool(fallen[i]), 'timeout': bool(timeout[i])}
+                       'fall': bool(fallen[i]), 'native_failure': bool(failed[i]), 'timeout': bool(timeout[i] & ~failed[i])}
                 self.episodes.append(row)
-                self.falls[i] += int(fallen[i]); self.timeouts[i] += int(timeout[i] & ~fallen[i])
+                self.failure_counts[i] += int(failed[i])
+                self.falls[i] += int(fallen[i]); self.timeouts[i] += int(timeout[i] & ~fallen[i] & ~failed[i])
         def cpu(value):
             return value.detach().cpu().tolist()
         self.trace.write(json.dumps({'phase': getattr(self.env, 'green_phase', 'debug'), 'control': self.controls, 'age': cpu(self.env.episode_length_buf),
@@ -118,7 +124,7 @@ class LearningAudit:
             'q': cpu(q), 'dq': cpu(r.data.joint_vel.torch), 'torque': cpu(r.data.applied_torque.torch),
             'command': cpu(self.env.command_manager.get_command('velocity')), 'action': cpu(self.env.action_manager.action),
             'wheel_velocity': cpu(velocity), 'axle': cpu(axle), 'contact_offset': cpu(offset),
-            'contact_force': cpu(force), 'slip': cpu(slip), 'fall': cpu(fallen),
+            'contact_force': cpu(force), 'slip': cpu(slip), 'fall': cpu(fallen), 'native_failure': cpu(failed),
             'motor_last_substep': getattr(self, 'last_motor', None), 'mimic_error': mimic})+'\n')
         self.controls += 1
 
@@ -129,6 +135,8 @@ class LearningAudit:
             prev_actions=env.action_manager.prev_action.cpu().numpy().copy(),
             counts=env.episode_length_buf.cpu().numpy().copy(),
             command=env.command_manager.get_command('velocity').cpu().numpy().copy(), clock=env.common_step_counter)
+        if hasattr(env, 'green_failures'):
+            result.update(env.green_failures.snapshot())
         term = env.command_manager.get_term('velocity')
         result['command_time'] = term.time_left.cpu().numpy().copy()
         result['command_counter'] = term.command_counter.cpu().numpy().copy()
@@ -152,9 +160,11 @@ class LearningAudit:
 
     def close(self):
         self.trace.close()
+        if hasattr(self.env, 'green_failure_log'):
+            self.env.green_failure_log.close()
         self.physics.close()
         report = dict(controls=self.controls, falls=self.falls, timeouts=self.timeouts,
-            episodes=self.episodes, motor_calls=self.motor_calls, motor_error=self.motor_error,
+            native_failures=self.failure_counts, episodes=self.episodes, motor_calls=self.motor_calls, motor_error=self.motor_error,
             max_motoring_power_w=self.max_power, peak_mimic_rad=self.peak_mimic,
             speed_peak_rad_s=self.speed_peak.cpu().tolist(),
             speed_exceedance_samples=self.speed_exceedances.cpu().tolist(),

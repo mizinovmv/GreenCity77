@@ -71,6 +71,41 @@ class WheelLearningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             feasible_leader_limits(source, ['leader'])
 
+    def test_native_failures_latch_and_reset_only_selected_environment(self):
+        from green_wheels.failures import SubstepFailures
+        f = SubstepFailures(2, 'cpu')
+        q = torch.zeros((2, 2)); dq = q.clone(); limits = torch.full_like(q, 6.)
+        dq[0, 1] = 9.103796
+        self.assertEqual(f.observe(q, dq, limits, []).tolist(), [True, False])
+        dq.zero_()
+        self.assertEqual(f.observe(q, dq, limits, []).tolist(), [False, False])
+        self.assertEqual(f.failed.tolist(), [True, False])
+        self.assertEqual(f.timeouts(torch.ones(2, dtype=torch.bool)).tolist(), [False, True])
+        q[1] = torch.tensor([.1, -.2])
+        self.assertEqual(f.observe(q, dq, limits, [(1, 0, -2., 0.)]).tolist(), [False, False])
+        q[1, 1] = -.149
+        self.assertEqual(f.observe(q, dq, limits, [(1, 0, -2., 0.)]).tolist(), [False, True])
+        before = f.snapshot()
+        f.reset(torch.tensor([0]))
+        after = f.snapshot()
+        self.assertTrue(compare_neighbors(before, after, 0)['pass'])
+        after['failure_mimic'][1] = 0
+        self.assertFalse(compare_neighbors(before, after, 0)['pass'])
+        self.assertEqual(f.failed.tolist(), [False, True])
+        q[0, 0] = float('nan')
+        with self.assertRaises(RuntimeError):
+            f.observe(q, dq, limits, [])
+
+    def test_checkpoint_requires_same_termination_and_reward_contract(self):
+        from green_wheels.resume import validate_contract
+        contract = dict(version=2, stage='stand', control_dt=.01)
+        validate_contract({'training_contract': contract}, contract)
+        for old in ({}, {'training_contract': dict(contract, version=1)},
+                    {'training_contract': dict(contract, control_dt=.02)},
+                    {'training_contract': dict(contract, stage='turn')}):
+            with self.assertRaises(ValueError):
+                validate_contract(old, contract)
+
     def test_replay_rejects_nonfinite_optimizer_state(self):
         from green_wheels.resume import tensor_error
         for bad in (float('nan'), float('inf')):

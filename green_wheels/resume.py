@@ -5,6 +5,12 @@ import numpy as np
 import torch
 
 
+def validate_contract(info, expected):
+    legacy = dict(version=1, stage='stand', control_dt=.01)
+    if (info or {}).get('training_contract', legacy) != expected:
+        raise ValueError('Incompatible checkpoint observation/action/reward/termination contract')
+
+
 def rng_state():
     return dict(python=random.getstate(), numpy=np.random.get_state(), torch=torch.get_rng_state(),
                 cuda=torch.cuda.get_rng_state_all())

@@ -11,6 +11,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     AppLauncher.add_app_launcher_args(parser)
     parser.add_argument('--actions', type=Path, required=True)
+    parser.add_argument('--safe_terminal', action='store_true')
+    parser.add_argument('--contact_pairs', action='store_true')
     parser.add_argument('--ankle_factor', type=float, choices=(1., .1), default=1.)
     args = parser.parse_args()
     raw = args.actions.read_bytes()
@@ -28,7 +30,7 @@ def main():
         if actions.ndim != 3 or actions.shape[1:] != (2, 43) or not torch.isfinite(actions).all():
             raise ValueError('Requires finite [controls, 2, 43] recorded actions')
         actions = actions.clamp(-1., 1.)
-        env = make_env(2, 20261116)
+        env = make_env(2, 20261116, safe_terminal=args.safe_terminal)
         audit = LearningAudit(env)
         robot = env.scene['robot']
         names = env.green_embodiment.action_config.joints.joint_names
@@ -39,10 +41,12 @@ def main():
         indices = list(ordering.user_to_backend_indices) if ordering else list(range(robot.num_joints))
         assert [robot.backend_joint_names[i] for i in indices] == list(robot.joint_names)
         result = dict(scope=__doc__, seed=20261116, optimizer_updates=0,
-                      ankle_factor=args.ankle_factor, input_sha256=hashlib.sha256(raw).hexdigest(),
+                      safe_terminal=args.safe_terminal, ankle_factor=args.ankle_factor, input_sha256=hashlib.sha256(raw).hexdigest(),
                       joint_user_to_backend=indices, execution_error=None,
                       actual_solver_joint_impulses='not measured; applied_torque is actuator telemetry')
         save('diagnostic-config.json', dict(result, env=env.cfg.to_dict()))
+        from .contact_pairs import NativePairs
+        pairs = NativePairs(env) if args.contact_pairs else None
         original_step = env.sim.step
         substeps = Path('substeps.jsonl').open('w', buffering=1)
         counter = 0
@@ -70,6 +74,9 @@ def main():
                        q=q.cpu().tolist(), dq=dq.cpu().tolist(), target=target,
                        actuator_torque_telemetry=torque, wheel_contact_force=force, mimic_error=mimic,
                        root_transform=read(robot.root_view.get_root_transforms()).cpu().tolist())
+            if pairs is not None:
+                row['contact_pairs'] = pairs.sample()
+                row['link_transforms'] = read(robot.root_view.get_link_transforms()).cpu().tolist()
             substeps.write(json.dumps(row)+'\n')
             counter += 1
             if not bool(torch.isfinite(q).all() & torch.isfinite(dq).all()) or mimic >= .05:
@@ -81,6 +88,7 @@ def main():
             env.reset()
             save('initial-state.json', {k: getattr(robot.data, k).torch.cpu().tolist()
                  for k in ('root_state_w', 'joint_pos', 'joint_vel')})
+            save('initial-link-transforms.json', read(robot.root_view.get_link_transforms()).cpu().tolist())
             env.green_phase = 'recorded-input-diagnostic'
             with torch.inference_mode():
                 for action in actions:

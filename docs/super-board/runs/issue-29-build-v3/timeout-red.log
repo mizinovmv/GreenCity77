@@ -1,0 +1,14 @@
+....E....
+======================================================================
+ERROR: test_native_failures_latch_and_reset_only_selected_environment (test_wheel_rl.WheelLearningTests.test_native_failures_latch_and_reset_only_selected_environment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/contact-v6-source/tests/test_wheel_rl.py", line 83, in test_native_failures_latch_and_reset_only_selected_environment
+    self.assertEqual(f.timeouts(torch.ones(2, dtype=torch.bool)).tolist(), [False, True])
+                     ^^^^^^^^^^
+AttributeError: 'SubstepFailures' object has no attribute 'timeouts'
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.005s
+
+FAILED (errors=1)

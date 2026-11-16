@@ -154,3 +154,21 @@ playback counts as a learned controller or physical task acceptance.
 triage and reports input SHA256. Use native-model readback limits, not a fitted
 threshold. Outputs belong outside Git. Control samples cannot resolve substep
 event order; absence of control-sampled excursions does not prove speed compliance.
+
+Continuation v3 adds `--contact_pairs` to the diagnostic: exact native rigid-body
+filters report contact points, normals, separation and normal impulse (`dt=1`, N s).
+Readback mapping is verified against installed tensor API paths. This is diagnostic
+instrumentation and cannot establish solver impulse ordering.
+
+`--safe_terminal` is an opt-in training/diagnostic contract (checkpoint version 2).
+Raw mapped q/dq are checked after every 1ms physics step. A speed excursion beyond
+the unchanged native limit +0.001rad/s, or physical mimic residual >=0.05rad,
+latches an episode failure. The manager terminates at the next ordinary 10ms control
+boundary (0..9 remaining substeps); those substeps retain normal physics and commands.
+No rollout state/action writes, velocity clipping or mid-control resets are added.
+Nonfinite native state remains a fatal error. Failure penalty is -100/s, integrated
+by the normal reward manager (-1 for a 10ms transition); true termination prevents
+timeout bootstrapping. Only selected episode resets clear the latch. Native failures
+are reported separately from physical falls and survival timeouts, never as success.
+Old checkpoints are rejected for this changed reward/termination contract. Stable
+balance and the frozen heldout motion acceptance remain outstanding.

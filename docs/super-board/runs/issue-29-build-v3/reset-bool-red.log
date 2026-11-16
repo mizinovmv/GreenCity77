@@ -1,0 +1,17 @@
+....E....
+======================================================================
+ERROR: test_native_failures_latch_and_reset_only_selected_environment (test_wheel_rl.WheelLearningTests.test_native_failures_latch_and_reset_only_selected_environment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/contact-v6-source/tests/test_wheel_rl.py", line 91, in test_native_failures_latch_and_reset_only_selected_environment
+    self.assertTrue(compare_neighbors(before, after, 0)['pass'])
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/isaac_lab_arena/issue29/contact-v6-source/green_diagnostic/evidence.py", line 14, in compare_neighbors
+    errors[name] = float(np.max(np.abs(value - actual), initial=0))
+                                       ~~~~~~^~~~~~~~
+TypeError: numpy boolean subtract, the `-` operator, is not supported, use the bitwise_xor, the `^` operator, or the logical_xor function instead.
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.006s
+
+FAILED (errors=1)
