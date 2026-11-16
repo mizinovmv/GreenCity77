@@ -1,0 +1,13 @@
+....F
+======================================================================
+FAIL: test_phase_failure_return_still_exits_cli_nonzero_without_exception (test_wheel_training_lifecycle.LifecycleTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/root/.t3/worktrees/isaac-lab-arena/t3-22b71a35-f16050f4f8eb73da/tests/test_wheel_training_lifecycle.py", line 84, in test_phase_failure_return_still_exits_cli_nonzero_without_exception
+    self.assertEqual(run.returncode, 1, run.stderr.decode())
+AssertionError: 0 != 1 : 
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.311s
+
+FAILED (failures=1)

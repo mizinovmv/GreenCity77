@@ -57,3 +57,33 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual((output/'exit.status').read_text(), '1\n')
             self.assertIn('AssertionError', json.loads((output/'progress.json').read_text())['error'])
             self.assertFalse((output/'checkpoint.pt').exists())
+
+    def test_phase_failure_return_still_exits_cli_nonzero_without_exception(self):
+        import json
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            parent = root/'parent.pt';parent.write_bytes(b'lineage checked separately')
+            output = root/'run'
+            code = '''
+import runpy,sys
+from unittest.mock import patch
+class FailedLaunch:
+    returncode=7
+    pid=123
+    def __init__(self,*args,**kwargs): pass
+    def poll(self): return self.returncode
+sys.argv=['green_wheels.continuation',*sys.argv[1:]]
+with patch('hashlib.sha256') as digest, patch('subprocess.Popen',FailedLaunch):
+    digest.return_value.hexdigest.return_value='52ca22822dec487f69822955d95f3e0061676b716ea047c071df46f4d078a5a9'
+    runpy.run_module('green_wheels.continuation',run_name='__main__')
+'''
+            run = subprocess.run([sys.executable, '-c', code, str(root), str(output), str(parent)],
+                                 capture_output=True)
+            self.assertEqual(run.returncode, 1, run.stderr.decode())
+            self.assertNotIn(b'Traceback', run.stderr)
+            self.assertEqual((output/'exit.status').read_text(), '1\n')
+            result = json.loads((output/'progress.json').read_text())
+            self.assertEqual(result['phases'][0]['exit'], 7)
+            self.assertEqual(result['stop'], 'characterize-0 failed; no restart')

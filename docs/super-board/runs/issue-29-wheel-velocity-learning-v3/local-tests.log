@@ -1,0 +1,6 @@
+.......................................................ssssssss....................s....................ssss..................sssssssssssssss...............sssss..
+----------------------------------------------------------------------
+Ran 163 tests in 1.680s
+
+OK (skipped=33)
+{"prepared_urdf": "/tmp/tmpcubglbvr/ready/green_arena.urdf", "num_joints": 1, "num_meshes": 1}
