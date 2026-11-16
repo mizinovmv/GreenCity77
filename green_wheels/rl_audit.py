@@ -169,6 +169,8 @@ class LearningAudit:
         result['command_time'] = term.time_left.cpu().numpy().copy()
         result['command_counter'] = term.command_counter.cpu().numpy().copy()
         result['observations'] = env.obs_buf['policy'].cpu().numpy().copy()
+        if 'critic' in env.obs_buf:
+            result['critic_observations'] = env.obs_buf['critic'].cpu().numpy().copy()
         for name, value in env.reward_manager._episode_sums.items():
             result['reward_'+name] = value.cpu().numpy().copy()
         return result

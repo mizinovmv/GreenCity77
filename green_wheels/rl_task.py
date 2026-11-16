@@ -158,13 +158,17 @@ class WheelEnvCfg(ManagerBasedRLEnvCfg):
     sim = sim.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
 
-def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy', wheel_control='torque'):
+def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy', wheel_control='torque', support_critic=False):
     from green_arena.embodiment import GreenChallengeEmbodiment
     from .model import spawn_wheels
     from .motor import load_profile
     from .actuator import WheelMotorCfg
     profile = load_profile(os.environ['GREEN_WHEEL_PROFILE'])
     cfg = WheelEnvCfg()
+    if support_critic:
+        from .support_critic import native_support
+        cfg.observations.critic = Observations.Policy()
+        cfg.observations.critic.support = ObservationTermCfg(func=native_support)
     cfg.seed = seed
     cfg.scene.num_envs = num_envs
     embodiment = GreenChallengeEmbodiment()

@@ -89,6 +89,9 @@ def main():
     parser.add_argument('--mechanics', action='store_true')
     parser.add_argument('--balance_objective', choices=('legacy', 'lateral-v1'), default='legacy')
     parser.add_argument('--actor_transfer', action='store_true')
+    parser.add_argument('--support_critic', action='store_true')
+    parser.add_argument('--migrate_support_critic', action='store_true')
+    parser.add_argument('--support_probe', action='store_true')
     parser.add_argument('--wheel_control', choices=('torque', 'velocity-v1'), default='torque')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
@@ -122,6 +125,10 @@ def main():
         raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
+    from .support_critic import validate_options
+    validate_options(args)
+    if args.support_probe and (not args.support_critic or args.mode != 'characterize' or args.num_envs not in (1,2)):
+        raise ValueError('Support probe requires 1/2env characterization')
     validate_evaluation_protocol(args)
     validate_collector(args)
     initialization = velocity_initialization(args)
@@ -142,15 +149,20 @@ def main():
         from .resume import rng_state, restore_rng, verify_update_replay, validate_contract, load_compatible
         random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
         agent = handle_deprecated_rsl_rl_cfg(WheelPPOCfg(), check_rsl_rl_version())
+        if args.support_critic:
+            agent.obs_groups = {'actor':['policy'], 'critic':['critic']}
         agent.device = args.device
         agent.seed = args.seed
         agent.algorithm.entropy_coef = args.entropy_coef
         algorithm_config = agent.to_dict()['algorithm']
         algorithm_resume = None
-        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective, args.wheel_control)
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective, args.wheel_control, args.support_critic)
         from .velocity import training_contract
         contract = training_contract(3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
                                     args.stage, env.step_dt, args.wheel_control)
+        if args.support_critic:
+            from .support_critic import contract as support_contract
+            contract = support_contract()
         lineage = initialization
         audit = None
         transitions = None
@@ -167,7 +179,7 @@ def main():
             original_step = wrapped.step
             def checked_step(action):
                 obs, reward, done, extra = original_step(action)
-                if not bool(torch.isfinite(obs['policy']).all() & torch.isfinite(reward).all()):
+                if not all(bool(torch.isfinite(value).all()) for value in obs.values()) or not bool(torch.isfinite(reward).all()):
                     raise RuntimeError('Nonfinite observation/reward cannot enter PPO')
                 failed = env.green_last_native_failure
                 timeouts = extra.get('time_outs', torch.zeros_like(done))
@@ -231,7 +243,18 @@ def main():
                     result['reset_isolation'] = audit.reset_check()
                     return
                 if args.checkpoint:
-                    if args.actor_transfer:
+                    if args.migrate_support_critic:
+                        from .support_critic import migrate, PARENT_SHA
+                        if hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest() != PARENT_SHA:
+                            raise ValueError('Migration requires exact declared 705-update parent')
+                        parent = torch.load(args.checkpoint, weights_only=False, map_location=env.device)
+                        from tensordict import TensorDict
+                        migration_obs = TensorDict(env.observation_manager.compute(), batch_size=[env.num_envs])
+                        algorithm_resume = migrate(runner.alg, parent, contract, algorithm_config, migration_obs)
+                        runner.current_learning_iteration = parent['iter']
+                        info = parent['infos']
+                        save('migration-proof.json', algorithm_resume)
+                    elif args.actor_transfer:
                         from .resume import transfer_actor
                         parent = torch.load(args.checkpoint, weights_only=False, map_location=env.device)
                         algorithm_resume = transfer_actor(runner.alg, parent, contract, algorithm_config)
@@ -240,7 +263,7 @@ def main():
                     else:
                         info = load_compatible(runner, args.checkpoint, contract)
                         validate_contract(info, contract)
-                    if args.mode == 'train' and not args.actor_transfer:
+                    if args.mode == 'train' and not args.actor_transfer and not args.migrate_support_critic:
                         from .resume import algorithm_change
                         previous = info.get('algorithm_config')
                         if previous is None:
@@ -265,6 +288,13 @@ def main():
                     torch.save(dict(algorithm=runner.alg.save(), rng=rng_state()), 'initial-state.pt')
                     initialization['initial_state_sha256'] = hashlib.sha256(Path('initial-state.pt').read_bytes()).hexdigest()
                     save('initialization.json', initialization)
+                if args.support_critic:
+                    from .support_critic import verify_native
+                    result['support_native'] = verify_native(wrapped, runner, audit, probe=args.support_probe)
+                    if args.support_probe:
+                        result['optimizer_steps'] = 0
+                        result['reset_isolation'] = audit.reset_check()
+                        return
                 if args.mode == 'characterize':
                     if args.matched_evaluation:
                         from .evaluation import frozen_balance
@@ -284,6 +314,8 @@ def main():
                 wrapped.reset()
                 if args.checkpoint:
                     restore_rng(info['rng'])
+                if args.support_critic:
+                    torch.save(dict(algorithm=runner.alg.save(), rng=rng_state(), observations=wrapped.get_observations()), 'before-training.pt')
                 optimizer_steps = [0]
                 gradients = []
                 kl_values = []

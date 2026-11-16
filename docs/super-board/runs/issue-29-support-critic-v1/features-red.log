@@ -1,0 +1,13 @@
+E
+======================================================================
+ERROR: test_support_features_distinguish_aliases_and_ignore_lateral_or_negative_force (test_wheel_support_critic.SupportCriticTests.test_support_features_distinguish_aliases_and_ignore_lateral_or_negative_force)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/test_wheel_support_critic.py", line 12, in test_support_features_distinguish_aliases_and_ignore_lateral_or_negative_force
+    from green_wheels.support_critic import support_features
+ModuleNotFoundError: No module named 'green_wheels.support_critic'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
