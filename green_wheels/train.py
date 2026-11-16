@@ -41,7 +41,10 @@ def main():
     parser.add_argument('--num_envs', type=int, choices=(1, 2, 8, 32, 64), default=2)
     parser.add_argument('--seed', type=int, default=20261116)
     parser.add_argument('--iterations', type=int, default=64)
-    parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare'), default='debug')
+    parser.add_argument('--mode', choices=('debug', 'train', 'characterize', 'compare', 'authority'), default='debug')
+    parser.add_argument('--mechanics', action='store_true')
+    parser.add_argument('--balance_objective', choices=('legacy', 'lateral-v1'), default='legacy')
+    parser.add_argument('--actor_transfer', action='store_true')
     parser.add_argument('--stage', choices=('stand', 'translate', 'turn'), default='stand')
     parser.add_argument('--checkpoint')
     parser.add_argument('--comparison_checkpoint')
@@ -58,9 +61,16 @@ def main():
         raise ValueError('Bounded 1..256 updates required')
     if args.mode == 'characterize' and not args.checkpoint:
         raise ValueError('Characterization requires a frozen trained checkpoint')
+    if args.mode == 'authority' and (args.num_envs != 2 or not args.safe_terminal or args.checkpoint):
+        raise ValueError('Authority bench requires 2env, safe terminals, no policy checkpoint')
+    if args.actor_transfer and (args.mode not in ('train', 'characterize') or not args.checkpoint or not args.safe_terminal or
+                               args.balance_objective != 'lateral-v1' or args.entropy_coef != 0.):
+        raise ValueError('Actor transfer requires v3 balance training from retained entropy0 actor')
+    if args.balance_objective != 'legacy' and not args.safe_terminal:
+        raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
-    if args.entropy_coef != .005 and (args.mode != 'train' or not args.checkpoint or not args.safe_terminal):
+    if args.entropy_coef != .005 and (args.mode not in ('train', 'characterize') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
     if args.native_video:
         args.enable_cameras = True
@@ -82,14 +92,19 @@ def main():
         agent.algorithm.entropy_coef = args.entropy_coef
         algorithm_config = agent.to_dict()['algorithm']
         algorithm_resume = None
-        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal)
-        contract = dict(version=2 if args.safe_terminal else 1, stage=args.stage, control_dt=env.step_dt)
+        env = make_env(args.num_envs, args.seed, args.stage, args.native_video, args.safe_terminal, args.balance_objective)
+        contract = dict(version=3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
+                        stage=args.stage, control_dt=env.step_dt)
         audit = None
         transitions = None
+        mechanics = None
         result = {'args': vars(args), 'execution_error': None, 'scope': 'bounded wheel RL pilot, no locomotion acceptance'}
         try:
             wrapped = RslRlVecEnvWrapper(env, clip_actions=1.)
             audit = LearningAudit(env, args.trace_stride)
+            if args.mechanics or args.mode == 'authority':
+                from .authority import install_mechanics
+                mechanics = install_mechanics(audit)
             from .training_metrics import retain_trace, gradient_summary, rollout_summary, tensor_summary
             transitions = Path('transitions.jsonl').open('w', buffering=1)
             original_step = wrapped.step
@@ -111,7 +126,11 @@ def main():
             wrapped.step = checked_step
             save('config.json', {'args': vars(args), 'agent': agent.to_dict(), 'env': env.cfg.to_dict(), 'training_contract': contract,
                 'versions': {n: importlib.metadata.version(n) for n in ('torch', 'rsl-rl-lib', 'isaaclab', 'isaacsim')}})
-            if args.mode == 'debug':
+            if args.mode == 'authority':
+                from .authority import measure_authority
+                result['authority'] = measure_authority(wrapped, audit, args.seed)
+                result['reset_isolation'] = audit.reset_check()
+            elif args.mode == 'debug':
                 # Deterministic analytic probes only validate action dispatch, never count as a policy.
                 from .motor import Motor
                 native_motor = env.scene['robot'].actuators['wheel_motor']
@@ -149,9 +168,16 @@ def main():
                     result['reset_isolation'] = audit.reset_check()
                     return
                 if args.checkpoint:
-                    info = runner.load(args.checkpoint)
-                    validate_contract(info, contract)
-                    if args.mode == 'train':
+                    if args.actor_transfer:
+                        from .resume import transfer_actor
+                        parent = torch.load(args.checkpoint, weights_only=False, map_location=env.device)
+                        algorithm_resume = transfer_actor(runner.alg, parent, contract, algorithm_config)
+                        info = parent['infos']
+                        torch.save(dict(algorithm=runner.alg.save(), protocol=algorithm_resume), 'transfer-state.pt')
+                    else:
+                        info = runner.load(args.checkpoint)
+                        validate_contract(info, contract)
+                    if args.mode == 'train' and not args.actor_transfer:
                         from .resume import algorithm_change
                         previous = info.get('algorithm_config')
                         if previous is None:
@@ -162,10 +188,12 @@ def main():
                             previous = json.loads(config_path.read_text())['agent']['algorithm']
                         algorithm_resume = algorithm_change(previous, algorithm_config,
                                                             allow_entropy_change=args.entropy_coef == 0.)
+                    if args.mode == 'train':
                         algorithm_resume['parent_checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
                         algorithm_resume['algorithm_config'] = algorithm_config
                         save('resume-protocol.json', algorithm_resume)
-                    runner.current_learning_iteration += 1  # upstream saved iter is zero-based
+                    if not args.actor_transfer:
+                        runner.current_learning_iteration += 1  # upstream saved iter is zero-based
                     env.seed(args.seed)
                     wrapped.reset()  # documented new-episode resume, never restore PhysX contacts
                 if args.mode == 'characterize':
@@ -265,6 +293,8 @@ def main():
         finally:
             if transitions:
                 transitions.close()
+            if mechanics:
+                mechanics.close()
             if audit:
                 result['physics'] = audit.close()
             env.close()

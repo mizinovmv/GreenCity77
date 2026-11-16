@@ -11,7 +11,7 @@ from isaaclab.envs import mdp
 from isaaclab.envs.mdp.actions import JointEffortActionCfg
 import isaaclab.sim as sim
 from isaaclab_physx.physics import PhysxCfg
-from .learning import periodic_positions, reward_terms, command_ranges, feasible_leader_limits
+from .learning import periodic_positions, reward_terms, command_ranges, feasible_leader_limits, balance_objective
 
 
 def observations(env):
@@ -58,7 +58,19 @@ def reward(env, term):
     values = reward_terms(robot.data.root_lin_vel_b.torch[:, 0], robot.data.root_ang_vel_b.torch[:, 2],
         env.command_manager.get_command('velocity')[:, [0, 2]], robot.data.projected_gravity_b.torch[:, 2],
         robot.data.root_pos_w.torch[:, 2], loaded(env))
+    if term == 'upright' and env.green_balance_objective == 'lateral-v1':
+        score, _ = recovery(env)
+        values[term] = values[term]*score
     return values[term]
+
+
+def recovery(env):
+    robot = env.scene['robot']
+    supported = loaded(env) & (robot.data.root_pos_w.torch[:, 2] >= .98) & (
+        robot.data.projected_gravity_b.torch[:, 2] <= -.6)
+    residual = (robot.data.joint_pos.torch-robot.data.default_joint_pos.torch)[:, env.green_balance_leg_ids]
+    return balance_objective(robot.data.projected_gravity_b.torch[:, 1],
+        robot.data.root_lin_vel_b.torch[:, 1], robot.data.root_ang_vel_b.torch[:, 0], residual, supported)
 
 
 def reset(env, env_ids):
@@ -146,7 +158,7 @@ class WheelEnvCfg(ManagerBasedRLEnvCfg):
     sim = sim.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
 
-def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False):
+def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=False, balance_objective='legacy'):
     from green_arena.embodiment import GreenChallengeEmbodiment
     from .model import spawn_wheels
     from .motor import load_profile
@@ -194,6 +206,11 @@ def make_env(num_envs, seed, stage='stand', native_video=False, safe_terminal=Fa
     env.green_embodiment = embodiment
     env.green_profile = profile
     actual = env.scene['robot']
+    if balance_objective not in ('legacy', 'lateral-v1'):
+        raise ValueError('Unknown balance objective')
+    env.green_balance_objective = balance_objective
+    env.green_balance_leg_ids = [actual.joint_names.index(name) for name in names
+                                if any(part in name for part in ('hip_', 'knee_', 'ankle_'))]
     assert (actual.num_bodies, actual.num_joints, actual.is_fixed_base) == (110, 55, False)
     assert env.action_manager.total_action_dim == 43
     env.green_reset_active = False

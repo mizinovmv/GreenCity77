@@ -1,0 +1,1 @@
+PASS full PR syntax {".py": 19, ".sh": 1, ".json": 9}; project required commands; git diff --check

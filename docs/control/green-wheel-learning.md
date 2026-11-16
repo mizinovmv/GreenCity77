@@ -270,3 +270,38 @@ callback. Pinned Lab3 `mdp.time_out` expires at `max_episode_length`; the former
 V6 preserves original artifacts and reconciles counts against retained true-done
 transitions: v17 had2actual training timeouts rather than4audit rows; v22 has1real
 post-policy timeout rather than2rows. Frozen first-episode outcomes are unchanged.
+
+## Lateral recovery objective and actor transfer (continuation v7)
+
+Opt-in `--balance_objective lateral-v1` uses contractv3. It multiplies the existing
+supported upright bonus by `exp(-C)`, with dimensionless
+`C=(gravity_y/.15)^2+(v_y/.25)^2+(omega_x/.75)^2
+ +.1*mean(((q_leg-q_default)/.3)^2)` over independent leg leaders.
+Velocity units are m/s and rad/s, joint residuals rad. Upright remains0..2/s,
+integrated once by native10ms dt; no new negative living return or extra bonus.
+All other rewards, loaded/fall/native-failure gates, reset, model and frozen
+motion evaluation remain unchanged. Each cost/score is exported with `--mechanics`.
+This is a measured recovery-credit hypothesis, not a balance-success predicate.
+
+`--actor_transfer` explicitly permits v2stand→v3stand with identical166obs/43actions.
+It uses RSL5.5.1 selective `PPO.load(actor=True)` and strict actor state matching,
+including learned std and input normalization. Critic value parameters stay freshly
+seeded; only its input normalization is retained. Shared Adam starts empty, with
+parent adaptive LR retained. New-objective iteration starts0; parent iteration,
+SHA and complete semantics are saved in resume-protocol/transfer-state/checkpoints.
+Parent RNG is restored before learning at new physics episodes. This is actor
+transfer, not exact resumed old-objective training. Subsequent compatible v3 chunks
+restore complete new-objective model/Adam/RNG with ordinary `--checkpoint`.
+
+`--mode authority --num_envs 2 --safe_terminal` runs nine200ms identical-reset
+arms (zero, each actual hip-roll/ankle-roll ±0.5 action). It never invokes an
+optimizer or policy. `--mechanics` records native COM relative axle, wheel centres,
+body velocities and actual position targets before autoreset. Torque buffers remain
+implicit actuator telemetry, not independent solver impulse measurements. Post-failure
+resets invalidate causal arm comparisons and remain reported as failures.
+[Builder v7](../super-board/runs/issue-29-build-v7/REPORT.md) records all64trajectory
+analysis, bounded local authority limits, declared midpoint gates and learning results.
+
+Docs: [RSL5.5.1 selective load](https://github.com/leggedrobotics/rsl_rl/blob/v5.5.1/rsl_rl/algorithms/ppo.py)
+restores only requested roles and optimizer; [pinned Lab reward manager](https://github.com/isaac-sim/IsaacLab/blob/e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4/source/isaaclab/isaaclab/managers/reward_manager.py)
+integrates rates by dt. Installed exact source and pinned action manager were read.

@@ -45,6 +45,21 @@ def reward_terms(vx, yaw, command, gravity_z, height, loaded):
             'yaw': torch.exp(-((yaw-command[:, 1])/.4)**2) * supported}
 
 
+def balance_objective(gravity_y, lateral_velocity, roll_rate, leg_position_residual, supported):
+    """Dimensionless recovery costs; multiplies the existing 0..2/s upright bonus.
+
+    No negative living return is introduced: losing this bonus cannot make an
+    earlier death cheaper through accumulated shaping penalties. Native fall and
+    failure penalties/gates remain separate. Inputs use rad, m/s and rad/s.
+    """
+    costs = dict(roll_tilt=(gravity_y/.15).square(),
+                 lateral_velocity=(lateral_velocity/.25).square(),
+                 roll_rate=(roll_rate/.75).square(),
+                 posture=.1*(leg_position_residual/.3).square().mean(-1))
+    score = torch.exp(-sum(costs.values())) * supported.float()
+    return score, costs
+
+
 def contact_mapping(body_positions, sensor_positions):
     """Resolve native sensor order without relaxing the position/uniqueness check."""
     # cdist's matrix-multiply path (>25 points) cancels small separations

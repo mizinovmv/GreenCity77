@@ -1,0 +1,21 @@
+E/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/resume.py:78: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+...
+======================================================================
+ERROR: test_checkpoint_mapped_to_cuda_restores_cpu_and_device_rng_exactly (test_wheel_balance.ActorTransferTests.test_checkpoint_mapped_to_cuda_restores_cpu_and_device_rng_exactly)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 70, in test_checkpoint_mapped_to_cuda_restores_cpu_and_device_rng_exactly
+    restore_rng(mapped)
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/resume.py", line 71, in restore_rng
+    torch.set_rng_state(state['torch']); torch.cuda.set_rng_state_all(state['cuda'])
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main/.venv/lib/python3.12/site-packages/torch/random.py", line 19, in set_rng_state
+    default_generator.set_state(new_state)
+TypeError: RNG state must be a torch.ByteTensor
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.897s
+
+FAILED (errors=1)

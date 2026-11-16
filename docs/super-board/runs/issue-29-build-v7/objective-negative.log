@@ -1,0 +1,24 @@
+/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/resume.py:78: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+.FF
+======================================================================
+FAIL: test_each_recovery_error_reduces_score_before_fall (test_wheel_balance.BalanceObjectiveTests.test_each_recovery_error_reduces_score_before_fall)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 21, in test_each_recovery_error_reduces_score_before_fall
+    self.assertLess(score[i].item(), score[0].item())
+AssertionError: 1.0 not less than 1.0
+
+======================================================================
+FAIL: test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward (test_wheel_balance.BalanceObjectiveTests.test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 36, in test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward
+    self.assertTrue(bool((score[3:] < score[0]).all()))
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.721s
+
+FAILED (failures=2)

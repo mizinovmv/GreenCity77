@@ -1,0 +1,29 @@
+EEE
+======================================================================
+ERROR: test_native_transfer_preserves_actor_but_resets_value_and_adam (test_wheel_balance.ActorTransferTests.test_native_transfer_preserves_actor_but_resets_value_and_adam)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 56, in test_native_transfer_preserves_actor_but_resets_value_and_adam
+    from green_wheels.resume import transfer_actor
+ImportError: cannot import name 'transfer_actor' from 'green_wheels.resume' (/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/resume.py)
+
+======================================================================
+ERROR: test_each_recovery_error_reduces_score_before_fall (test_wheel_balance.BalanceObjectiveTests.test_each_recovery_error_reduces_score_before_fall)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 12, in test_each_recovery_error_reduces_score_before_fall
+    from green_wheels.learning import balance_objective
+ImportError: cannot import name 'balance_objective' from 'green_wheels.learning' (/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/learning.py)
+
+======================================================================
+ERROR: test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward (test_wheel_balance.BalanceObjectiveTests.test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/v7-source/tests/test_wheel_balance.py", line 26, in test_fallen_airborne_and_evasive_postures_cannot_gain_balance_reward
+    from green_wheels.learning import balance_objective, reward_terms
+ImportError: cannot import name 'balance_objective' from 'green_wheels.learning' (/home/mmv/isaac_lab_arena/issue29/v7-source/green_wheels/learning.py)
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.002s
+
+FAILED (errors=3)

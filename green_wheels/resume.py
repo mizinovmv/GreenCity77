@@ -25,6 +25,42 @@ def algorithm_change(previous, requested, allow_entropy_change=False):
                 physics='new seeded episodes; no PhysX contact-cache restore')
 
 
+def transfer_actor(algorithm, checkpoint, expected, requested_algorithm):
+    """RSL 5.5.1 selective load: same obs/actions, changed reward, fresh value/Adam."""
+    info = checkpoint['infos']
+    previous = info['training_contract']
+    if previous != dict(version=2, stage='stand', control_dt=.01) or expected != dict(
+            version=3, stage='stand', control_dt=.01):
+        raise ValueError('Only declared reward-v2 to lateral-balance-v3 actor transfer is supported')
+    algorithm_change(info['algorithm_config'], requested_algorithm)
+    if algorithm.optimizer.state_dict()['state']:
+        raise ValueError('Actor transfer requires fresh optimizer; cannot silently discard live moments')
+    fresh_value = {k: v.detach().clone() for k, v in algorithm.critic.named_parameters()}
+    algorithm.load(checkpoint, {'actor': True}, True)
+    # Observation statistics still describe the same physical inputs, unlike V(s).
+    normalization = {k.removeprefix('obs_normalizer.'): v for k, v in
+                     checkpoint['critic_state_dict'].items() if k.startswith('obs_normalizer.')}
+    algorithm.critic.obs_normalizer.load_state_dict(normalization, strict=True)
+    groups = checkpoint['optimizer_state_dict']['param_groups']
+    rates = {group['lr'] for group in groups}
+    if len(rates) != 1:
+        raise ValueError('Ambiguous parent adaptive learning rate')
+    algorithm.learning_rate = rates.pop()
+    for group in algorithm.optimizer.param_groups:
+        group['lr'] = algorithm.learning_rate
+    assert tensor_error(checkpoint['actor_state_dict'], algorithm.actor.state_dict()) == 0.
+    assert tensor_error(fresh_value, dict(algorithm.critic.named_parameters())) == 0.
+    assert not algorithm.optimizer.state_dict()['state']
+    return dict(changed_contract=dict(before=previous, after=expected), changed_algorithm={},
+        semantics='actor transfer for changed reward, NOT exact resume',
+        actor='all matching actor weights, Gaussian std and observation normalization exact',
+        critic='fresh seeded value parameters; retain only input normalization statistics',
+        optimizer='fresh shared Adam for actor and critic; inherit parent adaptive LR, discard old moments/steps',
+        iteration='new objective starts at 0; parent effective iteration retained as provenance',
+        parent_iteration=checkpoint['iter'], learning_rate=algorithm.learning_rate,
+        physics='new seeded episodes, no PhysX contact-cache restore')
+
+
 def rng_state():
     return dict(python=random.getstate(), numpy=np.random.get_state(), torch=torch.get_rng_state(),
                 cuda=torch.cuda.get_rng_state_all())
@@ -32,7 +68,10 @@ def rng_state():
 
 def restore_rng(state):
     random.setstate(state['python']); np.random.set_state(state['numpy'])
-    torch.set_rng_state(state['torch']); torch.cuda.set_rng_state_all(state['cuda'])
+    # A checkpoint's map_location may move these byte tensors with the model.
+    # PyTorch's CPU generator and CUDA generator setters consume CPU RNG bytes.
+    torch.set_rng_state(state['torch'].cpu())
+    torch.cuda.set_rng_state_all([value.cpu() for value in state['cuda']])
 
 
 def tensor_error(left, right):
