@@ -1,0 +1,16 @@
+/home/mmv/isaac_lab_arena/issue29/support-critic-v1/source-v3/green_wheels/resume.py:89: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:836.)
+  return float((left-right).abs().max()) if left.numel() else 0.
+F
+======================================================================
+FAIL: test_native_migration_preserves_functions_statistics_moments_and_rng_then_strict_resume (test_wheel_support_critic.SupportCriticTests.test_native_migration_preserves_functions_statistics_moments_and_rng_then_strict_resume)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/mmv/isaac_lab_arena/issue29/support-critic-v1/source-v3/tests/test_wheel_support_critic.py", line 73, in test_native_migration_preserves_functions_statistics_moments_and_rng_then_strict_resume
+    self.assertLessEqual(tensor_error(old.critic(obs),alg.critic(extra)),1e-5)
+AssertionError: 0.6230202317237854 not less than or equal to 1e-05
+
+----------------------------------------------------------------------
+Ran 1 test in 0.775s
+
+FAILED (failures=1)
