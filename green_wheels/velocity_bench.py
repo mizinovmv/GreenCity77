@@ -22,7 +22,7 @@ def collider_settings():
               'No analytic-cylinder proof or contact-impact causal attribution. No setting/geometry change.'))
 
 
-def fixture(num_envs, device, interface_only=False):
+def fixture(num_envs, device, interface_only=False, readback_only=False, coast=False, limiter=False):
     import torch
     import isaaclab.sim as sim_utils
     from isaaclab.assets import ArticulationCfg
@@ -32,18 +32,26 @@ def fixture(num_envs, device, interface_only=False):
     from isaaclab.utils import configclass
     from isaaclab_physx.physics import PhysxCfg
     from .model import spawn_bench
-    from .actuator import WheelVelocityMotorCfg
+    from .actuator import WheelVelocityMotorCfg, WheelMotorCfg
     from .velocity_action import WheelSpeedActionCfg
     from .velocity import velocity_effort
     from .motor import Motor
     from .rl_audit import save
 
+    def damping_negative_control(env, env_ids):
+        from pxr import PhysxSchema
+        from isaaclab.sim.utils import get_current_stage
+        # Lab prestartup runs after Scene clones, before first sim.reset().
+        wheel = get_current_stage().GetPrimAtPath('/World/envs/env_1/Bench/bench_wheel')
+        assert wheel
+        PhysxSchema.PhysxRigidBodyAPI.Apply(wheel).CreateAngularDampingAttr(0.)
+
     @configclass
     class Scene(InteractiveSceneCfg):
         robot = ArticulationCfg(prim_path='{ENV_REGEX_NS}/Bench',
             spawn=sim_utils.CuboidCfg(size=(.1, .1, .1), func=spawn_bench),
-            init_state=ArticulationCfg.InitialStateCfg(pos=(0., 0., 1.), joint_vel={'.*': 20.}),
-            actuators={'wheel_motor': WheelVelocityMotorCfg(joint_names_expr=['.*wheel_joint'],
+            init_state=ArticulationCfg.InitialStateCfg(pos=(0., 0., 1.), joint_vel={'.*': 0. if limiter else (10. if coast else 20.)}),
+            actuators={'wheel_motor': (WheelMotorCfg if limiter else WheelVelocityMotorCfg)(joint_names_expr=['.*wheel_joint'],
                 stiffness=0., damping=0., actuator_effort_limit=30., joint_effort_limit=30.,
                 actuator_velocity_limit=20., joint_velocity_limit=20.)})
 
@@ -81,6 +89,11 @@ def fixture(num_envs, device, interface_only=False):
         sim = sim_utils.SimulationCfg(dt=.001, render_interval=20, physics=PhysxCfg(), use_newton_actuators=False)
 
     cfg = Cfg(); cfg.sim.device = device
+    if coast:
+        cfg.events.negative_control = EventTermCfg(func=damping_negative_control, mode='prestartup')
+    if limiter:
+        cfg.actions.wheel = mdp.JointEffortActionCfg(asset_name='robot',
+            joint_names=['bench_wheel_joint'], scale=1., preserve_order=True)
     env = ManagerBasedRLEnv(cfg)
     stream = Path('fixture-native.jsonl').open('w', buffering=1)
     try:
@@ -94,12 +107,112 @@ def fixture(num_envs, device, interface_only=False):
             velocity_limits=r.data.joint_vel_limits.torch.cpu().tolist()))
         assert abs(float(inertia.reshape(num_envs, -1)[0, 4])-.0324) < 1e-6
         collider_settings()
+        from pxr import Usd, UsdPhysics, PhysxSchema
+        from isaaclab.sim.utils import get_current_stage
+        import warp as wp
+        stage = get_current_stage()
+        def cpu(value):
+            return (value if isinstance(value, torch.Tensor) else wp.to_torch(value)).cpu().tolist()
+        view = r.root_view
+        definition = Usd.SchemaRegistry().FindAppliedAPIPrimDefinition('PhysxRigidBodyAPI')
+        bodies = {}
+        for prim in Usd.PrimRange.Stage(stage):
+            if not prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                continue
+            api = PhysxSchema.PhysxRigidBodyAPI(prim)
+            attrs = {}
+            for name in ('linearDamping', 'angularDamping'):
+                attr = prim.GetAttribute('physxRigidBody:'+name)
+                fallback = definition.GetAttributeFallbackValue('physxRigidBody:'+name)
+                attrs[name] = dict(value=attr.Get() if attr else fallback,
+                    authored=bool(attr and attr.HasAuthoredValueOpinion()), fallback=fallback)
+            bodies[str(prim.GetPath())] = attrs
+        parameters = dict(dt=env.physics_dt, bodies=bodies,
+            inertia=cpu(view.get_inertias()), com_principal_frame=cpu(view.get_coms()),
+            joint_space_inertia=cpu(view.get_generalized_mass_matrices()),
+            armature=cpu(view.get_dof_armatures()), drive_damping=cpu(view.get_dof_dampings()),
+            friction=cpu(view.get_dof_friction_properties()),
+            usd_joints={str(p.GetPath()): {a.GetName(): str(a.Get()) for a in p.GetAttributes()}
+                for p in Usd.PrimRange.Stage(stage) if p.IsA(UsdPhysics.Joint)},
+            damping_readback='Composed USD or shipped schema fallback; tensors expose no body damping getter. '
+                'Native coast A/B required for causal evidence.')
+        save('fixture-parameters.json', parameters)
+        stage.GetRootLayer().Export('fixture-stage.usda')
+        if readback_only:
+            return
+        from .fixture_energy import step_energy
+        axis_inertia = parameters['inertia'][0][1][4]
+        armature = parameters['armature'][0][0]
+        assert all(v == 0. for row in parameters['friction'] for joint in row for v in joint)
+        assert all(v == 0. for row in parameters['drive_damping'] for v in row)
+        assert armature == 0.  # no unmodelled rotor inertia
+        assert all(frame == [0., 0., 0., 0., 0., 0., 1.]
+                   for row in parameters['com_principal_frame'] for frame in row)
+        rates = [parameters['bodies'][f'/World/envs/env_{i}/Bench/bench_wheel']
+                 ['angularDamping']['value'] for i in range(num_envs)]
+        if limiter:
+            assert num_envs == 2
+            records = []; residual = [0., 0.]
+            for step in range(3):
+                pre = r.data.joint_vel.torch.clone()
+                requested = torch.tensor([[999.], [-999.]], device=env.device)*(1. if step < 2 else -1.)
+                env.step(requested)
+                post = r.data.joint_vel.torch.clone()
+                actual = motor.applied_effort.clone()
+                expected = torch.tensor([[Motor().limit(float(t), float(v))] for t, v in
+                    zip(requested.flatten(), pre.flatten())], device=env.device)
+                assert torch.allclose(actual, expected, atol=1e-5, rtol=0.)
+                assert torch.equal(actual, r.data.applied_torque.torch)
+                assert bool((pre.abs() <= 20.).all() & (post.abs() <= 20.).all())
+                for i in range(2):
+                    residual[i] += step_energy(float(pre[i, 0]), float(post[i, 0]), float(actual[i, 0]),
+                        env.physics_dt, axis_inertia, armature, rates[i])['residual_j']
+                records.append(dict(pre=pre.cpu().tolist(), post=post.cpu().tolist(),
+                    requested=requested.cpu().tolist(), applied=actual.cpu().tolist()))
+            result = dict(scope='direct-torque fixture diagnostic, NOT velocity controller/policy',
+                records=records, residual_j=residual, initial_speed=0.)
+            save('limiter-result.json', result)
+            assert records[0]['applied'] == [[30.], [-30.]] and max(map(abs, residual)) <= .02
+            result['pass'] = True; save('limiter-result.json', result)
+            return
+        if coast:
+            assert num_envs == 2 and rates[0] > 0 and rates[1] == 0.
+            residual = [0., 0.]; peak_error = [0., 0.]; max_torque = 0.
+            initial = r.data.joint_vel.torch.clone()
+            for step in range(500):
+                pre = r.data.joint_vel.torch.clone()
+                env.step(pre/20.)
+                post = r.data.joint_vel.torch.clone()
+                torque = motor.applied_effort.clone()
+                max_torque = max(max_torque, float(torque.abs().max()))
+                predicted = [float(initial[i, 0])*(1.-rates[i]*env.physics_dt)**(step+1)
+                             for i in range(num_envs)]
+                for i in range(num_envs):
+                    ledger = step_energy(float(pre[i, 0]), float(post[i, 0]), float(torque[i, 0]),
+                        env.physics_dt, axis_inertia, armature, rates[i])
+                    residual[i] += ledger['residual_j']
+                    peak_error[i] = max(peak_error[i], abs(float(post[i, 0])-predicted[i]))
+                stream.write(__import__('json').dumps(dict(step=step, pre_dq=pre.cpu().tolist(),
+                    post_dq=post.cpu().tolist(), applied_nm=torque.cpu().tolist(), predicted=predicted))+'\n')
+            result = dict(scope='fixture coast A/B ONLY, not product/Green damping change',
+                rates=rates, initial=initial.cpu().tolist(), final=post.cpu().tolist(),
+                predicted=predicted, max_speed_error=peak_error, residual_j=residual, max_torque_nm=max_torque)
+            save('coast-result.json', result)
+            assert max(peak_error) <= .005 and max(map(abs, residual)) <= .02 and max_torque < 2e-6
+            result['pass'] = True; save('coast-result.json', result)
+            return
         from isaaclab.utils.types import ArticulationActions
         def compute(ref, speed, effort=0.):
             v = torch.full((num_envs, 1), speed, device=env.device)
             action = ArticulationActions(joint_positions=torch.zeros_like(v),
                 joint_velocities=torch.full_like(v, ref), joint_efforts=torch.full_like(v, effort))
             return motor.compute(action, torch.zeros_like(v), v)
+        for speed in (-10., 10.):
+            for request in (-999., 999.):
+                actual = motor._clip_effort(torch.full((num_envs, 1), request, device=env.device),
+                    torch.full((num_envs, 1), speed, device=env.device))
+                expected = Motor().limit(request, speed)
+                assert bool((actual == expected).all())
         for speed in (-21., 21.):
             output = compute(0., speed)
             assert output.joint_positions is None and output.joint_velocities is None
@@ -144,7 +257,9 @@ def fixture(num_envs, device, interface_only=False):
             max_positive_power_w=0., max_abs_torque_nm=0., max_abs_speed=0.,
             max_energy_work_error_j=0., positive_work_j=0., negative_work_j=0.,
             saturation_substeps=0, rejected=rejected, segments=[])
-        cumulative_energy_residual = torch.zeros((num_envs, 1), device=env.device)
+        cumulative_energy_residual = [0.]*num_envs
+        raw_energy_residual = [0.]*num_envs
+        passive_work = [0.]*num_envs
         references = [0., 2., -2., 8., -8., 0., 20., -20., 0.]
         for segment, ref in enumerate(references):
             initial = r.data.joint_vel.torch.clone()
@@ -178,7 +293,12 @@ def fixture(num_envs, device, interface_only=False):
                     metrics['max_impulse_error_nm'] = max(metrics['max_impulse_error_nm'], impulse_error)
                     metrics['max_energy_work_error_j'] = max(metrics['max_energy_work_error_j'],
                         float((delta_energy-work).abs().max()))
-                    cumulative_energy_residual += delta_energy-work
+                    for i in range(num_envs):
+                        ledger = step_energy(float(pre[i, 0]), float(post[i, 0]), float(torque[i, 0]),
+                            env.physics_dt, axis_inertia, armature, rates[i])
+                        cumulative_energy_residual[i] += ledger['residual_j']
+                        raw_energy_residual[i] += ledger['kinetic_delta_j']-ledger['motor_work_j']
+                        passive_work[i] += ledger['passive_work_j']
                 predicted += .001/.0324 * torch.tensor([[Motor().limit(float(.648*(ref-v)), float(v))]
                     for v in predicted.flatten()], device=env.device)
                 analytic_error = max(analytic_error, float((post-predicted).abs().max()))
@@ -190,7 +310,9 @@ def fixture(num_envs, device, interface_only=False):
             row = dict(reference=ref, initial_speed=initial.cpu().tolist(), final_speed=post.cpu().tolist(),
                 tracking_error=float((post-ref).abs().max()), analytic_error=analytic_error)
             metrics['segments'].append(row)
-            metrics['cumulative_energy_work_residual_j'] = cumulative_energy_residual.cpu().tolist()
+            metrics['cumulative_energy_work_residual_j'] = cumulative_energy_residual
+            metrics['raw_energy_work_residual_j'] = raw_energy_residual
+            metrics['passive_work_j'] = passive_work
             save('fixture-result.json', metrics)
             if 0 < segment < 6:
                 assert row['tracking_error'] <= .15 and row['analytic_error'] <= .05, row
@@ -198,8 +320,9 @@ def fixture(num_envs, device, interface_only=False):
         assert metrics['max_energy_work_error_j'] <= .02
         assert metrics['max_buffer_error_nm'] <= 1e-5 and metrics['max_envelope_error_nm'] <= 1e-5
         assert metrics['max_abs_torque_nm'] <= 30.00001 and metrics['max_positive_power_w'] <= 150.001
-        assert metrics['saturation_substeps'] > 0
-        assert float(cumulative_energy_residual.abs().max()) <= .02
+        # Legal closed-loop saturation is analytically unreachable at this Kp.
+        assert metrics['saturation_substeps'] == 0
+        assert max(map(abs, cumulative_energy_residual)) <= .02
         metrics['pass'] = True
         save('fixture-result.json', metrics)
     finally:
@@ -221,10 +344,31 @@ def full_green(num_envs, device):
         native = Path('native-wheel-substeps.jsonl').open('w', buffering=1)
         motor = audit.robot.actuators['wheel_motor']
         original = motor.compute
-        def compute(action, q, dq):
-            reference = action.joint_velocities.clone()
+        pending = {}
+        work_totals = torch.zeros((num_envs, 2), device=env.device, dtype=torch.float64)
+        original_update = audit.robot.update
+        def update(dt):
+            original_update(dt)
+            if pending:
+                pre = pending.pop('dq')
+                torque = pending.pop('torque')
+                post = audit.robot.data.joint_vel.torch[:, audit.wheels].clone()
+                work = torque.double()*(pre.double()+post.double())*.5*dt
+                assert bool(torch.isfinite(torch.cat((pre, post, torque), -1)).all())
+                assert torch.allclose(audit.robot.data.applied_torque.torch[:, audit.wheels], torque,
+                                      atol=1e-5, rtol=0.)
+                work_totals.add_(work)
+                native.write(__import__('json').dumps(dict(kind='post-step', pre_dq=pre.cpu().tolist(),
+                    post_dq=post.cpu().tolist(), applied=torque.cpu().tolist(),
+                    signed_joint_work_j=work.cpu().tolist(), dt=dt))+'\n')
+        audit.robot.update = update
+        def compute(action, joint_pos, joint_vel):
+            q, dq = joint_pos, joint_vel
+            reference = action.joint_velocities.clone() if action.joint_velocities is not None else None
             result = original(action, q, dq)
-            native.write(__import__('json').dumps(dict(reference=reference.cpu().tolist(),
+            pending.update(dq=dq.clone(), torque=motor.applied_effort.clone())
+            native.write(__import__('json').dumps(dict(kind='dispatch',
+                reference=reference.cpu().tolist() if reference is not None else None,
                 q=q.cpu().tolist(), dq=dq.cpu().tolist(), command=motor.computed_effort.cpu().tolist(),
                 applied=motor.applied_effort.cpu().tolist()))+'\n')
             return result
@@ -262,7 +406,9 @@ def full_green(num_envs, device):
                 raise AssertionError('Missing root guard')
             save('interface-result.json', dict(interface=interface, root_guard=root_guard,
                 reset_isolation=reset_isolation, scope='untrained drive/hold diagnostic, not stand acceptance',
-                optimizer_updates=0))
+                optimizer_updates=0, signed_wheel_joint_work_j=work_totals.cpu().tolist(),
+                energy_scope='Loaded wheel relative-joint actuator work. NOT isolated wheel kinetic closure: '
+                    'base/legs/contact/gravity exchange energy; no fitted full-body dissipation.'))
         finally:
             native.close(); audit.close(); env.close(); os.chdir(root)
 
@@ -271,14 +417,14 @@ def main():
     from isaaclab.app import AppLauncher
     parser = argparse.ArgumentParser()
     AppLauncher.add_app_launcher_args(parser)
-    parser.add_argument('--scope', choices=('fixture', 'full', 'interface-unit'), required=True)
+    parser.add_argument('--scope', choices=('fixture', 'full', 'interface-unit', 'fixture-readback', 'coast', 'limiter'), required=True)
     parser.add_argument('--num_envs', type=int, choices=(1, 2), default=2)
     args = parser.parse_args()
     Path('native.pid').write_text(str(os.getpid()))
     from isaaclab_arena.utils.isaaclab_utils.simulation_app import SimulationAppContext
     with SimulationAppContext(args):
-        if args.scope in ('fixture', 'interface-unit'):
-            fixture(args.num_envs, args.device, args.scope == 'interface-unit')
+        if args.scope in ('fixture', 'interface-unit', 'fixture-readback', 'coast', 'limiter'):
+            fixture(args.num_envs, args.device, args.scope == 'interface-unit', args.scope == 'fixture-readback', args.scope == 'coast', args.scope == 'limiter')
         else:
             full_green(args.num_envs, args.device)
 

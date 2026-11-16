@@ -1,0 +1,14 @@
+{
+  "omit-passive": {
+    "exit": 1,
+    "output": "F..\n======================================================================\nFAIL: test_coast_includes_body_damping_and_rotor_energy (test_wheel_fixture_energy.EnergyTests)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/.t3/worktrees/isaac-lab-arena/t3-1e5df657-3acff08aa9e26c7b/tests/test_wheel_fixture_energy.py\", line 13, in test_coast_includes_body_damping_and_rotor_energy\n    self.assertAlmostEqual(result['passive_work_j'], -.396)\nAssertionError: 0.0 != -0.396 within 7 places (0.396 difference)\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=1)\n"
+  },
+  "omit-armature": {
+    "exit": 1,
+    "output": "F..\n======================================================================\nFAIL: test_coast_includes_body_damping_and_rotor_energy (test_wheel_fixture_energy.EnergyTests)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/.t3/worktrees/isaac-lab-arena/t3-1e5df657-3acff08aa9e26c7b/tests/test_wheel_fixture_energy.py\", line 12, in test_coast_includes_body_damping_and_rotor_energy\n    self.assertAlmostEqual(result['kinetic_delta_j'], -.396)\nAssertionError: -0.15840000000000015 != -0.396 within 7 places (0.23759999999999987 difference)\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=1)\n"
+  },
+  "reverse-work": {
+    "exit": 1,
+    "output": ".FF\n======================================================================\nFAIL: test_torque_work_sign_and_timestep (test_wheel_fixture_energy.EnergyTests)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/.t3/worktrees/isaac-lab-arena/t3-1e5df657-3acff08aa9e26c7b/tests/test_wheel_fixture_energy.py\", line 21, in test_torque_work_sign_and_timestep\n    self.assertAlmostEqual(a['motor_work_j'], .5)\nAssertionError: -0.5 != 0.5 within 7 places (1.0 difference)\n\n======================================================================\nFAIL: test_wrong_torque_or_missing_loss_cannot_close (test_wheel_fixture_energy.EnergyTests)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/.t3/worktrees/isaac-lab-arena/t3-1e5df657-3acff08aa9e26c7b/tests/test_wheel_fixture_energy.py\", line 28, in test_wrong_torque_or_missing_loss_cannot_close\n    self.assertGreater(abs(step_energy(0., 1., -2., .5, 1., 0., 0.)['residual_j']), .02)\nAssertionError: 0.0 not greater than 0.02\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=2)\n"
+  }
+}

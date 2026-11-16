@@ -3,8 +3,10 @@
 This is a controller interface, not a trained balance policy or a hardware model.
 Default `make_env()` and `train` still use the original effort actions. Select
 `--wheel_control velocity-v1` only for a separately initialized velocity policy.
-The failed physical bench and missing fullGreen1/2 validation are recorded in
-[the report](../super-board/runs/issue-29-wheel-velocity-v1/REPORT.md).
+The historical v1 physical FAIL is immutable:
+[v1 report](../super-board/runs/issue-29-wheel-velocity-v1/REPORT.md).
+The separate corrected protocol and subsequent evidence are recorded in
+[v2 report](../super-board/runs/issue-29-wheel-velocity-v2/REPORT.md).
 
 The final two of43 normalized actions mean wheel reference speeds, in named
 left/right order, `omega_ref=20*clip(a,-1,1)` rad/s. Nonfinite actions are rejected.
@@ -62,3 +64,35 @@ the inspected Python files separately carry BSD-3-Clause/Isaac Lab copyright.
 Only the speed-reference/torque-regulation idea is used; new controller code
 is independently written. No40rad/s or Flamingo physical parameters are Green
 hardware claims. No simultaneous history/privileged-critic changes.
+
+## Fixed-axle energy accounting (v2 diagnostic protocol)
+
+The original integral ledger omitted body angular damping. Shipped6.2 schema
+110.4.4 fallback is .05000000074505806, linear damping0. Native readback:
+IbodyY=.03240000084042549kg*m², identity principal/COM frame and jointY,
+armature0, drive damping0, static/dynamic/viscous joint friction0.
+Body d is a decay rate (s^-1 in the discrete dynamics), not .05Nm/(rad/s).
+The installed schema labels it dimensionless; the native coast A/B independently
+checks its actual time dependence, without fitting a coefficient.
+
+For this isolated fixed axle only: J=Ibody+armature, D=Ibody*d,
+vbar=(pre+post)/2. The work ledger uses deltaK=.5*J*(post-pre)*(post+pre),
+Wmotor=h*tau*vbar and Wpassive=-h*D*pre*vbar. All totals accumulate in double.
+The residual remains measured; it is never replaced by a fitted loss term.
+This scalar formula does not describe a loaded freebase Green wheel's total
+energy: chassis/legs, gravity and contact exchange work with the wheel.
+
+Native coast: legal initial10rad/s,500x1ms, actual servo effort0. Original
+default fixture ends9.753091812rad/s versus independent prediction9.753093021;
+explicit diagnostic-only damping0 fixture ends10 exactly. The product model
+and controller retain all passive parameters. Corrected tracking ledger residual
+-.000180674J per env<unchanged.02J; this is not exact conservation or a claim
+that all remaining numerical/solver error has been identified.
+
+Protocol separates (1) reachable closed-loop physical tracking/stop/reversal,
+(2) forced native COMPUTE limiter saturation, both signs and overspeed braking,
+(3) analytical unreachable closed-loop saturation under legal bounded states.
+An additional three-step direct-torque fixture tests physical saturation through
+the same final WheelMotor; it is explicitly outside the velocity controller.
+No gain/cap increase or illegal initial speed is needed. Overspeed +/-21 is
+COMPUTE-only evidence. Neither this correction nor a new PASS changes v1 FAIL.
