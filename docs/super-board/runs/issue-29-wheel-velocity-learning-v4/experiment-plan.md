@@ -27,7 +27,7 @@ actor/critic/std/Adam/normalizers/RNG restored. RNG bytes restored exactly, diff
 population draws different tensors/trajectories; no PhysX contact-cache continuation.
 Frozen64 after NEW64/128/final256 or earlier resource-safe final, separate processes.
 Same paired regression predicate as v3: paired differences>=.25s, one-sided sign test
-p<.01 AND (median<.75baseline OR survival loss>=8 OR early-native increase>=8).
+p<=.01 AND at least16paired worsenings AND (median<.75baseline OR survival loss>=8 OR early-native increase>=8).
 Real matched regression stops after inspection; stochastic windows compared only to
 stochastic equal windows, never frozen means. No optional updates beyond256 in this wave.
 
