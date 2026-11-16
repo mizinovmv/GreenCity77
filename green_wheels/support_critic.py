@@ -158,7 +158,7 @@ def verify_native(wrapped, runner, audit, probe=False):
     try:
         assert bool((env.scene.env_origins[:,2] == 0.).all()), 'Flat floor assumption violated'
         from pxr import Usd, UsdGeom, UsdPhysics
-        from isaacsim.core.utils.stage import get_current_stage
+        from isaaclab.sim.utils import get_current_stage
         planes = [prim for prim in Usd.PrimRange(get_current_stage().GetPrimAtPath('/World/Ground'))
                   if prim.GetTypeName() == 'Plane' and prim.HasAPI(UsdPhysics.CollisionAPI)]
         assert len(planes) == 1, 'Expected exactly one physical flat plane'
