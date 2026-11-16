@@ -45,6 +45,8 @@ class EpisodeExposure:
             self.ages[i] += 1
             if (falls[i] or failures[i] or timeouts[i]) and not done[i]:
                 raise ValueError('Failure/timeout without terminal')
+            if (done[i] and not (falls[i] or failures[i] or timeouts[i])) or (failures[i] and timeouts[i]):
+                raise ValueError('Unclassified terminal or native failure with timeout bootstrap')
             if done[i]:
                 row = dict(env=i, control=self.control, duration_s=self.ages[i]*self.dt,
                            fall=bool(falls[i]), native_failure=bool(failures[i]),

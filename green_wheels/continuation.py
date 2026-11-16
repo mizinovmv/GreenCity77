@@ -114,3 +114,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+    raise SystemExit(int((Path(sys.argv[2])/'exit.status').read_text()))

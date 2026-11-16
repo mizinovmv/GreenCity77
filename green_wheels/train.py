@@ -258,6 +258,7 @@ def main():
                 if not args.matched_evaluation:
                     baseline = measure_balance(wrapped, runner, args.seed, 'baseline')
                     save('baseline.json', baseline)
+                env.green_phase = 'train'
                 env.seed(args.seed)
                 wrapped.reset()
                 if args.checkpoint:

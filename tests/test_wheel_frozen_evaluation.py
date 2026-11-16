@@ -15,6 +15,8 @@ class EvaluationTests(unittest.TestCase):
 
     def test_comparable_improvement_is_not_exploration_regression(self):
         from green_wheels.evaluation import compare_frozen
+        from green_wheels.train import duration_regression
+        self.assertTrue(duration_regression([1.065]*64, [.21]*2262))
         before, after = self.report(1.), self.report(1.2)
         self.assertFalse(compare_frozen(before, after)['stop'])
         # Old gate calls .21s stochastic windows regressed against 1.065s mean.
@@ -63,3 +65,10 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(result['censored_s'], [.5, 1.])
         with self.assertRaises(ValueError):
             data.record([False]*2, [False]*2, [False]*2, [False]*2)
+
+    def test_unclassified_terminal_and_failure_timeout_cannot_enter_evaluation(self):
+        from green_wheels.evaluation import EpisodeExposure
+        for flags in (([True], [False], [False], [False]),
+                      ([True], [False], [True], [True])):
+            with self.assertRaises(ValueError):
+                EpisodeExposure(1, 1, .01).record(*flags)
