@@ -159,8 +159,21 @@ inside rolling-constrained WBC; this is architecture inspiration, no Green gain
 transfer. [LimX TRON2](https://github.com/limxdynamics/tron2_rl_lab) separates actor
 proprioception/estimated velocity from privileged critic support/force/mass
 inputs; Lab2.3.1/Sim5.1 code cannot be copied into this pinned3.0/6.2 runtime.
-[Flamingo](https://github.com/jaykorea/Isaac-RL-Two-wheel-Legged-Bot) provides
-history/CaT references, not an accepted Green model or policy.
+[Flamingo pinned develop](https://github.com/jaykorea/Isaac-RL-Two-wheel-Legged-Bot/blob/b5a91c03e6b2f0c59cacd5b27d8e4aa45411527b/lab/flamingo/tasks/manager_based/locomotion/velocity/flamingo_env/velocity_env_cfg.py)
+was supplied by the supervisor after its GitHub/API/source read: develop
+b5a91c03e6b2f0c59cacd5b27d8e4aa45411527b (2026-03-26, flamingo rev3) is newer
+than main d922cce9e07a8877c37e12b2cb39dfdcf34b9d40 (2026-03-09). Use this pinned
+reference for separate stacked actor/critic observations, actor contact/vx and
+critic additional vy/vz/wheel height scan. Its wheel JointVelocityAction scale40
+is a velocity command interface, unlike Green's direct bounded wheel effort;
+40rad/s is NOT a Green hardware limit or a justified scale to copy. Its hip
+position scale.125 and shoulder/leg.25 likewise are model-specific. Custom nested
+IsaacLab modifications preclude blind integration. A future control hypothesis
+is a bounded wheel-speed reference with an explicit low-level torque regulator
+versus direct effort, preserving Green's original20rad/s/30Nm/150W envelope.
+This was not implemented/tested and is not a demonstrated fix; no changes to
+the completed bench or new variant. History/CaT remain reference ideas, not an
+accepted Green model/policy.
 [NVIDIA Colliders](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/latest/dev_guide/rigid_bodies_articulations/collision.html)
 describes cylinder-to-convex approximation controlled by
 SETTING_COLLISION_APPROXIMATE_CYLINDERS, with different margin handling. A USD
