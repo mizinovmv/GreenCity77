@@ -1,1 +1,3 @@
-docs/super-board/runs/issue-29-support-critic-v1/REPORT.md:387: new blank line at EOF.
+PRbase 4293aed4318df3ab82e0c82e5dd1e05d507607ac {'.py': 35, '.sh': 1, '.json': 16} project syntax PASS; new-wave whitespace PASS; inherited full-PR whitespace exit2 unchanged:
+docs/super-board/runs/issue-29-wheel-velocity-learning-v3/cli-exit-mutation.log:8: trailing whitespace.
++AssertionError: 0 != 1 :

@@ -1,0 +1,1 @@
+{"encoding": "JSON preserves exact diagnostic bytes", "stdout": "docs/super-board/runs/issue-29-wheel-velocity-learning-v3/cli-exit-mutation.log:8: trailing whitespace.\n+AssertionError: 0 != 1 : \n"}

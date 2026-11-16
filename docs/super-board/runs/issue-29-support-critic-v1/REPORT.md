@@ -385,3 +385,18 @@ exit0,64updates/1300actualAdam incl20discarded replay. Finalcheckpoint
 iter832/833lifetime/Adam16660; native strictv4resume/initialstate/RNG/firstaction/
 reload/replay proofPASS. Last frozen64 is mandatory and running; no target extension.
 
+Final report formatting check initially found an extra blank line at EOF, exit2;
+receipt whitespace-attempt1.log retained. No simulator/source executable changed.
+The unpublished113ea62 report commit/archive77cb3885... was not sent to mlrig.
+Corrected whitespace and reran full-PR diff/syntax gates before verified archive.
+
+Learned critic diagnostics (synthetic extra0vs1 on fixed observations, no statewrites):
+first-extra-column norm .174040079 at64/.181287244 at128; V difference
+.286741734/.321983337, actor privileged-input error0 at both. New features are
+learned by nativePPO; this model sensitivity is not physical acceptance.
+
+WholePR whitespace check additionally reports inherited trailing whitespace in
+issue-29-wheel-velocity-learning-v3/cli-exit-mutation.log:8 (`AssertionError: 0 != 1 : `).
+The same failure exists at requiredparent e44eb80 against4293aed. Historical failed
+receipt is preserved byte-for-byte. New-wave diff e44eb80->current has no whitespace
+errors. FullPR Python/shell/JSON syntax gates pass; wholePR whitespace is not claimedPASS.
