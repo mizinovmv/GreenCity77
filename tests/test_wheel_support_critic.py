@@ -44,7 +44,7 @@ class SupportCriticTests(unittest.TestCase):
             obs_normalization=True, distribution_cfg={'class_name':'rsl_rl.modules.distribution:GaussianDistribution','init_std':.3})
         critic = MLPModel(obs,{'critic':['critic' if privileged else 'policy']},'critic',1,
             hidden_dims=[128,128],activation='elu',obs_normalization=True)
-        return PPO(actor,critic,device='cpu'),obs
+        return PPO(actor,critic,None,device='cpu'),obs
 
     def parent(self):
         from green_wheels.velocity import training_contract
