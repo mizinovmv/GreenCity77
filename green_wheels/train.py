@@ -8,6 +8,26 @@ from pathlib import Path
 import random
 import time
 
+def velocity_initialization(args):
+    """Admit only the declared fresh velocity baseline; resumes use strict load guards."""
+    if args.wheel_control != 'velocity-v1' or args.checkpoint or args.mode != 'train':
+        return None
+    if (args.actor_transfer or not args.safe_terminal or args.balance_objective != 'legacy'
+            or args.entropy_coef != 0. or args.stage != 'stand'):
+        raise ValueError('Fresh velocity lineage requires legacy-v2 entropy0 safe-terminal stand')
+    return dict(interface='velocity-v1', seed=args.seed,
+                initialization='fresh actor/critic/Adam; no torque transfer',
+                parent_checkpoint_sha256=None, initial_gaussian_std=.3,
+                wheel_reference_std_rad_s=6., initial_servo_effort_std_nm=3.888)
+
+
+def duration_regression(baseline_durations, recent_durations):
+    """One predeclared window; callers require both32/64 windows before stopping."""
+    import statistics
+    return bool(recent_durations and statistics.median(recent_durations)
+                < .5*statistics.median(baseline_durations))
+
+
 def measure_balance(wrapped, runner, seed, phase, stochastic=False, fixed_horizon=False):
     """First episode of every pilot environment on the same training seed, no selection."""
     import torch
@@ -76,7 +96,8 @@ def main():
         raise ValueError('Reward v3 requires unchanged safe-terminal failure contract')
     if args.mode == 'compare' and (not args.checkpoint or not args.comparison_checkpoint or args.num_envs != 8 or not args.safe_terminal or args.stage != 'stand'):
         raise ValueError('Matched diagnostic requires two checkpoints, 8env, stand and safe terminals')
-    if args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
+    initialization = velocity_initialization(args)
+    if initialization is None and args.entropy_coef != .005 and (args.mode not in ('train', 'characterize', 'supported-hip', 'supported-hip-counterfactual') or not args.checkpoint or not args.safe_terminal):
         raise ValueError('Entropy intervention requires explicit trained checkpoint and safe-terminal training')
     if args.native_video:
         args.enable_cameras = True
@@ -102,6 +123,7 @@ def main():
         from .velocity import training_contract
         contract = training_contract(3 if args.balance_objective == 'lateral-v1' else 2 if args.safe_terminal else 1,
                                     args.stage, env.step_dt, args.wheel_control)
+        lineage = initialization
         audit = None
         transitions = None
         mechanics = None
@@ -209,13 +231,20 @@ def main():
                         runner.current_learning_iteration += 1  # upstream saved iter is zero-based
                     env.seed(args.seed)
                     wrapped.reset()  # documented new-episode resume, never restore PhysX contacts
+                if args.checkpoint:
+                    lineage = info.get('lineage')
+                if initialization is not None:
+                    torch.save(dict(algorithm=runner.alg.save(), rng=rng_state()), 'initial-state.pt')
+                    initialization['initial_state_sha256'] = hashlib.sha256(Path('initial-state.pt').read_bytes()).hexdigest()
+                    save('initialization.json', initialization)
                 if args.mode == 'characterize':
                     save('characterization.json', measure_balance(wrapped, runner, args.seed, 'characterization'))
                     result['checkpoint_sha256'] = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
                     result['optimizer_steps'] = 0
                     result['reset_isolation'] = audit.reset_check()
                     return
-                save('baseline.json', measure_balance(wrapped, runner, args.seed, 'baseline'))
+                baseline = measure_balance(wrapped, runner, args.seed, 'baseline')
+                save('baseline.json', baseline)
                 env.seed(args.seed)
                 wrapped.reset()
                 if args.checkpoint:
@@ -245,6 +274,10 @@ def main():
                 before = {k: v.detach().clone() for k, v in runner.alg.actor.named_parameters()}
                 original_update = runner.alg.update
                 updates = [0]
+                midpoint_regressions = []
+                window_start = [0]
+                class PilotRegressionStop(Exception):
+                    pass
                 curve = Path('updates.jsonl').open('w')
                 def measured_update():
                     started = time.monotonic()
@@ -266,6 +299,8 @@ def main():
                         learning_rate=runner.alg.learning_rate, update_wall_s=time.monotonic()-started,
                         episode_age_quantiles=torch.quantile(ages, torch.tensor([.1,.5,.9])).tolist() if ages.numel() else [],
                         native_failures=sum(audit.failure_counts), timeouts=sum(audit.timeouts),
+                        action_entropy=tensor_summary(runner.alg.actor.output_entropy),
+                        gaussian_std=tensor_summary(runner.alg.actor.output_std),
                         normalizer_mean=tensor_summary(runner.alg.actor.obs_normalizer._mean),
                         normalizer_std=tensor_summary(runner.alg.actor.obs_normalizer._std))
                     curve.write(json.dumps({'update': updates[0], 'loss': loss, 'optimizer_steps': optimizer_steps[0],
@@ -274,6 +309,24 @@ def main():
                     print(json.dumps(dict(progress_update=updates[0], samples=sampled['samples'],
                         lr=runner.alg.learning_rate, age_quantiles=measurement['episode_age_quantiles'],
                         failures=measurement['native_failures'], timeouts=measurement['timeouts'])), flush=True)
+                    if initialization is not None and args.iterations == 128 and updates[0] in (32, 64):
+                        import statistics
+                        recent = training_episodes[window_start[0]:]
+                        window_start[0] = len(training_episodes)
+                        baseline_median = statistics.median(row['duration_s'] for row in baseline['episodes'])
+                        recent_median = statistics.median(row['age_s'] for row in recent) if recent else None
+                        regressed = duration_regression([row['duration_s'] for row in baseline['episodes']],
+                                                        [row['age_s'] for row in recent])
+                        midpoint_regressions.append(regressed)
+                        save(f'midpoint-{updates[0]}.json', dict(baseline_median_s=baseline_median,
+                            window_median_s=recent_median, episodes=len(recent), regressed=regressed,
+                            rule='both32/64windows median < half baseline -> stop64'))
+                        previous_iteration = runner.current_learning_iteration
+                        runner.current_learning_iteration = start_iteration + updates[0] - 1
+                        runner.save(f'midpoint-{updates[0]}.pt')
+                        runner.current_learning_iteration = previous_iteration
+                        if len(midpoint_regressions) == 2 and all(midpoint_regressions):
+                            raise PilotRegressionStop('persistent duration regression at32and64')
                     return loss
                 runner.alg.update = measured_update
                 original_save = runner.save
@@ -281,25 +334,38 @@ def main():
                     details = dict(infos or {})
                     details.update(training_contract=contract, rng=rng_state(), optimizer_steps_this_run=optimizer_steps[0],
                         updates_completed_this_run=updates[0], resume_semantics='model/Adam/RNG; new episode on restart',
-                        algorithm_config=algorithm_config, algorithm_resume=algorithm_resume)
+                        algorithm_config=algorithm_config, algorithm_resume=algorithm_resume, lineage=lineage)
                     original_save(path, infos=details)
                 runner.save = recoverable_save
-                runner.learn(num_learning_iterations=args.iterations)
+                start_iteration = runner.current_learning_iteration
+                try:
+                    runner.learn(num_learning_iterations=args.iterations)
+                except PilotRegressionStop as error:
+                    runner.current_learning_iteration = start_iteration + updates[0] - 1
+                    result['predeclared_stop'] = str(error)
                 curve.close()
                 hook.remove()
                 gradient_hook.remove()
                 result['optimizer_steps'] = optimizer_steps[0]
-                result['completed_updates'] = args.iterations
+                result['completed_updates'] = updates[0]
                 learned = dict(runner.alg.actor.named_parameters())
                 result['actor_changed'] = any(not torch.equal(v, learned[k]) for k, v in before.items())
                 assert optimizer_steps[0] > 0 and result['actor_changed']
                 rng = rng_state()
-                runner.save('checkpoint.pt', infos={'rng': rng, 'updates_completed_this_run': args.iterations,
+                runner.save('checkpoint.pt', infos={'rng': rng, 'updates_completed_this_run': updates[0],
                     'optimizer_steps_this_run': optimizer_steps[0],
                     'resume_semantics': 'optimizer/model restart at NEW episode; no PhysX contact-cache continuation'})
+                validate_contract(torch.load('checkpoint.pt', weights_only=False, map_location='cpu')['infos'], contract)
+                result['checkpoint_compatibility'] = True
                 save('after-pilot.json', measure_balance(wrapped, runner, args.seed, 'after-pilot'))
                 result['checkpoint_sha256'] = hashlib.sha256(Path('checkpoint.pt').read_bytes()).hexdigest()
                 result['reset_isolation'] = audit.reset_check()
+                try:
+                    env.scene['robot'].write_root_pose_to_sim_index(root_pose=env.scene['robot'].data.root_pose_w.torch)
+                except RuntimeError:
+                    result['root_write_guard'] = True
+                else:
+                    raise AssertionError('Root write guard absent')
         except Exception as error:
             result['execution_error'] = repr(error)
             raise

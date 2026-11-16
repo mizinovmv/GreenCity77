@@ -1,4 +1,4 @@
-# Green wheel speed reference v1 (opt-in, untrained)
+# Green wheel speed reference v1 (opt-in, separate lineage)
 
 This is a controller interface, not a trained balance policy or a hardware model.
 Default `make_env()` and `train` still use the original effort actions. Select
@@ -15,8 +15,11 @@ critic, rewards, reset/failure conditions, geometry, inertia and physical caps
 are unchanged. A different checkpoint contract is mandatory despite the same
 actor output shape. Torque checkpoints are rejected BEFORE RSL loads any model
 or Adam state; the old reward-only actor transfer also rejects this interface.
-No transfer, wheel-head reinterpretation, pretrained velocity policy or PPO
-training is claimed in this wave.
+The controller-validation waves did not train a policy. The separate
+[learning-v1 report](../super-board/runs/issue-29-wheel-velocity-learning-v1/REPORT.md)
+records fresh seeded velocity actor/critic/Adam initialization, native PPO and
+strict same-interface resume. This is an architecture fork, not a torque-head
+resume or evidence of reliable balance. Prior torque checkpoints stay immutable.
 
 `WheelSpeedAction` writes an articulation **target**, not native q/dq.
 `WheelVelocityMotor.compute()` reads actual joint velocity each1ms physics

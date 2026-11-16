@@ -60,6 +60,10 @@ class LearningAudit:
         motor = self.robot.actuators['wheel_motor']
         self.original_clip = motor._clip_effort
         def checked_clip(effort, speed):
+            if self.env.green_wheel_control == 'velocity-v1':
+                from .velocity import speed_reference, velocity_effort
+                expected_request = velocity_effort(speed_reference(self.env.action_manager.action[:, -2:]), speed)
+                assert torch.allclose(effort, expected_request, atol=1e-5), '1ms servo dispatch mismatch'
             result = self.original_clip(effort, speed)
             # Independent signed scalar contract, vectorized to avoid CPU synchronization per wheel.
             expected = torch.where(effort >= 0,
@@ -127,7 +131,8 @@ class LearningAudit:
         def cpu(value):
             return value.detach().cpu().tolist()
         from .training_metrics import retain_trace
-        if retain_trace(self.controls, self.trace_stride, getattr(self.env, 'green_phase', 'debug')):
+        if retain_trace(self.controls, self.trace_stride, getattr(self.env, 'green_phase', 'debug'),
+                        terminal=bool((fallen | failed | self.env.termination_manager.get_term('timeout')).any())):
             self.trace.write(json.dumps({'phase': getattr(self.env, 'green_phase', 'debug'), 'control': self.controls, 'age': cpu(self.env.episode_length_buf),
                 'root': cpu(r.data.root_state_w.torch), 'gravity': cpu(r.data.projected_gravity_b.torch),
                 'q': cpu(q), 'dq': cpu(r.data.joint_vel.torch), 'torque': cpu(r.data.applied_torque.torch),
