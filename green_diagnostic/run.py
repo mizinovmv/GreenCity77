@@ -14,6 +14,14 @@ def diagnostic_device(num_envs, requested):
     return requested if requested is not None else ("cpu" if num_envs == 1 else "cuda:0")
 
 
+def diagnostic_kit_args(num_envs, kit_args):
+    """Pin the measured single-env setting; preserve explicit Kit overrides."""
+    setting = '--/persistent/physics/numThreads'
+    if num_envs != 1 or any(arg.partition('=')[0] == setting for arg in kit_args.split()):
+        return kit_args
+    return (kit_args + ' ' + setting + '=0').strip()
+
+
 def save(name, value):
     Path(name).write_text(json.dumps(value, indent=2, default=str) + '\n')
 
@@ -118,6 +126,7 @@ def main():
     parser.set_defaults(device=None)
     args = parser.parse_args()
     args.device = diagnostic_device(args.num_envs, args.device)
+    args.kit_args = diagnostic_kit_args(args.num_envs, args.kit_args)
     if not 1 <= args.controls <= 5000:
         raise ValueError('Bounded diagnostic requires 1..5000 controls')
     Path('native.pid').write_text(str(os.getpid()))
@@ -138,6 +147,8 @@ def main():
               'execution_error': None, 'walking_acceptance': False}
     with launch_simulation(cfg, args):
         env = make_env(cfg)
+        import carb.settings
+        report['numThreads'] = carb.settings.get_settings().get('/persistent/physics/numThreads')
         audit = NativePhysicsAudit(env)
         profile = StepProfile()
         try:
