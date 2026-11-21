@@ -149,7 +149,7 @@ def main():
             gait, whole_body = None, None
             if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop') and 'squat' not in case:
                 from green_locomotion.old_wbc import NATIVE_JOINT_MAP
-                from green_locomotion.reference_gait import ReferenceGait, chain_from_urdf
+                from green_locomotion.reference_gait import ReferenceGait, chain_from_urdf, needs_stepping_reference, stride_command
                 from green_locomotion.whole_body import WholeBodyCommand
                 reference = policy.controller.reference()[0]
                 defaults_now = {NATIVE_JOINT_MAP.get(n, n): float(v) for n, v in zip(policy.controller.joint_names, reference)}
@@ -219,8 +219,12 @@ def main():
                         command[name] = start + level * (goal - start)
                     policy.command(command)
                     if gait is not None and active >= 0:
-                        whole_body.apply(joints=gait.step(active * env.step_dt, command['lin_vel_x'], command['lin_vel_y'],
-                                                          command['ang_vel_z'], command.get('root_height')))
+                        joints = gait.step(active * env.step_dt, command['lin_vel_x'], command['lin_vel_y'],
+                                           command['ang_vel_z'], command.get('root_height'))
+                        velocity = None
+                        if needs_stepping_reference(command['lin_vel_x'], command['lin_vel_y'], command['ang_vel_z']):
+                            velocity = {'ang_vel_z': stride_command(command['lin_vel_x'], command['ang_vel_z'])[1]}
+                        whole_body.apply(velocity=velocity, joints=joints)
                     if case['group'] == 'push':
                         if active == 150:
                             force = case['impulse'] / (5 * env.step_dt)

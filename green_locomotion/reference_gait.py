@@ -83,6 +83,13 @@ def needs_stepping_reference(vx, vy, yaw_rate):
     return abs(vy) > .05 or vx < -.05 or (abs(vx) <= .05 and abs(yaw_rate) > .05)
 
 
+def stride_command(vx, yaw_rate):
+    """Compensate measured under-tracking of backward steps and slow turns in place."""
+    backward = 1.15 * vx if vx < 0. else vx
+    slow_turn = 1. + .35 * min(1., max(0., (1. - abs(yaw_rate)) / .5))
+    return backward, yaw_rate * slow_turn
+
+
 class ReferenceGait:
     def __init__(self, chains, default_joints, period=.8, clearance=.05, default_height=.9, inward_limit=.03,
                  height_gain=2.5):
@@ -96,6 +103,7 @@ class ReferenceGait:
     def step(self, time_s, vx=0., vy=0., yaw_rate=0., height=None, dt=.02):
         moving = needs_stepping_reference(vx, vy, yaw_rate)
         self.blend = min(1., self.blend + dt / .4) if moving else max(0., self.blend - dt / .4)
+        stride_vx, stride_yaw = stride_command(vx, yaw_rate)
         drop = self.height_gain * (self.default_height - (self.default_height if height is None else height))
         output = {}
         for side, chain in self.chains.items():
@@ -103,8 +111,8 @@ class ReferenceGait:
             travel, lift = foot_cycle(phase) if self.blend > 0. else (0., 0.)
             half = self.period / 2 * self.blend * travel
             nominal_rotation, nominal_position = self.nominal[side]
-            turn = rotation((0, 0, 1), yaw_rate * half)
-            position = nominal_position + np.array([vx * half, vy * half, drop + self.clearance * self.blend * lift])
+            turn = rotation((0, 0, 1), stride_yaw * half)
+            position = nominal_position + np.array([stride_vx * half, vy * half, drop + self.clearance * self.blend * lift])
             outward = 1. if side == 'left' else -1.
             position[1] = nominal_position[1] + outward * max(outward * (position[1] - nominal_position[1]), -self.inward_limit)
             position[:2] = (turn @ position)[:2]

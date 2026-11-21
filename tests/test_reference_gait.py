@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from green_locomotion.reference_gait import LegChain, ReferenceGait, foot_cycle, needs_stepping_reference
+from green_locomotion.reference_gait import LegChain, ReferenceGait, foot_cycle, needs_stepping_reference, stride_command
 
 
 def leg(side):
@@ -57,6 +57,12 @@ class ReferenceGaitTests(unittest.TestCase):
         self.assertTrue(needs_stepping_reference(-.3, 0., 0.))
         self.assertTrue(needs_stepping_reference(0., .3, 0.))
         self.assertTrue(needs_stepping_reference(0., 0., .5))
+
+    def test_stride_compensation_is_limited_to_back_steps_and_slow_turns(self):
+        self.assertEqual(stride_command(.5, 0.)[0], .5)
+        self.assertAlmostEqual(stride_command(-.3, 0.)[0], -.345)
+        self.assertAlmostEqual(stride_command(0., .5)[1], .675)
+        self.assertAlmostEqual(stride_command(0., -1.)[1], -1.)
 
     def test_lower_height_bends_knees(self):
         gait = ReferenceGait(self.chains, self.default)
