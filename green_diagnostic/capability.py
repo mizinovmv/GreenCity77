@@ -100,6 +100,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--case', choices=sorted(catalog()), required=True)
     parser.add_argument('--profile', choices=('real-v1', 'config'), default='real-v1')
+    parser.add_argument('--seed', type=int, default=SEED)
+    parser.add_argument('--reference', action='store_true', help='Feed coherent generated leg references')
+    parser.add_argument('--urdf', default='/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
@@ -117,14 +120,14 @@ def main():
     cfg.scene.num_envs = 1
     total = WARMUP_CONTROLS + case['controls']
     cfg.episode_length_s = total * .02 + 2
-    cfg.seed = SEED
+    cfg.seed = args.seed
     if case['group'] == 'step':
         import isaaclab.sim as sim
         from isaaclab.assets import AssetBaseCfg
         cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
             spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
-    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': SEED, 'execution_error': None,
+    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)
@@ -139,10 +142,19 @@ def main():
                 inertias = robot.data.body_inertia.torch[:, bodies].clone() * ratio[..., None]
                 robot.set_masses_index(masses=masses + case['payload'], body_ids=bodies, env_ids=env_ids)
                 robot.set_inertias_index(inertias=inertias, body_ids=bodies, env_ids=env_ids)
-            env.reset(env_ids=env_ids, seed=SEED)
+            env.reset(env_ids=env_ids, seed=args.seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             if real:
-                attach_sensor_noise(policy, REAL_PROFILE, SEED)
+                attach_sensor_noise(policy, REAL_PROFILE, args.seed)
+            gait, whole_body = None, None
+            if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop') and 'squat' not in case:
+                from green_locomotion.old_wbc import NATIVE_JOINT_MAP
+                from green_locomotion.reference_gait import ReferenceGait, chain_from_urdf
+                from green_locomotion.whole_body import WholeBodyCommand
+                reference = policy.controller.reference()[0]
+                defaults_now = {NATIVE_JOINT_MAP.get(n, n): float(v) for n, v in zip(policy.controller.joint_names, reference)}
+                gait = ReferenceGait({s: chain_from_urdf(args.urdf, s) for s in ('left', 'right')}, defaults_now)
+                whole_body = WholeBodyCommand(policy)
             mass = float(robot.data.body_mass.torch[0].sum())
             weight = mass * 9.81
             drive = robot.actuators['green_wbc']
@@ -206,6 +218,9 @@ def main():
                     for name, (start, goal) in {**targets, **leg_targets}.items():
                         command[name] = start + level * (goal - start)
                     policy.command(command)
+                    if gait is not None and active >= 0:
+                        whole_body.apply(joints=gait.step(active * env.step_dt, command['lin_vel_x'], command['lin_vel_y'],
+                                                          command['ang_vel_z'], command.get('root_height')))
                     if case['group'] == 'push':
                         if active == 150:
                             force = case['impulse'] / (5 * env.step_dt)
@@ -265,7 +280,7 @@ def main():
             completed = status in ('completed', 'crossed')
             label, reasons = verdict(completed, status == 'fall', tracking, max(use_torque.values()), max(use_speed.values()),
                                      float(hits.max()), max(thermal.values()), summary['mechanical_power_w']['max'])
-            report.update(verdict=label, reasons=reasons, status=status, controls=step + 1, mass_kg=mass, tracking=tracking,
+            report.update(reference_ik_error_m=None if gait is None else gait.max_ik_error, verdict=label, reasons=reasons, status=status, controls=step + 1, mass_kg=mass, tracking=tracking,
                           max_tilt_rad=row['max_tilt_rad'], min_height_m=row['min_height_m'],
                           torque_use=max(use_torque.values()), torque_joint=max(use_torque, key=use_torque.get),
                           speed_use=max(use_speed.values()), speed_joint=max(use_speed, key=use_speed.get),
