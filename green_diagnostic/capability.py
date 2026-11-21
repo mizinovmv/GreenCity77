@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from green_locomotion.actuator_profile import attach_sensor_noise, enable_profile, load_profile
+from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
 from .measure import WARMUP_CONTROLS, JointMeter, stats
 
@@ -101,6 +102,7 @@ def main():
     parser.add_argument('--case', choices=sorted(catalog()), required=True)
     parser.add_argument('--profile', choices=('real-v1', 'config'), default='real-v1')
     parser.add_argument('--seed', type=int, default=SEED)
+    parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
     parser.add_argument('--reference', action='store_true', help='Feed coherent generated leg references')
     parser.add_argument('--urdf', default='/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf')
     add_launcher_args(parser)
@@ -112,12 +114,14 @@ def main():
     import green_locomotion.wbc_task as wbc_task
     real = args.profile == 'real-v1'
     if real:
-        enable_profile(wbc_task, args.profile)
+        enable_profile(wbc_task, args.profile, load_sim_profile(args.sim_profile)['dt'])
     from green_locomotion.wbc_policy import NativeGreenWBC
     import torch
     import warp as wp
     cfg = wbc_task.GreenWBCCfg()
     cfg.scene.num_envs = 1
+    if args.sim_profile != 'reference':
+        apply_sim_profile(cfg, args.sim_profile)
     total = WARMUP_CONTROLS + case['controls']
     cfg.episode_length_s = total * .02 + 2
     cfg.seed = args.seed
@@ -127,7 +131,7 @@ def main():
         cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
             spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
-    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'execution_error': None,
+    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)

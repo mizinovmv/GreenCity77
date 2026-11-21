@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .sim_profile import delay_steps
+
 PROFILE_PATH = Path(__file__).resolve().parents[1] / 'configs' / 'green_actuator_profiles.json'
 
 
@@ -32,7 +34,7 @@ def clip_torque_speed(effort, velocity, peak, no_load, full_torque_fraction, xp)
     return xp.minimum(xp.maximum(effort, -limit), limit)
 
 
-def enable_profile(wbc_task, name):
+def enable_profile(wbc_task, name, dt=.001):
     """Install a profile before the environment is built."""
     import torch
     import green_locomotion.wbc_dynamics as dynamics
@@ -42,7 +44,7 @@ def enable_profile(wbc_task, name):
     original_parameters = wbc_task.parameters
     wbc_task.parameters = lambda joint, config: rpm_limits(original_parameters(joint, config))
     original_compute = dynamics.GreenFrictionPD.compute
-    delay = profile['action_delay_steps']
+    delay = delay_steps(profile['action_delay_steps'], dt)
     fraction = profile['full_torque_speed_fraction']
 
     def compute(self, control_action, joint_pos, joint_vel):
