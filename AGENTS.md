@@ -39,7 +39,8 @@ workers must not restore the old object set while that PR is pending.
 
 Project: https://github.com/users/mizinovmv/projects/5
 Configuration: `.claude/super-board/configs/isaac-arena.json`.
-Use the installed super-board skills for orchestration, Build, QA and Review.
+Super-board skills and role profiles live in `mizinovmv/mmv-team`; this repository
+does not vendor them. Use them for orchestration, Build, QA and Review.
 The supervising session coordinates work; workers implement product changes.
 Use T3 delegate_task with isolation worktree for separate issue checkouts;
 use native agents for shared-checkout tasks. Do not launch agent CLIs.
