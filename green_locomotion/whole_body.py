@@ -8,6 +8,25 @@ VELOCITY_BOUNDS = {'lin_vel_x': (-1.5, 1.5), 'lin_vel_y': (-1., 1.), 'lin_vel_z'
 POSE_BOUNDS = {'root_height': (.6, 1.), 'roll': (-.5, .5), 'pitch': (-.5, .5), 'yaw': (-3.14, 3.14)}
 
 
+def attach_direct_targets(policy, measure, integral_gain=.1, bias_limit=.1):
+    """Let selected leader joints follow targets, with a bounded bias against friction and gravity sag."""
+    targets, bias = {}, {}
+    base_action = policy.action
+
+    def action(env):
+        output = base_action(env)
+        for name in set(bias) - set(targets):
+            del bias[name]
+        for name, value in targets.items():
+            bias[name] = float(np.clip(bias.get(name, 0.) + integral_gain * (value - measure(name)), -bias_limit, bias_limit))
+            low, high = policy.limits[0, policy.leaders.index(name)]
+            output[:, policy.leaders.index(name)] = float(np.clip(value + bias[name], low, high))
+        return output
+
+    policy.action = action
+    return targets
+
+
 class WholeBodyCommand:
     def __init__(self, policy):
         self.policy = policy

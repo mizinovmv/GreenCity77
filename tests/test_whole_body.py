@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 
 from green_locomotion.actuator_profile import clip_torque_speed, load_profile, rpm_limits
-from green_locomotion.whole_body import WholeBodyCommand
+from green_locomotion.whole_body import WholeBodyCommand, attach_direct_targets
 
 
 class FakeController:
@@ -67,6 +67,27 @@ class WholeBodyCommandTests(unittest.TestCase):
                 self.command.apply(velocity={'lin_vel_x': .1, **kwargs.get('velocity', {})}, pose=kwargs.get('pose'),
                                    joints=kwargs.get('joints'))
         self.assertEqual(self.policy.calls, [])
+
+
+class DirectTargetTests(unittest.TestCase):
+    def policy(self):
+        return SimpleNamespace(leaders=['a', 'b'], limits=np.array([[[-1., 1.], [-1., 1.]]]), action=lambda env: np.array([[1., 2.]]))
+
+    def test_only_selected_joints_are_overridden_and_released(self):
+        policy = self.policy()
+        targets = attach_direct_targets(policy, lambda name: .5)
+        targets['b'] = .5
+        np.testing.assert_allclose(policy.action(None), [[1., .5]])
+        targets.clear()
+        np.testing.assert_allclose(policy.action(None), [[1., 2.]])
+
+    def test_bias_grows_against_steady_error_inside_limits(self):
+        policy = self.policy()
+        targets = attach_direct_targets(policy, lambda name: .4)
+        targets['b'] = .5
+        values = [policy.action(None)[0, 1] for _ in range(200)]
+        self.assertGreater(values[1], values[0])
+        self.assertAlmostEqual(values[-1], .6)
 
 
 class ActuatorProfileTests(unittest.TestCase):
