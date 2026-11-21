@@ -151,7 +151,7 @@ def main():
             if real:
                 attach_sensor_noise(policy, REAL_PROFILE, args.seed)
             gait, whole_body = None, None
-            if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop') and 'squat' not in case:
+            if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop', 'pitch', 'roll'):
                 from green_locomotion.old_wbc import NATIVE_JOINT_MAP
                 from green_locomotion.reference_gait import ReferenceGait, chain_from_urdf, needs_stepping_reference, stride_command
                 from green_locomotion.whole_body import WholeBodyCommand
@@ -196,6 +196,13 @@ def main():
                         name = f'{side}_{suffix}_joint'
                         start = float(defaults[name])
                         leg_targets[name] = (start, start + gain * case['squat'])
+            if gait is not None:
+                leg_targets = {}
+            direct_targets, direct_goals = None, {}
+            if args.reference and case['channel'] == 'joint' and case['joint'] != 'fingers':
+                from green_locomotion.whole_body import attach_direct_targets
+                direct_targets = attach_direct_targets(policy, lambda n: float(robot.data.joint_pos.torch[0, robot.joint_names.index(n)]))
+                direct_goals = {n: v for n, v in targets.items() if n in policy.native_names}
             torso = robot.body_names.index('torso')
             sensor = env.scene.sensors['contact_forces']
             feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
@@ -222,9 +229,18 @@ def main():
                     for name, (start, goal) in {**targets, **leg_targets}.items():
                         command[name] = start + level * (goal - start)
                     policy.command(command)
+                    if direct_targets is not None:
+                        direct_targets.clear()
+                        if level > 0.:
+                            direct_targets.update({n: start + level * (goal - start) for n, (start, goal) in direct_goals.items()})
+                    if gait is not None and active == 0:
+                        neutral = robot.data.projected_gravity_b.torch[0].cpu().numpy()
+                        neutral_tilt = (float(np.arctan2(-neutral[1], -neutral[2])), float(np.arcsin(np.clip(neutral[0], -1., 1.))))
                     if gait is not None and active >= 0:
                         joints = gait.step(active * env.step_dt, command['lin_vel_x'], command['lin_vel_y'],
-                                           command['ang_vel_z'], command.get('root_height'))
+                                           command['ang_vel_z'], command.get('root_height'),
+                                           roll=command.get('roll', 0.) - level * neutral_tilt[0] if 'roll' in case else 0.,
+                                           pitch=command.get('pitch', 0.) - level * neutral_tilt[1] if 'pitch' in case else 0.)
                         velocity = None
                         if needs_stepping_reference(command['lin_vel_x'], command['lin_vel_y'], command['ang_vel_z']):
                             velocity = {'ang_vel_z': stride_command(command['lin_vel_x'], command['ang_vel_z'])[1]}

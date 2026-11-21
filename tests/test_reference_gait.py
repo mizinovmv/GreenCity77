@@ -64,6 +64,15 @@ class ReferenceGaitTests(unittest.TestCase):
         self.assertAlmostEqual(stride_command(0., .5)[1], .675)
         self.assertAlmostEqual(stride_command(0., -1.)[1], -1.)
 
+    def test_lean_keeps_the_feet_flat_in_the_world(self):
+        gait = ReferenceGait(self.chains, self.default)
+        output = gait.step(0., pitch=.2, roll=.05)
+        self.assertLess(gait.max_ik_error, .01)
+        rotation_now = self.chains['left'].fk(np.array([output[n] for n in self.chains['left'].names]))[0]
+        nominal = self.chains['left'].fk(np.array([self.default[n] for n in self.chains['left'].names]))[0]
+        from green_locomotion.reference_gait import rpy_matrix
+        np.testing.assert_allclose(rpy_matrix(.06, .24, 0.) @ rotation_now, nominal, atol=.02)
+
     def test_lower_height_bends_knees(self):
         gait = ReferenceGait(self.chains, self.default)
         self.assertGreater(gait.step(0., height=.75)['left_knee_pitch_joint'], self.default['left_knee_pitch_joint'] + .1)

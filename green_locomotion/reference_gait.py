@@ -4,6 +4,8 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+LEAN_SHIFT_M = .2
+LEAN_GAIN = 1.2
 LEG_JOINTS = ('hip_pitch', 'hip_roll', 'hip_yaw', 'knee_pitch', 'ankle_pitch', 'ankle_roll')
 
 
@@ -100,7 +102,7 @@ class ReferenceGait:
         self.nominal = {side: chain.fk(self.default[side])[:2] for side, chain in chains.items()}
         self.max_ik_error = 0.
 
-    def step(self, time_s, vx=0., vy=0., yaw_rate=0., height=None, dt=.02):
+    def step(self, time_s, vx=0., vy=0., yaw_rate=0., height=None, dt=.02, roll=0., pitch=0.):
         moving = needs_stepping_reference(vx, vy, yaw_rate)
         self.blend = min(1., self.blend + dt / .4) if moving else max(0., self.blend - dt / .4)
         stride_vx, stride_yaw = stride_command(vx, yaw_rate)
@@ -116,7 +118,10 @@ class ReferenceGait:
             outward = 1. if side == 'left' else -1.
             position[1] = nominal_position[1] + outward * max(outward * (position[1] - nominal_position[1]), -self.inward_limit)
             position[:2] = (turn @ position)[:2]
-            solved, error = chain.ik(self.solution[side], turn @ nominal_rotation, position)
+            lean_roll, lean_pitch = LEAN_GAIN * roll, LEAN_GAIN * pitch
+            tilt = rpy_matrix(lean_roll, lean_pitch, 0.)
+            position = tilt.T @ (position + np.array([LEAN_SHIFT_M * math.sin(lean_pitch), -LEAN_SHIFT_M * math.sin(lean_roll), 0.]))
+            solved, error = chain.ik(self.solution[side], tilt.T @ turn @ nominal_rotation, position)
             self.solution[side], self.max_ik_error = solved, max(self.max_ik_error, error)
             output.update(zip(chain.names, solved.tolist()))
         return output
