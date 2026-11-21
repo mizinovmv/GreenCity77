@@ -1,6 +1,6 @@
 import unittest
 
-from green_diagnostic.capability import catalog, ramp, verdict
+from green_diagnostic.capability import catalog, extended_catalog, ramp, verdict
 
 
 class GreenCapabilityTests(unittest.TestCase):
@@ -10,6 +10,13 @@ class GreenCapabilityTests(unittest.TestCase):
         self.assertEqual(len(cases), 99)
         self.assertEqual({name: groups.count(name) for name in set(groups)},
                          {'locomotion': 15, 'upper_body': 40, 'hands': 2, 'posture': 15, 'payload': 10, 'push': 12, 'step': 5})
+
+    def test_extended_catalog_covers_arm_loads_and_push_phases(self):
+        cases = extended_catalog()
+        groups = [case['group'] for case in cases.values()]
+        self.assertEqual((groups.count('arm_payload'), groups.count('push_phase')), (8, 96))
+        self.assertEqual({case['push_at'] for case in cases.values() if case['group'] == 'push_phase'}, {150 + 5 * n for n in range(8)})
+        self.assertFalse(set(cases) & set(catalog()))
 
     def test_ramp_rises_holds_and_returns(self):
         self.assertEqual([ramp(t, 350) for t in (-1, 0, 75, 224, 300)], [0., 0., 1., 1., 0.])
