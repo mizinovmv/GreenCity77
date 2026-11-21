@@ -37,7 +37,7 @@ workers must not restore the old object set while that PR is pending.
 
 ## Super Board
 
-Project: https://github.com/users/mizinovmv/projects/5
+Project: https://github.com/users/mizinovmv/projects/7
 Configuration: `.claude/super-board/configs/isaac-arena.json`.
 Super-board skills and role profiles live in `mizinovmv/mmv-team`; this repository
 does not vendor them. Use them for orchestration, Build, QA and Review.
