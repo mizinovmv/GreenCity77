@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from green_locomotion.reference_gait import LegChain, ReferenceGait, foot_cycle, needs_stepping_reference, stride_command
+from green_locomotion.reference_gait import LegChain, ReferenceGait, foot_cycle, height_drop, needs_stepping_reference, stride_command
 
 
 def leg(side):
@@ -72,6 +72,11 @@ class ReferenceGaitTests(unittest.TestCase):
         nominal = self.chains['left'].fk(np.array([self.default[n] for n in self.chains['left'].names]))[0]
         from green_locomotion.reference_gait import rpy_matrix
         np.testing.assert_allclose(rpy_matrix(.06, .24, 0.) @ rotation_now, nominal, atol=.02)
+
+    def test_height_compensation_tapers_for_small_moves(self):
+        self.assertEqual(height_drop(0., 2.5), 0.)
+        self.assertAlmostEqual(height_drop(.02, 2.5), .032)
+        self.assertAlmostEqual(height_drop(.1, 2.5), .25)
 
     def test_lower_height_bends_knees(self):
         gait = ReferenceGait(self.chains, self.default)

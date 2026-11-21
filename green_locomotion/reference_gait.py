@@ -85,6 +85,11 @@ def needs_stepping_reference(vx, vy, yaw_rate):
     return abs(vy) > .05 or vx < -.05 or (abs(vx) <= .05 and abs(yaw_rate) > .05)
 
 
+def height_drop(requested, full_gain, taper_m=.05):
+    """Small pelvis moves need less compensation than deep squats."""
+    return requested * (1. + (full_gain - 1.) * min(1., abs(requested) / taper_m))
+
+
 def stride_command(vx, yaw_rate):
     """Compensate measured under-tracking of backward steps and slow turns in place."""
     backward = 1.15 * vx if vx < 0. else vx
@@ -106,7 +111,7 @@ class ReferenceGait:
         moving = needs_stepping_reference(vx, vy, yaw_rate)
         self.blend = min(1., self.blend + dt / .4) if moving else max(0., self.blend - dt / .4)
         stride_vx, stride_yaw = stride_command(vx, yaw_rate)
-        drop = self.height_gain * (self.default_height - (self.default_height if height is None else height))
+        drop = height_drop(self.default_height - (self.default_height if height is None else height), self.height_gain)
         output = {}
         for side, chain in self.chains.items():
             phase = time_s / self.period + (0. if side == 'left' else .5)
