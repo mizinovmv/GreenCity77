@@ -21,7 +21,7 @@ one() {
   run="$GREEN_RUN_ROOT/$1"
   mkdir -p "$run"
   (cd "$run" && timeout --signal=TERM --kill-after=15s 420s "$RUNTIME/.venv/bin/python" -u -m green_diagnostic.capability \
-    --case "$1" --profile "$PROFILE" --visualizer none --device cpu > run.log 2>&1)
+    --case "$1" --profile "$PROFILE" ${GREEN_CAPABILITY_ARGS:-} --visualizer none --device cpu > run.log 2>&1)
   printf '%s\n' "$?" > "$run/exit.status"
 }
 export -f one
