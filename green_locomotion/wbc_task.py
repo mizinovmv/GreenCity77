@@ -29,13 +29,16 @@ def make_env(cfg):
     from isaaclab.envs import ManagerBasedRLEnv
     load_handoff()
     from green_arena.embodiment import GreenChallengeEmbodiment
-    if cfg.scene.num_envs not in (1, 2, 100):
-        raise ValueError('WBC diagnostic supports exactly 1, 2 or 100 environments')
+    if cfg.scene.num_envs not in (1, 2, 100, 512, 1024, 2048):
+        raise ValueError('WBC supports 1, 2, 100, 512, 1024 or 2048 environments')
     config, infer, _ = load_frozen(os.environ['GREEN_WBC_FREEZE'])
     controller = GreenWBC(config, infer, cfg.scene.num_envs)
     embodiment = GreenChallengeEmbodiment()
     robot = cfg.scene.robot = embodiment.scene_config.robot
     robot.init_state.pos = (0., 0., .905)
+    if hasattr(cfg, 'green_solver_iterations'):
+        props = robot.spawn.articulation_props
+        props.solver_position_iteration_count, props.solver_velocity_iteration_count = cfg.green_solver_iterations
     leaders = embodiment.action_config.joints.joint_names
     source = embodiment.source
     profiles = {name: parameters(next((p for p, n in NATIVE_JOINT_MAP.items() if n == name), name), config)
@@ -57,5 +60,5 @@ def make_env(cfg):
     env = ManagerBasedRLEnv(cfg=cfg)
     native = env.scene['robot']
     assert (native.num_bodies, native.num_joints, env.action_manager.total_action_dim) == (106, 53, 41)
-    assert not native.is_fixed_base and env.step_dt == controller.period == .02 and cfg.sim.dt == .001
+    assert not native.is_fixed_base and env.step_dt == controller.period == .02 and cfg.sim.dt in (.001, .002, .005)
     return env
