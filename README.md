@@ -43,6 +43,6 @@ policy ходьбы и манипуляции; случайные действи
 подтверждают выполнение задачи.
 
 Работа ведётся через [GitHub Project](https://github.com/users/mizinovmv/projects/5)
-по установленному super-board: Build → QA → Review → Done.
+по super-board из `mmv-team`: Build → QA → Review → Done.
 
 Текущая спецификация после перехода на готовые SimReady-ассеты: [docs/task-spec.md](docs/task-spec.md). Она заменяет прежний набор предметов; PR сцены обновляет исполняемую конфигурацию.
