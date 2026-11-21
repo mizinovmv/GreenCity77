@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "description": "GreenChallenge: factory walk 10m and collect four objects",
+  "description": "GreenChallenge in Isaac Lab-Arena",
   "project": {
     "owner": "mizinovmv",
-    "number": 5,
+    "number": 7,
     "title": "Isaac_lab_arena"
   },
   "host": "codex",
@@ -45,7 +45,8 @@
   "verify_commands": [
     "bash -n scripts/setup_mlrig.sh",
     "python3 -m py_compile scripts/prepare_green_robot.py",
-    "python3 -m json.tool configs/green_factory_collect.json > /dev/null"
+    "python3 -m json.tool configs/green_runtime.json > /dev/null",
+    "python3 -m pytest -q tests"
   ],
   "max_workers": 3,
   "model_tier": "medium",
