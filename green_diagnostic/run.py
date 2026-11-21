@@ -5,7 +5,13 @@ import os
 from pathlib import Path
 import time
 import numpy as np
+from .profiling import StepProfile, attach
 from .evidence import batch_result, compare_neighbors, separated_envelopes
+
+
+def diagnostic_device(num_envs, requested):
+    """Small articulations avoid the measured GPU solver latency; explicit devices win."""
+    return requested if requested is not None else ("cpu" if num_envs == 1 else "cuda:0")
 
 
 def save(name, value):
@@ -106,9 +112,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--num_envs', type=int, choices=(1, 2, 100), default=2)
     parser.add_argument('--controls', type=int, default=1400)
+    parser.add_argument('--profile', action='store_true', help='Attribute host time after 100 warmup controls')
     parser.add_argument('--native_video', action='store_true')
     add_launcher_args(parser)
+    parser.set_defaults(device=None)
     args = parser.parse_args()
+    args.device = diagnostic_device(args.num_envs, args.device)
     if not 1 <= args.controls <= 5000:
         raise ValueError('Bounded diagnostic requires 1..5000 controls')
     Path('native.pid').write_text(str(os.getpid()))
@@ -130,6 +139,7 @@ def main():
     with launch_simulation(cfg, args):
         env = make_env(cfg)
         audit = NativePhysicsAudit(env)
+        profile = StepProfile()
         try:
             for i in range(env.num_envs):
                 env.reset(env_ids=torch.tensor([i], device=env.device), seed=(17, 43, 91)[i % 3])
@@ -148,10 +158,19 @@ def main():
             methods = guard_root(robot)
             sensor = env.scene.sensors['contact_forces']
             feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
+            if args.profile:
+                attach(profile, env, policy, audit)
+            measured_start = None
             started = time.monotonic()
             target_active = np.zeros(env.num_envs, dtype=np.int64)
             with Path('trace.jsonl').open('w') as trace, torch.inference_mode():
                 for step in range(args.controls):
+                    if step == 100:
+                        if env.device.startswith("cuda"):
+                            torch.cuda.synchronize(env.device)
+                        measured_start = time.monotonic()
+                        if args.profile:
+                            profile.start()
                     # Two seconds stabilization uses active WBC, never zero joint actions.
                     policy.command({'lin_vel_x': .5 if step >= 100 else 0.})
                     action = policy.action(env)
@@ -160,16 +179,17 @@ def main():
                     rows = [r.report() for r in env.green_forward_runs]
                     forces = sensor.data.net_normal_forces_w_history.torch[:, :, feet].norm(dim=-1).amax(1)
                     audit.counts += (forces.amax(1) > 5.).cpu().numpy()
-                    trace.write(json.dumps({'control': step + 1, 'clock': env.common_step_counter,
-                        'episode_counts': env.episode_length_buf.cpu().tolist(),
-                        'root_pose': robot.data.root_pose_w.torch.cpu().tolist(),
-                        'root_velocity': robot.data.root_vel_w.torch.cpu().tolist(),
-                        'feet_normal_N': forces.cpu().tolist(),
-                        'outcomes': [{k: v for k, v in row.items() if k != 'step_events'} for row in rows],
-                        'targets': action.cpu().tolist(), 'wbc_actions': policy.controller.actions.tolist(),
-                        'supported_controls': audit.counts.tolist(),
-                        'separation_substeps': audit.substeps, 'envelope_lower': audit.lower.tolist(),
-                        'envelope_upper': audit.upper.tolist(), 'all_substeps_disjoint': not audit.cross}) + '\n')
+                    with profile.section('trace'):
+                        trace.write(json.dumps({'control': step + 1, 'clock': env.common_step_counter,
+                            'episode_counts': env.episode_length_buf.cpu().tolist(),
+                            'root_pose': robot.data.root_pose_w.torch.cpu().tolist(),
+                            'root_velocity': robot.data.root_vel_w.torch.cpu().tolist(),
+                            'feet_normal_N': forces.cpu().tolist(),
+                            'outcomes': [{k: v for k, v in row.items() if k != 'step_events'} for row in rows],
+                            'targets': action.cpu().tolist(), 'wbc_actions': policy.controller.actions.tolist(),
+                            'supported_controls': audit.counts.tolist(),
+                            'separation_substeps': audit.substeps, 'envelope_lower': audit.lower.tolist(),
+                            'envelope_upper': audit.upper.tolist(), 'all_substeps_disjoint': not audit.cross}) + '\n')
                     if bool((terminated | truncated).any()):
                         raise RuntimeError('Unexpected automatic reset')
                     if not env.green_forward_state_finite or audit.cross:
@@ -182,13 +202,23 @@ def main():
                         break
                     if all(r['walking_success'] for r in rows):
                         break
-            elapsed = time.monotonic() - started
+            if env.device.startswith("cuda"):
+                torch.cuda.synchronize(env.device)
+            measured_end = time.monotonic()
+            save("step-profile.json", profile.finish(step + 1 - 100, env.step_dt))
+            if measured_start is not None:
+                wall = measured_end - measured_start
+                report["steady_state"] = {"controls": step + 1 - 100, "wall_seconds": wall,
+                    "simulation_seconds": (step + 1 - 100) * env.step_dt,
+                    "real_time_factor": (step + 1 - 100) * env.step_dt / wall}
+            elapsed = measured_end - started
             report.update(batch_result(rows, env.num_envs))
             report['final_root_pose'] = robot.data.root_pose_w.torch.cpu().tolist()
             report.update(controls=step + 1, simulation_seconds=(step + 1) * env.step_dt,
                           wall_seconds=elapsed, env_controls_per_second=(step + 1) * env.num_envs / elapsed,
                           active_wbc_controls=target_active.tolist(), root_write_guards=list(methods),
-                          peak_torch_vram_bytes=torch.cuda.max_memory_allocated())
+                          peak_torch_vram_bytes=(torch.cuda.max_memory_allocated(env.device)
+                              if env.device.startswith("cuda") else 0))
             # Audit after outcomes are frozen: a reset is never part of reaching ten metres.
             report['contact_coverage_pass'] = bool((audit.counts > 0).all()) and not audit.cross
             report['selected_reset_pass'] = reset_audit(env, policy, methods)['pass']
@@ -201,6 +231,7 @@ def main():
         finally:
             report['physics_audit'] = audit.report()
             save('result.json', report)
+            profile.close()
             audit.close()
             env.close()
 

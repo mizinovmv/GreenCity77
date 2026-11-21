@@ -29,3 +29,12 @@ class DiagnosticBehavior(unittest.TestCase):
         self.assertTrue(separated_envelopes([[0, 0, 0], [3, 0, 0]], [[1, 1, 1], [4, 1, 1]]))
         self.assertFalse(separated_envelopes([[0, 0, 0], [1, 0, 0]], [[1, 1, 1], [2, 1, 1]]))
         self.assertFalse(separated_envelopes([[float('nan'), 0, 0]], [[1, 1, 1]]))
+
+
+def test_single_environment_defaults_to_cpu_but_preserves_explicit_device():
+    from green_diagnostic.run import diagnostic_device
+    assert diagnostic_device(1, None) == 'cpu'
+    assert diagnostic_device(2, None) == 'cuda:0'
+    assert diagnostic_device(100, None) == 'cuda:0'
+    assert diagnostic_device(1, 'cuda:0') == 'cuda:0'
+    assert diagnostic_device(100, 'cpu') == 'cpu'

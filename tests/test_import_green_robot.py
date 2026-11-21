@@ -26,7 +26,11 @@ class ImportCommandTests(unittest.TestCase):
             source.write_text('<robot name="substitute"/>')
             result = self.run_import(source, output)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('URDF SHA256 mismatch', result.stderr)
+            # A sandbox may place .git above its entire temporary directory.
+            # The destination guard then correctly rejects before reading the URDF.
+            inside_git = any((parent / '.git').exists() for parent in output.parents)
+            expected = 'USD output must stay outside Git' if inside_git else 'URDF SHA256 mismatch'
+            self.assertIn(expected, result.stderr)
             self.assertFalse(output.exists())
             self.assertEqual(source.read_text(), '<robot name="substitute"/>')
 
