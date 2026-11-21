@@ -1,0 +1,325 @@
+"""Whole-body capability matrix for Green under a conservative simulation actuator profile."""
+import argparse
+from collections import deque
+import json
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+
+from .measure import WARMUP_CONTROLS, JointMeter, rpm_limits, stats
+
+SEED = 17
+ACTION_DELAY_STEPS = 8        # assumption: 8 ms sensing, compute and bus latency
+FULL_TORQUE_SPEED_FRACTION = .6  # assumption: full torque to 60% of no-load speed
+NOISE = {'dof_pos': .002, 'dof_vel': .05, 'base_ang_vel': .02, 'projected_gravity': .01}  # assumption
+CONTINUOUS_TORQUE_FRACTION = .4  # assumption: RMS above this share of peak risks overheating
+BUS_POWER_LIMIT_W = 2400.     # assumption: 48 V bus at 50 A
+RAMP, HOLD = 75, 150
+LEG_LINK_M, KNEE_DEFAULT = .42, .299
+STEP_FRONT_X = 1.5
+JOINT_GROUPS = ('shoulder_pitch', 'shoulder_roll', 'shoulder_yaw', 'elbow_pitch', 'elbow_yaw',
+                'wrist_pitch', 'wrist_roll', 'torso_yaw', 'neck_yaw', 'neck_pitch')
+
+
+def catalog():
+    cases = {}
+    def add(name, group, **spec):
+        cases[name] = dict(group=group, vx=0., vy=0., wz=0., controls=350, **spec)
+    for speed in (.25, .5, .75, .9, 1.2):
+        add(f'walk-{speed}', 'locomotion', channel='vx', vx_cmd=speed)
+    add('walk-back-0.3', 'locomotion', channel='vx', vx_cmd=-.3)
+    add('side-left-0.3', 'locomotion', channel='vy', vy_cmd=.3)
+    add('side-right-0.3', 'locomotion', channel='vy', vy_cmd=-.3)
+    add('arc-left', 'locomotion', channel='wz', vx_cmd=.5, wz_cmd=.5)
+    add('arc-right', 'locomotion', channel='wz', vx_cmd=.5, wz_cmd=-.5)
+    for rate in (.5, 1.):
+        add(f'spin-left-{rate}', 'locomotion', channel='wz', wz_cmd=rate)
+        add(f'spin-right-{rate}', 'locomotion', channel='wz', wz_cmd=-rate)
+    add('stop-0.9', 'locomotion', channel='stop', vx_cmd=.9, stop_at=200)
+    for joint in JOINT_GROUPS:
+        for sign, label in ((1, 'pos'), (-1, 'neg')):
+            for base, speed in (('stand', 0.), ('walk', .5)):
+                add(f'{joint}-{label}-{base}', 'upper_body', channel='joint', joint=joint, sign=sign, vx_cmd=speed)
+    add('hands-close-stand', 'hands', channel='joint', joint='fingers', sign=1, vx_cmd=0.)
+    add('hands-close-walk', 'hands', channel='joint', joint='fingers', sign=1, vx_cmd=.5)
+    for height in (.85, .8, .75, .7, .65):
+        add(f'height-{height}', 'posture', channel='height', root_height=height)
+    for bend in (.2, .4, .6, .8):
+        height = .9 - 2 * LEG_LINK_M * (math.cos(KNEE_DEFAULT / 2) - math.cos((KNEE_DEFAULT + bend) / 2))
+        add(f'squat-{bend}', 'posture', channel='height', root_height=height, squat=bend)
+    for value in (.15, .3, -.15, -.3):
+        add(f'lean-pitch{value:+}', 'posture', channel='pitch', pitch=value)
+    for value in (.1, -.1):
+        add(f'lean-roll{value:+}', 'posture', channel='roll', roll=value)
+    for kg in (1, 2, 3, 5, 10):
+        add(f'payload-{kg}kg-stand', 'payload', channel='alive', payload=kg, vx_cmd=0.)
+        add(f'payload-{kg}kg-walk', 'payload', channel='vx', payload=kg, vx_cmd=.5)
+    for label, axis in (('forward', (1., 0., 0.)), ('back', (-1., 0., 0.)), ('left', (0., 1., 0.)), ('right', (0., -1., 0.))):
+        for impulse in (20, 40, 60):
+            add(f'push-{label}-{impulse}', 'push', channel='alive', vx_cmd=.5, impulse=impulse, axis=axis)
+    for height in (.02, .04, .06, .08, .10):
+        add(f'step-{int(height * 100)}cm', 'step', channel='step', vx_cmd=.5, height=height)
+        cases[f'step-{int(height * 100)}cm']['controls'] = 800
+    return cases
+
+
+def ramp(active, controls):
+    if active < 0:
+        return 0.
+    if active < RAMP:
+        return active / RAMP
+    if active < RAMP + HOLD:
+        return 1.
+    if active < 2 * RAMP + HOLD:
+        return 1. - (active - RAMP - HOLD) / RAMP
+    return 0.
+
+
+def verdict(completed, fallen, tracking, torque_use, speed_use, envelope_fraction, thermal, power_peak):
+    if fallen or not completed:
+        return 'FAIL', ['fall' if fallen else 'not_completed']
+    reasons = []
+    if tracking is not None and not .7 <= tracking <= 1.3:
+        reasons.append('tracking')
+    if torque_use >= .85:
+        reasons.append('torque')
+    if speed_use >= .85:
+        reasons.append('speed')
+    if envelope_fraction > .001:
+        reasons.append('torque_speed_envelope')
+    if thermal > CONTINUOUS_TORQUE_FRACTION:
+        reasons.append('thermal')
+    if power_peak > BUS_POWER_LIMIT_W:
+        reasons.append('bus_power')
+    return ('WARN' if reasons else 'PASS'), reasons
+
+
+def install_real_actuators():
+    import torch
+    import green_locomotion.wbc_dynamics as dynamics
+    original = dynamics.GreenFrictionPD.compute
+
+    def compute(self, control_action, joint_pos, joint_vel):
+        if not hasattr(self, 'delayed_targets'):
+            self.delayed_targets = deque(maxlen=ACTION_DELAY_STEPS + 1)
+            self.envelope_hits = torch.zeros(joint_pos.shape[1], device=joint_pos.device)
+            self.envelope_samples = 0
+        target = control_action.joint_positions.clone()
+        self.delayed_targets.append(target)
+        control_action.joint_positions = self.delayed_targets[0].clone()
+        action = original(self, control_action, joint_pos, joint_vel)
+        action.joint_positions = target
+        peak, no_load = self.actuator_effort_limit, self.actuator_velocity_limit
+        knee = FULL_TORQUE_SPEED_FRACTION * no_load
+        available = peak * torch.clamp((no_load - joint_vel.abs()) / (no_load - knee), 0., 1.)
+        effort = self.applied_effort
+        limit = torch.where(effort * joint_vel > 0, available, peak)
+        clipped = torch.minimum(torch.maximum(effort, -limit), limit)
+        self.envelope_hits += (clipped != effort).float()[0]
+        self.envelope_samples += 1
+        self.applied_effort = clipped
+        action.joint_efforts = clipped
+        return action
+
+    dynamics.GreenFrictionPD.compute = compute
+
+
+def main():
+    from isaaclab.app import add_launcher_args, launch_simulation
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--case', choices=sorted(catalog()), required=True)
+    parser.add_argument('--profile', choices=('real-v1', 'config'), default='real-v1')
+    add_launcher_args(parser)
+    parser.set_defaults(device='cpu')
+    args = parser.parse_args()
+    case = catalog()[args.case]
+    from .run import diagnostic_kit_args
+    args.kit_args = diagnostic_kit_args(1, args.kit_args)
+    import green_locomotion.wbc_task as wbc_task
+    real = args.profile == 'real-v1'
+    if real:
+        original_parameters = wbc_task.parameters
+        wbc_task.parameters = lambda name, config: rpm_limits(original_parameters(name, config))
+        install_real_actuators()
+    from green_locomotion.wbc_policy import NativeGreenWBC
+    import torch
+    import warp as wp
+    cfg = wbc_task.GreenWBCCfg()
+    cfg.scene.num_envs = 1
+    total = WARMUP_CONTROLS + case['controls']
+    cfg.episode_length_s = total * .02 + 2
+    cfg.seed = SEED
+    if case['group'] == 'step':
+        import isaaclab.sim as sim
+        from isaaclab.assets import AssetBaseCfg
+        cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
+            spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
+    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': SEED, 'execution_error': None,
+              'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
+    with launch_simulation(cfg, args):
+        env = wbc_task.make_env(cfg)
+        original_step = env.sim.step
+        try:
+            robot = env.scene['robot']
+            env_ids = torch.tensor([0], device=env.device)
+            if case.get('payload'):
+                bodies = [robot.body_names.index(n) for n in ('left_wrist_roll_link', 'right_wrist_roll_link')]
+                masses = robot.data.body_mass.torch[:, bodies].clone()
+                ratio = (masses + case['payload']) / masses
+                inertias = robot.data.body_inertia.torch[:, bodies].clone() * ratio[..., None]
+                robot.set_masses_index(masses=masses + case['payload'], body_ids=bodies, env_ids=env_ids)
+                robot.set_inertias_index(inertias=inertias, body_ids=bodies, env_ids=env_ids)
+            env.reset(env_ids=env_ids, seed=SEED)
+            policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+            if real:
+                rng = np.random.default_rng(SEED)
+                clean_step = policy.controller.step
+                def noisy_step(measurements):
+                    noisy = {k: (np.asarray(v) + rng.normal(0., NOISE[k], np.shape(v)) if k in NOISE else v)
+                             for k, v in measurements.items()}
+                    return clean_step(noisy)
+                policy.controller.step = noisy_step
+            mass = float(robot.data.body_mass.torch[0].sum())
+            weight = mass * 9.81
+            drive = robot.actuators['green_wbc']
+            ids = torch.as_tensor(drive.joint_indices, device=env.device, dtype=torch.long)
+            names = [robot.joint_names[i] for i in ids.tolist()]
+            meter = JointMeter(names, robot.data.joint_effort_limits.torch[0, ids].cpu().numpy(),
+                               robot.data.joint_vel_limits.torch[0, ids].cpu().numpy(), cfg.sim.dt)
+            measuring = False
+
+            def measured_step(*step_args, **step_kwargs):
+                if measuring:
+                    meter.update(wp.to_torch(robot.root_view.get_dof_velocities())[0, ids].cpu().numpy(),
+                                 drive.applied_effort[0].detach().cpu().numpy())
+                return original_step(*step_args, **step_kwargs)
+
+            env.sim.step = measured_step
+            defaults = policy.controller.cfg['commands']['defaults']
+            leader_index = {name: i for i, name in enumerate(policy.leaders)}
+            targets = {}
+            if case['channel'] == 'joint':
+                selected = ([n for n in policy.leaders if any(f in n for f in ('thumb', 'index', 'middle', 'ring', 'little'))]
+                            if case['joint'] == 'fingers' else [n for n in policy.leaders if case['joint'] in n])
+                for name in selected:
+                    index = leader_index[name]
+                    low, high = policy.limits[0, index]
+                    mirrored = name.startswith('right_') and ('roll' in name or 'yaw' in name)
+                    side = high if (case['sign'] > 0) != mirrored else low
+                    start = float(defaults.get(name, policy.defaults[0, index]))
+                    targets[name] = (start, start + .8 * (float(side) - start))
+            joint_ids = {name: robot.joint_names.index(name) for name in targets}
+            leg_targets = {}
+            if 'squat' in case:
+                for side in ('left', 'right'):
+                    for suffix, gain in (('hip_pitch', -.5), ('knee_crank', 1.), ('ankle_u_crank', -.5 * .957), ('ankle_b_crank', -.5 * .957)):
+                        name = f'{side}_{suffix}_joint'
+                        start = float(defaults[name])
+                        leg_targets[name] = (start, start + gain * case['squat'])
+            torso = robot.body_names.index('torso')
+            sensor = env.scene.sensors['contact_forces']
+            feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
+            contacts, trace, row, reference_z = [], [], None, None
+            status = 'completed'
+
+            def apply_force(vector):
+                forces = torch.tensor([[vector]], device=env.device, dtype=torch.float32)
+                robot.permanent_wrench_composer.set_forces_and_torques_index(forces=forces, torques=torch.zeros_like(forces),
+                                                                             body_ids=[torso], env_ids=env_ids, is_global=True)
+
+            with torch.inference_mode():
+                for step in range(total):
+                    active = step - WARMUP_CONTROLS
+                    measuring = active >= 0
+                    level = ramp(active, case['controls'])
+                    moving = active >= 0 and not (case['channel'] == 'stop' and active >= case['stop_at'])
+                    command = {'lin_vel_x': case.get('vx_cmd', 0.) if moving else 0.,
+                               'lin_vel_y': case.get('vy_cmd', 0.) if moving else 0.,
+                               'ang_vel_z': case.get('wz_cmd', 0.) if moving else 0.}
+                    for key, name in (('root_height', 'root_height'), ('pitch', 'pitch'), ('roll', 'roll')):
+                        if key in case:
+                            command[name] = float(defaults[name]) + level * (case[key] - float(defaults[name]))
+                    for name, (start, goal) in {**targets, **leg_targets}.items():
+                        command[name] = start + level * (goal - start)
+                    policy.command(command)
+                    if case['group'] == 'push':
+                        if active == 150:
+                            force = case['impulse'] / (5 * env.step_dt)
+                            apply_force([force * value for value in case['axis']])
+                        elif active == 155:
+                            apply_force([0., 0., 0.])
+                    _, _, terminated, truncated, _ = env.step(policy.action(env))
+                    row = env.green_forward_runs[0].report()
+                    if active >= 0:
+                        if reference_z is None:
+                            reference_z = float(robot.data.root_pos_w.torch[0, 2])
+                        gravity = robot.data.projected_gravity_b.torch[0].cpu().numpy()
+                        trace.append({'vx': float(robot.data.root_lin_vel_b.torch[0, 0]), 'vy': float(robot.data.root_lin_vel_b.torch[0, 1]),
+                                      'wz': float(robot.data.root_ang_vel_b.torch[0, 2]), 'z': float(robot.data.root_pos_w.torch[0, 2]),
+                                      'pitch': float(np.arcsin(np.clip(gravity[0], -1., 1.))),
+                                      'roll': float(np.arctan2(-gravity[1], -gravity[2])),
+                                      'joints': {n: float(robot.data.joint_pos.torch[0, i]) for n, i in joint_ids.items()}})
+                        history = sensor.data.net_normal_forces_w_history.torch[0, :, feet].norm(dim=-1)
+                        contacts.append(history.amax(1).cpu().numpy())
+                    if bool((terminated | truncated).any()) or not env.green_forward_state_finite:
+                        status = 'nonfinite'
+                        break
+                    if row['fallen']:
+                        status = 'fall'
+                        break
+                    if case['channel'] == 'step' and row['displacement_m'] >= STEP_FRONT_X + 3.:
+                        status = 'crossed'
+                        break
+            if meter.samples == 0:
+                raise RuntimeError('No samples after warmup')
+            window = trace[RAMP:RAMP + HOLD] if len(trace) >= RAMP + HOLD else trace[len(trace) // 2:]
+            tracking = None
+            mean = lambda key: float(np.mean([item[key] for item in window]))
+            if case['channel'] in ('vx', 'vy', 'wz'):
+                expected = case[f"{case['channel']}_cmd"]
+                tracking = mean(case['channel']) / expected
+            elif case['channel'] == 'joint':
+                ratios = [(np.mean([item['joints'][n] for item in window]) - start) / (goal - start)
+                          for n, (start, goal) in targets.items() if abs(goal - start) > .02]
+                tracking = float(np.mean(ratios)) if ratios else None
+            elif case['channel'] == 'height':
+                tracking = (mean('z') - reference_z) / (case['root_height'] - float(defaults['root_height']))
+            elif case['channel'] in ('pitch', 'roll'):
+                tracking = mean(case['channel']) / case[case['channel']]
+            elif case['channel'] == 'stop':
+                speeds = [math.hypot(item['vx'], item['vy']) for item in trace[case['stop_at']:]]
+                tracking = 1. if len(speeds) > 50 and max(speeds[-25:]) < .1 else 0.
+            elif case['channel'] == 'step':
+                tracking = 1. if status == 'crossed' else 0.
+            distance = float(np.sum([math.hypot(item['vx'], item['vy']) for item in trace]) * env.step_dt)
+            summary = meter.summary(weight, distance)
+            joints = summary['joints']
+            use_torque = {n: j['peak_torque_nm'] / j['effort_limit_nm'] for n, j in joints.items()}
+            use_speed = {n: j['peak_speed_rad_s'] / j['speed_limit_rad_s'] for n, j in joints.items()}
+            thermal = {n: j['rms_torque_nm'] / j['effort_limit_nm'] for n, j in joints.items()}
+            hits = drive.envelope_hits.cpu().numpy() / max(drive.envelope_samples, 1) if real else np.zeros(len(names))
+            completed = status in ('completed', 'crossed')
+            label, reasons = verdict(completed, status == 'fall', tracking, max(use_torque.values()), max(use_speed.values()),
+                                     float(hits.max()), max(thermal.values()), summary['mechanical_power_w']['max'])
+            report.update(verdict=label, reasons=reasons, status=status, controls=step + 1, mass_kg=mass, tracking=tracking,
+                          max_tilt_rad=row['max_tilt_rad'], min_height_m=row['min_height_m'],
+                          torque_use=max(use_torque.values()), torque_joint=max(use_torque, key=use_torque.get),
+                          speed_use=max(use_speed.values()), speed_joint=max(use_speed, key=use_speed.get),
+                          thermal_use=max(thermal.values()), thermal_joint=max(thermal, key=thermal.get),
+                          envelope_fraction=float(hits.max()), envelope_joint=names[int(hits.argmax())],
+                          contact_peak_body_weights=stats(np.concatenate(contacts) / weight),
+                          mechanical_power_w=summary['mechanical_power_w'], bus_current_lower_bound_a=summary['bus_current_lower_bound_a'],
+                          cost_of_transport=summary['cost_of_transport'], joints=joints)
+        except Exception as error:
+            report['execution_error'] = repr(error)
+        finally:
+            env.sim.step = original_step
+            Path('result.json').write_text(json.dumps(report, indent=1) + '\n')
+            env.close()
+
+
+if __name__ == '__main__':
+    main()
