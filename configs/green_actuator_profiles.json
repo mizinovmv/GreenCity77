@@ -1,0 +1,10 @@
+{
+  "real-v1": {
+    "speed_limit_unit": "rpm",
+    "action_delay_steps": 8,
+    "full_torque_speed_fraction": 0.6,
+    "sensor_noise": {"dof_pos": 0.002, "dof_vel": 0.05, "base_ang_vel": 0.02, "projected_gravity": 0.01},
+    "continuous_torque_fraction": 0.4,
+    "bus_power_limit_w": 2400.0
+  }
+}

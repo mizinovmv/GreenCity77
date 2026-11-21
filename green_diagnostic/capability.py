@@ -1,6 +1,5 @@
 """Whole-body capability matrix for Green under a conservative simulation actuator profile."""
 import argparse
-from collections import deque
 import json
 import math
 import os
@@ -8,14 +7,14 @@ from pathlib import Path
 
 import numpy as np
 
-from .measure import WARMUP_CONTROLS, JointMeter, rpm_limits, stats
+from green_locomotion.actuator_profile import attach_sensor_noise, enable_profile, load_profile
+
+from .measure import WARMUP_CONTROLS, JointMeter, stats
 
 SEED = 17
-ACTION_DELAY_STEPS = 8        # assumption: 8 ms sensing, compute and bus latency
-FULL_TORQUE_SPEED_FRACTION = .6  # assumption: full torque to 60% of no-load speed
-NOISE = {'dof_pos': .002, 'dof_vel': .05, 'base_ang_vel': .02, 'projected_gravity': .01}  # assumption
-CONTINUOUS_TORQUE_FRACTION = .4  # assumption: RMS above this share of peak risks overheating
-BUS_POWER_LIMIT_W = 2400.     # assumption: 48 V bus at 50 A
+REAL_PROFILE = load_profile('real-v1')
+CONTINUOUS_TORQUE_FRACTION = REAL_PROFILE['continuous_torque_fraction']
+BUS_POWER_LIMIT_W = REAL_PROFILE['bus_power_limit_w']
 RAMP, HOLD = 75, 150
 LEG_LINK_M, KNEE_DEFAULT = .42, .299
 STEP_FRONT_X = 1.5
@@ -96,36 +95,6 @@ def verdict(completed, fallen, tracking, torque_use, speed_use, envelope_fractio
     return ('WARN' if reasons else 'PASS'), reasons
 
 
-def install_real_actuators():
-    import torch
-    import green_locomotion.wbc_dynamics as dynamics
-    original = dynamics.GreenFrictionPD.compute
-
-    def compute(self, control_action, joint_pos, joint_vel):
-        if not hasattr(self, 'delayed_targets'):
-            self.delayed_targets = deque(maxlen=ACTION_DELAY_STEPS + 1)
-            self.envelope_hits = torch.zeros(joint_pos.shape[1], device=joint_pos.device)
-            self.envelope_samples = 0
-        target = control_action.joint_positions.clone()
-        self.delayed_targets.append(target)
-        control_action.joint_positions = self.delayed_targets[0].clone()
-        action = original(self, control_action, joint_pos, joint_vel)
-        action.joint_positions = target
-        peak, no_load = self.actuator_effort_limit, self.actuator_velocity_limit
-        knee = FULL_TORQUE_SPEED_FRACTION * no_load
-        available = peak * torch.clamp((no_load - joint_vel.abs()) / (no_load - knee), 0., 1.)
-        effort = self.applied_effort
-        limit = torch.where(effort * joint_vel > 0, available, peak)
-        clipped = torch.minimum(torch.maximum(effort, -limit), limit)
-        self.envelope_hits += (clipped != effort).float()[0]
-        self.envelope_samples += 1
-        self.applied_effort = clipped
-        action.joint_efforts = clipped
-        return action
-
-    dynamics.GreenFrictionPD.compute = compute
-
-
 def main():
     from isaaclab.app import add_launcher_args, launch_simulation
     parser = argparse.ArgumentParser()
@@ -140,9 +109,7 @@ def main():
     import green_locomotion.wbc_task as wbc_task
     real = args.profile == 'real-v1'
     if real:
-        original_parameters = wbc_task.parameters
-        wbc_task.parameters = lambda name, config: rpm_limits(original_parameters(name, config))
-        install_real_actuators()
+        enable_profile(wbc_task, args.profile)
     from green_locomotion.wbc_policy import NativeGreenWBC
     import torch
     import warp as wp
@@ -175,13 +142,7 @@ def main():
             env.reset(env_ids=env_ids, seed=SEED)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             if real:
-                rng = np.random.default_rng(SEED)
-                clean_step = policy.controller.step
-                def noisy_step(measurements):
-                    noisy = {k: (np.asarray(v) + rng.normal(0., NOISE[k], np.shape(v)) if k in NOISE else v)
-                             for k, v in measurements.items()}
-                    return clean_step(noisy)
-                policy.controller.step = noisy_step
+                attach_sensor_noise(policy, REAL_PROFILE, SEED)
             mass = float(robot.data.body_mass.torch[0].sum())
             weight = mass * 9.81
             drive = robot.actuators['green_wbc']
