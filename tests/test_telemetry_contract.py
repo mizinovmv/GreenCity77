@@ -97,6 +97,22 @@ class ContractTest(unittest.TestCase):
         self.assertEqual((loaded_meta, loaded), (meta, rows))
         self.assertEqual(tc.validate_trace(loaded_meta, loaded), [])
 
+    def test_contact_events_ignore_solver_chatter(self):
+        from green_telemetry.run_trace import ContactEvents
+        contacts = ContactEvents(feet=1, hold_steps=3)
+        seen = [event for force in (30., 0., 30., 0., 30., 30., 30., 30.) for event in contacts.update([force])]
+        self.assertEqual(seen, ['contact_on'])
+        seen = [event for force in (2., 40., 2., 2., 2.) for event in contacts.update([force])]
+        self.assertEqual(seen, ['contact_off'])
+
+
+    def test_runtime_parameter_tables_satisfy_the_contract(self):
+        from green_locomotion.actuator_profile import load_profile
+        from green_telemetry.run_trace import actuator_parameters, asset_parameters
+        rows = asset_parameters() + actuator_parameters(load_profile('real-v1'))
+        self.assertEqual(tc.validate_parameters(rows), [])
+        self.assertIn('action_delay', {row['name'] for row in rows})
+
 
 if __name__ == '__main__':
     unittest.main()

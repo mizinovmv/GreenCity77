@@ -12,7 +12,7 @@ export CUDA_VISIBLE_DEVICES=$(nvidia-smi --id=1 --query-gpu=uuid --format=csv,no
 export PYTHONPATH="$repo:$RUNTIME" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONUNBUFFERED=1
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
 cd "$GREEN_RUN_ROOT"
-timeout --signal=TERM --kill-after=15s 600s "$RUNTIME/.venv/bin/python" -u -m green_city.run_slice --profile "$1" "${@:2}" --visualizer none --device cpu --kit_args=--/persistent/physics/numThreads=2 > run.log 2>&1
+timeout --signal=TERM --kill-after=15s 600s "$RUNTIME/.venv/bin/python" -u -m "${GREEN_CITY_MODULE:-green_city.run_slice}" --profile "$1" "${@:2}" --visualizer none --device cpu --kit_args=--/persistent/physics/numThreads=2 > run.log 2>&1
 code=$?
 printf '%s\n' "$code" > exit.status
 exit "$code"
