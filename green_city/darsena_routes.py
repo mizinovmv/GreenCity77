@@ -1,0 +1,170 @@
+"""Metre-scale assignments for Green in the shared Darsena district."""
+from dataclasses import dataclass, field
+from itertools import groupby
+from math import atan2, cos, hypot, isfinite, pi, sin
+from random import Random
+
+X_MIN, X_MAX = -64., 3.
+Y_MIN, Y_MAX = -13.45, 12.75
+ROAD_HALF_WIDTH = 2.55
+CROSSINGS = ((-37.5, 2.8), (-13.5, 4.1))  # x, time when the walk signal turns green
+FLEET_RANGE = (12, 20)
+CONTACT_N = 5.
+CORRIDOR_M = .61
+GOAL_M = .57
+HOLD_S = .50
+COURT_Y = (1.2, -1.2)
+COURT_START_X, BALL_X, GOAL_X = -62.7, -60.7, -59.94
+BALL_RADIUS, GOAL_HALF_WIDTH, GOAL_HEIGHT = .12, 1.13, 2.05
+
+
+@dataclass(frozen=True)
+class Route:
+    name: str
+    duty: str
+    start: tuple[float, float]
+    heading: float
+    checkpoints: tuple[float, ...]  # signed distance along the route from start
+    opens_at: float = 2.0
+
+    def point(self, distance):
+        return (self.start[0] + cos(self.heading) * distance,
+                self.start[1] + sin(self.heading) * distance)
+
+    def coordinates(self, xy):
+        x, y = xy[0] - self.start[0], xy[1] - self.start[1]
+        c, s = cos(self.heading), sin(self.heading)
+        return x*c + y*s, y*c - x*s
+
+
+def district_routes():
+    for index, (center, opens_at) in enumerate(CROSSINGS):
+        for lane, offset in enumerate((-2.1, -.7, .7, 2.1)):
+            side = (-1)**(lane + index)
+            yield Route(f'cross_{index}_{lane}', 'crosswalk', (center+offset, side*3.35),
+                        -side*pi/2, (7.15,), opens_at)
+    for index, (left, right) in enumerate(((-52.7, -42.5), (-34.2, -23.7), (-20.5, -10.0))):
+        for lane, y in enumerate((6.3, 8.15)):
+            direction = (index + lane) % 2
+            yield Route(f'quay_{index}_{lane}', 'quay_patrol', ((left, right)[direction], y),
+                        direction*pi, (2.85, 7.0))
+    for index, (left, right) in enumerate(((-52.5, -42.2), (-34.1, -23.9), (-9.6, .9))):
+        for lane, y in enumerate((-6.35, -8.15)):
+            direction = (index + lane) % 2
+            yield Route(f'market_{index}_{lane}', 'market_checkin', ((left, right)[direction], y),
+                        direction*pi, (6.15,))
+    for lane, y in enumerate(COURT_Y):
+        yield Route(f'football_{lane}', 'football', (COURT_START_X, y), 0., (4.2,), (4.34, 3.34)[lane])
+
+
+@dataclass(frozen=True)
+class Assignment:
+    route: Route
+    depart_at: float
+    speed: float
+    start_offset: float
+
+
+def assign(seed, count=None):
+    rng = Random(seed)
+    low, high = FLEET_RANGE
+    if count is not None and not low <= count <= high:
+        raise ValueError(f'Robot count must be between {low} and {high}')
+    size = rng.randint(low, high) if count is None else count
+    selected, spare = [], []
+    for duty, group in groupby(district_routes(), key=lambda route: route.duty):
+        routes = list(group)
+        rng.shuffle(routes)
+        minimum = 1 if duty == 'football' else 3
+        selected.extend(routes[:minimum])
+        spare.extend(routes[minimum:])
+    selected.extend(rng.sample(spare, size - len(selected)))
+    rng.shuffle(selected)
+    assignments = []
+    for route in selected:
+        if route.duty == 'football':
+            assignments.append(Assignment(route, route.opens_at, .49, 0.))
+        else:
+            assignments.append(Assignment(route, route.opens_at + rng.uniform(.1, 1.0),
+                                          rng.uniform(.43, .56), rng.uniform(-.27, .05)))
+    return assignments
+
+
+@dataclass
+class Duty:
+    assignment: Assignment
+    reached: list[float] = field(default_factory=list)
+    failure: str | None = None
+    previous: tuple[float, float] = field(init=False)
+    held_s: float = 0.
+    support_controls: int = 0
+    controls: int = 0
+    progress_m: float = 0.
+
+    def __post_init__(self):
+        self.previous = self.assignment.route.point(self.assignment.start_offset)
+
+    @property
+    def complete(self):
+        return len(self.reached) == len(self.assignment.route.checkpoints)
+
+    def command(self, t, xy, yaw):
+        task = self.assignment
+        if self.failure or self.complete or t < task.depart_at:
+            return 0., 0.
+        progress, lateral = task.route.coordinates(xy)
+        remaining = task.route.checkpoints[len(self.reached)] - progress
+        if hypot(remaining, lateral) <= GOAL_M:
+            return 0., 0.
+        desired_yaw = task.route.heading - atan2(lateral, 1.5)
+        error = (desired_yaw - yaw + pi) % (2*pi) - pi
+        speed = max(.28, min(task.speed, remaining*.63)) * max(.28, cos(error))
+        return speed, max(-.45, min(.45, 1.8*error))
+
+    def observe(self, t, dt, xy, gravity_z, height, feet_n, speed):
+        if self.failure:
+            return
+        route = self.assignment.route
+        if not all(map(isfinite, (*xy, gravity_z, height, *feet_n, speed))):
+            self.failure = 'nonfinite_state'
+            return
+        if gravity_z > -.6 or height < .55:
+            self.failure = 'fall'
+            return
+        if hypot(xy[0]-self.previous[0], xy[1]-self.previous[1]) > 3.0*dt:
+            self.failure = 'discontinuous_motion'
+            return
+        self.previous = tuple(xy)
+        progress, lateral = route.coordinates(xy)
+        self.progress_m = max(self.progress_m, float(progress))
+        if abs(lateral) > CORRIDOR_M:
+            self.failure = 'left_route'
+            return
+        supported = bool(max(feet_n) > CONTACT_N)
+        self.controls += 1
+        self.support_controls += supported
+        if route.duty == 'crosswalk' and t < route.opens_at and progress >= 3.35 - ROAD_HALF_WIDTH:
+            self.failure = 'entered_on_red'
+            return
+        if self.complete or t < self.assignment.depart_at:
+            return
+        remaining = route.checkpoints[len(self.reached)] - progress
+        if remaining < -GOAL_M:
+            self.failure = 'missed_checkpoint'
+            return
+        self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and supported and speed <= .18 else 0.
+        if self.held_s + 1e-9 >= HOLD_S:
+            self.reached.append(round(t, 3))
+            self.held_s = 0.
+
+    def report(self):
+        fraction = self.support_controls / max(1, self.controls)
+        reason = self.failure
+        if reason is None:
+            if not self.complete:
+                reason = 'timeout'
+            else:
+                reason = 'success' if fraction >= .95 else 'insufficient_support'
+        return dict(route=self.assignment.route.name, duty=self.assignment.route.duty,
+                    success=reason == 'success', reason=reason, reached_at_s=self.reached,
+                    progress_m=round(self.progress_m, 3), support_fraction=round(fraction, 4))
