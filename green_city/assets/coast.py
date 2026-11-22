@@ -145,6 +145,14 @@ def write_surroundings(root, layout):
     from .sea import sea
     sea(coast)
     coast.box('/Asset/Promenade',(8,-46,-.37),(288,119,.40),'asphalt')
+    # Pale coping and vertical masonry separate the planted walk from the water.
+    for segment in range(60):
+        x=-137+segment*4.8
+        coast.box(f'/Asset/Seawall_{segment}',(x,13.36,-.34),(4.79,.65,1.04),'terrazzo')
+        coast.box(f'/Asset/Coping_{segment}',(x,13.35,.20),(4.79,.82,.12),'concrete')
+    for i in range(12):
+        x=-65+i*12.2
+        coast.cylinder(f'/Asset/TreeWell_{i}',(x,10.7,-.13),1.27,.17,'soil')
     templates = {}
     for row, y in enumerate((-19,-38,-63)):
         for i in range(-7,8):
@@ -165,7 +173,7 @@ def write_surroundings(root, layout):
     for i,y in enumerate((-7.9,-13.4,-19.6)):
         instance(coast.stage,f'/Asset/Cafe_{i}','terrace',(19.6,y,-.14),90)
     for i,y in enumerate((7.8,12.7)):
-        instance(coast.stage,f'/Asset/NorthArcade_{i}',building(root,i,3+i,True,5+i),(27.5+i*4,y,-.18),-90)
+        instance(coast.stage,f'/Asset/NorthArcade_{i}',building(root,i,4+2*i,True,5+i),(27.5+i*3.3,y+i*1.2,-.18),-90)
     for variant in range(3):
         palm(root, variant)
     for i in range(24):

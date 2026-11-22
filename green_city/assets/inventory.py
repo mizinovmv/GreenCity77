@@ -22,6 +22,8 @@ def write_inventory(root, layout):
             (('Ridge_','Groves_','Wharf','Pile_','Fender_','Gantry_','Cargo_','Coaster_'),
              'green_city/assets/harbour.py'),
             (('Town_',),'green_city/assets/headland.py'),
+            (('Gantry_0','Gantry_2'),'green_city/assets/dockyard.py'),
+            (('Gallery_',),'green_city/assets/frontage.py'),
             (('Sea','WharfFoam'),'green_city/assets/sea.py')):
             if name.startswith(prefixes):
                 source = generator
@@ -34,7 +36,9 @@ def write_inventory(root, layout):
             if prim.IsA(UsdShade.Material):
                 ids['material/'+prim.GetName()] = finishes
     recipes = json.loads((root/'maps/manifest.json').read_text())
-    ids.update(('map/'+name, finishes) for name in recipes)
+    from .dockyard import COATINGS
+    for name in recipes:
+        ids['map/'+name] = ('green_city/assets/dockyard.py' if name.removesuffix('_color.png') in COATINGS else finishes)
     manifest = LAYOUT_PATH.with_name('green_city_textures.json')
     for texture in json.loads(manifest.read_text()).values():
         path = root.parent/'originals'/texture['file']

@@ -37,19 +37,25 @@ def planter(asset):
     asset.cylinder('/Asset/Visual/Pot', (0., 0., .26), .42, .52, 'coral')
     asset.cylinder('/Asset/Visual/Lip', (0., 0., .51), .45, .075, 'terrazzo')
     asset.cylinder('/Asset/Visual/Soil', (0., 0., .551), .385, .012, 'soil')
-    for i in range(11):
-        angle = tau * i / 11
-        u, v = cos(angle), sin(angle)
-        width = .085 + .018 * (i % 3)
-        h = .68 + .15 * (i % 4)
-        points = [(0., 0., .55), (.29*u-width*v, .29*v+width*u, .54+h*.68),
-                  (.51*u, .51*v, .55+h), (.29*u+width*v, .29*v-width*u, .54+h*.68),
-                  (.26*u, .26*v, .61+h*.69)]
-        points.extend((x, y, z-.014) for x, y, z in points[:5])
-        cap = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
-        faces = cap + [tuple(j+5 for j in reversed(face)) for face in cap]
-        faces += [(j, j+5, (j+1) % 4+5, (j+1) % 4) for j in range(4)]
-        asset.mesh(f'/Asset/Visual/Leaf_{i}', points, faces, 'young_leaf' if i % 3 == 0 else 'leaf')
+    for i in range(43):
+        angle = i*2.39996
+        u,v = cos(angle),sin(angle)
+        outer = i/42
+        reach = .14+.44*outer
+        height = 1.11-.52*outer+.055*sin(7*i)
+        points,faces=[],[]
+        for j in range(11):
+            t=j/10
+            r=.025+reach*t**1.36
+            z=.55+height*(sin(t*1.6)-.32*outer*t**3)
+            width=.048*(.04+sin(t*3.07)**.85)
+            for side in (-1,0,1):
+                points.append((r*u-v*width*side,r*v+u*width*side,z+(.017 if side==0 else 0)))
+            if j:
+                k=3*j
+                faces.extend(((k-3,k,k+1,k-2),(k-2,k+1,k+2,k-1)))
+        mesh=asset.mesh(f'/Asset/Visual/Leaf_{i}',points,faces,'young_leaf' if i%7==0 else 'leaf')
+        mesh.GetAttribute('doubleSided').Set(True)
 
 
 def guardrail(asset):

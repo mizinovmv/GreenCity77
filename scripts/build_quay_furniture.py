@@ -71,15 +71,30 @@ for station in range(4):
     for y in (-.37,.37):
         block('AnchorShoe',(x,y,.035),(.16,.19,.07),.025,brass)
 for x in (3.55,5.8):
-    block('Planter',(x,0,.39),(.82,1.02,.78),.085,stone)
+    # Turned clay bowl with a rolled rim and recessed soil.
+    profile=((.29,.035),(.32,.065),(.34,.21),(.44,.57),(.45,.64),
+             (.47,.66),(.47,.70),(.45,.72),(.405,.71),(.396,.65))
+    verts=[(x+r*math.cos(j*math.tau/48),r*math.sin(j*math.tau/48),z)
+           for r,z in profile for j in range(48)]
+    faces=[(i*48+j,i*48+(j+1)%48,(i+1)*48+(j+1)%48,(i+1)*48+j)
+           for i in range(len(profile)-1) for j in range(48)]
+    mesh=bpy.data.meshes.new('WheelThrown')
+    mesh.from_pydata(verts,[],faces)
+    bowl=bpy.data.objects.new('Terracotta',mesh)
+    bpy.context.collection.objects.link(bowl)
+    mesh.materials.append(stone)
+    for face in mesh.polygons:
+        face.use_smooth=True
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48,radius=.395,depth=.028,location=(x,0,.642))
+    bpy.context.object.data.materials.append(finish('PottingMix',(.072,.043,.022),0,.9))
     for j in range(74):
         angle=rng.uniform(0,math.tau)
         r=rng.uniform(.02,.52)
-        center=Vector((x+r*math.cos(angle),r*math.sin(angle),.82+.54*(1-r/.68)+rng.uniform(-.09,.12)))
+        center=Vector((x+r*math.cos(angle),r*math.sin(angle),.67+.44*(1-r/.68)+rng.uniform(-.09,.12)))
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=1,location=center)
         obj=bpy.context.object
         obj.name='Flower' if j%5==0 else 'Leaf'
-        obj.scale=(.053,.054,.049) if j%5==0 else (.15,.052,.032)
+        obj.scale=(.053,.054,.049) if j%5==0 else (.132,.046,.025)
         obj.rotation_euler=(0,rng.uniform(-.7,.65),angle)
         obj.data.materials.append(blossom if j%5==0 else leaf)
 for j in range(6):
