@@ -1,6 +1,7 @@
 """Port structures and terraced hillside, in world metres."""
 from math import cos, sin
 
+from .coastal_materials import coastal_surface
 from .geometry import PALETTE
 
 
@@ -35,21 +36,29 @@ def ridge(x, tier):
     return 6+tier*8+4*sin(x*.057+tier)+2.3*cos(x*.11-tier)+2.4*sin(x*.094+2*tier)
 
 
-def dress_port(a, rng):
+def dress_port(a, rng, *, with_tugs=False):
     PALETTE.update(dock_steel=((.21,.27,.26),.57,.42),
                    oxidized=((.17,.066,.042),.77,.15),
                    mist=((.13,.18,.215),.94,0), scrub=((.13,.21,.18),.91,0))
     for tier in range(3):
         points, faces = [], []
-        for j in range(7):
-            for i in range(111):
-                x=-260+i*4.8
-                height = ridge(x,tier)*sin(j*3.14159/6)
-                points.append((x,89+27*tier+j*5,height-.6+rng.uniform(-.5,.5)))
+        coords=[]
+        for j in range(29):
+            for i in range(221):
+                x=-260+i*2.4
+                y=89+27*tier+j*30/28
+                phase=j*3.14159/28
+                height = (ridge(x,tier)+1.47*sin(x*.39+phase*2.3))*sin(phase)
+                points.append((x,y,height-.6+.32*sin(x*.65+y*.48)))
+                coords.append((x*.077,(y+.51*height)*.077))
                 k=len(points)-1
                 if i and j:
-                    faces.append((k-112,k-111,k,k-1))
-        a.mesh(f'/Asset/Ridge_{tier}',points,faces,'scrub' if tier==0 else 'mist')
+                    faces.append((k-222,k-221,k,k-1))
+        key=f'terrain_{tier}'
+        PALETTE[key]=((.12,.17,.16),.96,0.)
+        ridge_mesh=a.mesh(f'/Asset/Ridge_{tier}',points,faces,key)
+        coastal_surface(a,ridge_mesh,key,'rocky_terrain_02.jpg',coords,'vertex',
+                        (.43+tier*.028,.47+tier*.036,.45+tier*.052))
         for i in range(55):
             x=-116+i*4.2+rng.uniform(-1.3,1.3)
             y=99+27*tier
@@ -98,9 +107,11 @@ def dress_port(a, rng):
                     a.box(p+f'/Rib_{rib}',(x-2.8+rib*.43,y-1.23,2.33+2.4*k),
                           (.09,.085,2.26),shade)
     for i,(x,y,s) in enumerate(((-32,48,1.),(-9,43,.64),(-58,45,.83))):
+        if with_tugs and i<2:
+            continue
         p=f'/Asset/Coaster_{i}'
-        sections=[(-9,.3),(-7.9,1.8),(-5,2.15),(4.7,2.15),(7.4,1.7),(10,.06)]
-        hull=[(x+s*along,y+s*side*width*flare,z*s) for z,flare in ((-.36,.75),(1.52,1))
+        sections=[(-9,1.24),(-7.9,1.94),(-5,2.15),(3.7,2.15),(6.7,1.55),(10,.06)]
+        hull=[(x+s*along,y+s*side*width*flare,(z+max(along-4.,0)*.083)*s) for z,flare in ((-.36,.75),(1.52,1))
               for along,width in sections for side in (-1,1)]
         faces=[(j,j+2,j+14,j+12) for j in range(0,10,2)]
         faces += [(j+12,j+14,j+2,j) for j in range(1,11,2)]
