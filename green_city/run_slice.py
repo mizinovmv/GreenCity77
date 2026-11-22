@@ -34,12 +34,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--courtyard', action='store_true')
+    parser.add_argument('--terrain', choices=('city', 'light'))
     parser.add_argument('--visuals', action='store_true')
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--asset-root', type=Path, default=Path('city-assets'))
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.terrain == 'light' and (args.checks or args.visuals):
+        parser.error('street checks and visuals require the city scene')
     from green_diagnostic.run import diagnostic_kit_args
     args.kit_args = diagnostic_kit_args(1, args.kit_args)
     layout = load_layout()
@@ -59,11 +63,24 @@ def main():
               'command': ' '.join(os.sys.argv), 'host': platform.node()}
     with launch_simulation(cfg, args):
         asset_root = args.asset_root.resolve()
-        write_city_assets(asset_root, layout)
-        if args.visuals:
-            from .assets.coast import write_surroundings
-            write_surroundings(asset_root, layout)
-        apply_city_scene(cfg, layout, args.profile, asset_root, visuals=args.visuals)
+        if args.terrain != 'light':
+            write_city_assets(asset_root, layout)
+            if args.visuals:
+                from .assets.coast import write_surroundings
+                write_surroundings(asset_root, layout)
+            apply_city_scene(cfg, layout, args.profile, asset_root, visuals=args.visuals)
+        if args.terrain:
+            from .terrain import apply_terrain, load_terrain
+            terrain = load_terrain()
+            origin = terrain['city_origin_xy'] if args.terrain == 'city' else (
+                -terrain['start_x'], -terrain['lane_width'] / 2)
+            if args.terrain == 'light':
+                cfg.scene.ground = None
+            apply_terrain(cfg, terrain, origin)
+            report['terrain'] = args.terrain
+        if args.courtyard:
+            from .courtyard import apply_courtyard
+            apply_courtyard(cfg)
         env = wbc_task.make_env(cfg)
         try:
             from pxr import Usd, UsdPhysics
