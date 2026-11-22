@@ -34,6 +34,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--curb', choices=('curb05', 'curb10', 'curb15'))
+    parser.add_argument('--down', action='store_true')
     parser.add_argument('--courtyard', action='store_true')
     parser.add_argument('--terrain', choices=('city', 'light'))
     parser.add_argument('--visuals', action='store_true')
@@ -42,6 +44,8 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.curb and args.terrain != 'light' or args.down and not args.curb:
+        parser.error('--curb requires --terrain light and --down requires --curb')
     if args.terrain == 'light' and (args.checks or args.visuals):
         parser.error('street checks and visuals require the city scene')
     from green_diagnostic.run import diagnostic_kit_args
@@ -76,7 +80,13 @@ def main():
                 -terrain['start_x'], -terrain['lane_width'] / 2)
             if args.terrain == 'light':
                 cfg.scene.ground = None
-            apply_terrain(cfg, terrain, origin)
+            height_offset = 0.
+            if args.curb:
+                lane = list(terrain['lanes']).index(args.curb)
+                start = terrain['goal_x'] if args.down else terrain['start_x']
+                height_offset = terrain['lanes'][args.curb][-1][2] if args.down else 0.
+                origin = (-start, -lane * terrain['lane_pitch'] - terrain['lane_width']/2)
+            apply_terrain(cfg, terrain, origin, reverse=args.down, height_offset=height_offset)
             report['terrain'] = args.terrain
         if args.courtyard:
             from .courtyard import apply_courtyard
@@ -96,12 +106,24 @@ def main():
             feet = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
             contacts, row = [], None
 
+            robot = env.scene['robot']
+            drive = robot.actuators['green_wbc']
+            saturated_steps = 0
+            stable_goal_steps = 0
+
             def advance(count, record=False):
-                nonlocal row
+                nonlocal row, saturated_steps, stable_goal_steps
                 for _ in range(count):
-                    policy.command({'lin_vel_x': 0., 'ang_vel_z': 0.})
+                    policy.command({'lin_vel_x': .45 if args.curb and record else 0., 'ang_vel_z': 0.})
                     env.step(policy.action(env))
                     row = env.green_forward_runs[0].report()
+                    if args.curb and record:
+                        limits = robot.data.joint_effort_limits.torch[0, drive.joint_indices]
+                        saturated_steps += int((drive.applied_effort[0].abs() >= .99 * limits).any())
+                        feet_x = robot.data.body_pos_w.torch[0, feet, 0]
+                        stable_goal_steps = stable_goal_steps + 1 if bool((feet_x >= abs(terrain['goal_x'] - terrain['start_x'])).all()) else 0
+                        if row['fallen'] or stable_goal_steps >= 10:
+                            break
                     if record:
                         force = sensor.data.net_normal_forces_w_history.torch[0, :, feet].norm(dim=-1).amax(0)
                         contacts.append(bool((force > 5.).any()))
@@ -109,12 +131,18 @@ def main():
             with torch.inference_mode():
                 advance(WARMUP)
                 started = time.perf_counter()
-                advance(MEASURE, record=True)
+                advance(2 * MEASURE if args.curb else MEASURE, record=True)
                 wall = time.perf_counter() - started
-                sim_seconds = MEASURE * env.step_dt
-                report.update(physics_dt_s=cfg.sim.dt, physics_steps=MEASURE * cfg.decimation, wall_s=wall,
-                              physics_steps_per_s=MEASURE * cfg.decimation / wall, realtime_factor=sim_seconds / wall,
-                              foot_contact_fraction=sum(contacts) / len(contacts), fallen=bool(row['fallen']))
+                measured_steps = len(contacts) + int(bool(args.curb and (row['fallen'] or stable_goal_steps >= 10)))
+                sim_seconds = measured_steps * env.step_dt
+                if args.curb:
+                    report['curb'] = dict(lane=args.curb, direction='down' if args.down else 'up',
+                        verdict='fall' if row['fallen'] else 'pass' if stable_goal_steps >= 10 else 'timeout',
+                        saturation_fraction=saturated_steps / measured_steps,
+                        final_x_m=float(robot.data.root_pos_w.torch[0, 0]))
+                report.update(physics_dt_s=cfg.sim.dt, physics_steps=measured_steps * cfg.decimation, wall_s=wall,
+                              physics_steps_per_s=measured_steps * cfg.decimation / wall, realtime_factor=sim_seconds / wall,
+                              foot_contact_fraction=sum(contacts) / max(1, len(contacts)), fallen=bool(row['fallen']))
                 if args.checks:
                     door, cart, probe = env.scene['city_door'], env.scene['city_cart'], env.scene['city_probe']
                     leaf = door.body_names.index('leaf')

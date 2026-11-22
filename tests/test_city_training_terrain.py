@@ -20,3 +20,17 @@ def test_lane_geometry_and_training_origins():
             assert pos[2] + size[2]/2 * math.cos(angle) + direction * size[0]/2 * math.sin(angle) == pytest.approx(height)
         assert size[0] * math.cos(angle) == pytest.approx(length)
         assert 0 < spec['start_x'] < spec['goal_x'] < sum(segment[0] for segment in segments)
+
+
+def test_ball_scoring_in_quay_coordinates():
+    from green_city.quay_scoring import basket_crossed, goal_crossed
+    import json
+    from green_city.street_slice import LAYOUT_PATH
+    spec = json.loads(LAYOUT_PATH.with_name('green_city_courtyard.json').read_text())
+    goal, basket = spec['soccer'], spec['basket']
+    assert goal_crossed((4, 2, .12), (6, 2, .12), goal)
+    assert not goal_crossed((4, 1, .12), (6, 1, .12), goal)
+    assert not goal_crossed((6, 2, .12), (4, 2, .12), goal)
+    assert basket_crossed((5, 6, 1.6), (5, 6, 1.1), basket)
+    assert not basket_crossed((5.2, 6, 1.6), (5.2, 6, 1.1), basket)
+    assert not basket_crossed((5, 6, 1.1), (5, 6, 1.6), basket)

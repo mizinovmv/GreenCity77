@@ -25,12 +25,18 @@ def terrain_boxes(spec, origin):
             x += length
 
 
-def apply_terrain(cfg, spec, origin):
+def apply_terrain(cfg, spec, origin, *, reverse=False, height_offset=0.):
     import isaaclab.sim as sim
     from isaaclab.assets import AssetBaseCfg
 
     material = sim.RigidBodyMaterialCfg(static_friction=spec['friction'], dynamic_friction=spec['friction'])
     for name, size, pos, rot in terrain_boxes(spec, origin):
+        x, y, z = pos
+        if reverse:
+            x, y = -x, -y
+            w, _, qy, _ = rot
+            rot = (0., -qy, 0., w)
+        pos = (x, y, z - height_offset)
         setattr(cfg.scene, f'terrain_{name}', AssetBaseCfg(
             prim_path='{ENV_REGEX_NS}/Terrain_' + name,
             spawn=sim.CuboidCfg(size=size, collision_props=sim.CollisionPropertiesCfg(), physics_material=material),
