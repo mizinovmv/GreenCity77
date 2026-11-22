@@ -5,6 +5,8 @@ import random
 from pxr import Gf, Usd, UsdGeom
 
 from .terrace import terrace
+from .trim import frieze
+from .harbour import dress_port
 from .inventory import write_inventory
 from .frontage import window, entrance_windows
 from .geometry import Asset, PALETTE
@@ -21,8 +23,10 @@ def instance(stage, name, filename, position, angle=0., scale=(1., 1., 1.)):
     node.GetPrim().SetInstanceable(True)
 
 
-def building(root, style, floors, detailed):
+def building(root, style, floors, detailed, sign_index=None):
     name = f'house_{style}_{floors}_{int(detailed)}'
+    if sign_index is not None:
+        name += f'_shop_{sign_index}'
     asset = Asset(root / (name + '.usda'), (10, 9, floors*3), 'stucco', 0)
     box = asset.box
     wall = ('coral', 'concrete', 'terrazzo')[style]
@@ -42,15 +46,25 @@ def building(root, style, floors, detailed):
                 box(path+'/Lintel',(x,-4.15,z+1.08),(2.25,.62,.18),wall)
                 box(path+'/Mullion',(x+.18,-4.03,z),(.07,.12,2.02),'graphite')
                 box(path+'/Pier',(x-1.08,-4.07,z),(.25,.46,2.84),wall)
-                if (bay+style)%3 != 1:
+                if floor==0:
+                    box(path+'/DisplayShelf',(x,-4.25,z-.48),(1.8,.34,.055),'wood')
+                    for j in range(3):
+                        asset.cylinder(path+f'/Ceramic_{j}',(x-.5+j*.42,-4.22,z-.33),
+                                       .09+.018*j,.23,'paint' if j%2 else 'teal')
+                elif (bay+floor+style)%3==0:
+                    width=.40+.10*(floor%3)
+                    box(path+'/Shutter',(x-.94+width/2,-4.13,z),(width,.12,1.94),'wood')
+                if (bay+floor+style)%3 != 1:
                     box(path+'/Balcony',(x,-4.51,z-1.12),(2.4,1.36,.17),'terrazzo')
                     box(path+'/Rail',(x,-5.10,z-.31),(2.34,.06,.07),'graphite')
                     for j in range(8):
                         box(path+f'/Bar_{j}',(x-1.12+j*.32,-5.1,z-.70),(.032,.038,.82),'graphite')
+        if detailed:
+            frieze(asset,floor,style,z+1.43)
         box(f'/Asset/Course_{floor}', (0,0,z+1.43),(10.3,9.25,.18),'terrazzo')
     box('/Asset/RoofTank', (2,1,3*floors+.82),(2.7,2.1,1.64),'graphite')
     if detailed:
-        word = WORDS[style]
+        word = WORDS[(style+floors if sign_index is None else sign_index) % len(WORDS)]
         PALETTE[word] = ((.07,.05,.04),.33,.1)
         asset.box('/Asset/Marquee',(0,-4.91,2.64),(4.2,.22,.91),word)
         from pxr import Sdf, UsdShade
@@ -76,17 +90,18 @@ def palm(root):
     asset.mesh('/Asset/Trunk',points,faces,'wood')
     rng = random.Random(602)
     for i in range(29):
-        angle = i*2.39996
+        angle = i*2.39996+rng.uniform(-.17,.17)
         dx,dy = math.cos(angle),math.sin(angle)
         length = rng.uniform(2.35,3.65)
         tilt = 1.6*(i%4)/3
         points, faces = [], []
         for j in range(31):
             t = j/30
-            x,y = .62+dx*t*length,dy*t*length
+            bend = .4*t*t*math.sin(i)
+            x,y = .62+dx*t*length-dy*bend,dy*t*length+dx*bend
             z = 6.17 + 1.8*math.sin(t*2.7) + (tilt-1.7)*t
             for side in (-1,1):
-                w = side*(.10+.59*math.sin(math.pi*t)**.7)
+                w = side*(.06+.56*math.sin(math.pi*t)**.7)*rng.uniform(.68,1.12)
                 k = len(points)
                 points.extend([(x,y,z), (x+dx*.13,y+dy*.13,z+.015),
                                (x+dx*.37-dy*w,y+dy*.37+dx*w,z-.38*abs(w))])
@@ -119,16 +134,16 @@ def write_surroundings(root, layout):
             if key not in templates:
                 templates[key] = building(root,*key)
             instance(coast.stage,f'/Asset/Block_{row}_{i+7}',templates[key],(x,y,-.18),180)
-    entry_wing = building(root,1,3,True)
+    entry_wing = building(root,1,3,True,0)
     instance(coast.stage,'/Asset/EntryWing', entry_wing,(27.6,0,-.18),-90)
     for i in range(1,5):
-        instance(coast.stage,f'/Asset/EntryArcade_{i}',building(root,i%3,3+i%2,True),
+        instance(coast.stage,f'/Asset/EntryArcade_{i}',building(root,i%3,3+i%2,True,i),
                  (26+(i%2)*.65, -i*10.25,-.18),-90)
     terrace(root)
     for i,y in enumerate((-7.9,-13.4,-19.6)):
         instance(coast.stage,f'/Asset/Cafe_{i}','terrace',(19.6,y,-.14),90)
     for i,y in enumerate((7.8,12.7)):
-        instance(coast.stage,f'/Asset/NorthArcade_{i}',entry_wing,(27.5+i*4,y,-.18),-90)
+        instance(coast.stage,f'/Asset/NorthArcade_{i}',building(root,i,3+i,True,5+i),(27.5+i*4,y,-.18),-90)
     palm(root)
     for i in range(24):
         x = -65 + (i//2)*12.2
@@ -142,9 +157,9 @@ def write_surroundings(root, layout):
         points,faces=[],[]
         for i in range(100):
             x = -260+i*5.2
-            h = 9+ridge*4 + 6*math.sin(i*.16+ridge)+4*math.cos(i*.29)+rng.uniform(-1,1)
+            h = 9+ridge*4 + 6*math.sin(i*.16+ridge)+4*math.cos(i*.29)+rng.uniform(-1.4,1.4)+2*math.sin(i*.51+ridge)
             for j,z in enumerate((-.5,h*.55,h,h*.72,-.5)):
-                points.append((x,112+ridge*30+j*6+3*math.cos(i*.12),z*.32))
+                points.append((x,112+ridge*30+j*6+3*math.cos(i*.12),z*(.30+ridge*.085)))
                 k=i*5+j
                 if i and j:
                     faces.append((k-6,k-1,k,k-5))
@@ -156,6 +171,7 @@ def write_surroundings(root, layout):
             coast.beam(f'/Asset/Mast_{i}_{j}',(x+j*3,y,0),(x+1.5,y,12),.22,'teal')
         coast.beam(f'/Asset/Jib_{i}',(x-4,y,11),(x+10,y,15),.28,'teal')
         coast.beam(f'/Asset/Cable_{i}',(x+9,y,14.6),(x+9,y,7),.025,'graphite')
+    dress_port(coast,rng)
     coast.save()
     finish(root)
     write_inventory(root,layout)

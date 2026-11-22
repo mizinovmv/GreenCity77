@@ -4,7 +4,7 @@ from pxr import Sdf, UsdGeom, UsdShade
 
 def window(asset, path, corners, bay, upper):
     stage = asset.stage
-    matpath = '/Asset/Materials/Arcade_'+str((bay+int(upper))%4)
+    matpath = f'/Asset/Materials/Arcade_{int(upper)}_'+str((bay+int(upper))%4)
     mat = UsdShade.Material.Get(stage,matpath)
     if not mat:
         mat = UsdShade.Material.Define(stage,matpath)

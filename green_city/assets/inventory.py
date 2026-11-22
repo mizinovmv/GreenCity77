@@ -30,8 +30,15 @@ def write_inventory(root, layout):
             if hashlib.sha256(path.read_bytes()).hexdigest() != texture['sha256']:
                 raise ValueError(f'Unexpected original texture: {path.name}')
             ids['original/'+path.name] = 'configs/'+manifest.name
-    for key in ('shell','cover','joint'):
-        ids['preview/'+key]='green_city/view_city.py'
+    concrete = root.parent/'cc0/concrete.jpg'
+    if concrete.is_file():
+        from green_diagnostic.license_registry import REGISTRY_PATH, file_sha256, check_record
+        records = {r['id']:r for r in json.loads(REGISTRY_PATH.read_text())['records']}
+        key = 'brise-concrete-diffuse'
+        if check_record(key,records,'internal-simulation',{key:{'sha256':file_sha256(concrete)}}):
+            raise ValueError('Concrete texture failed admission')
+        inventory['items'].append(dict(id='texture/concrete', origin='registered',
+                                       record=key, path='../cc0/concrete.jpg'))
     for preset in ('sunset','twilight','rain_night'):
         ids['environment/'+preset]='green_city/lighting.py'
     inventory['items'].extend(dict(id=name,path=source+'#'+name,origin='original',

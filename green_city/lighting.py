@@ -6,11 +6,13 @@ from .assets.finishes import save_map
 PRESETS = {
     'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),1250,1100),
     'twilight': ((.026,.063,.21),(.54,.29,.39),(.63,.49,.74),630,680),
-    'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),225,330),
+    'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),480,720),
 }
 CAMERAS = {
     'arcade': ((.4,-5.4,1.52),(12.1,-1.05,1.62),26),
     'quayside': ((9.5,-5.1,1.48),(3.2,-.4,1.56),27),
+    'portrait': ((8.8,-5.3,1.48),(5.5,-2.65,1.24),34),
+    'harbour': ((13,-7,4.0),(-14,27,2.7),27),
     'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
 }
 
@@ -57,12 +59,21 @@ def lights(stage, root, preset):
             wallwash.AddTranslateOp().Set((19.9,y,2.6))
     bounce = UsdLux.SphereLight.Define(stage,'/World/ArcadeBounce')
     bounce.CreateRadiusAttr(1.3)
-    bounce.CreateIntensityAttr(3400 if preset=='rain_night' else 5600)
+    bounce.CreateIntensityAttr(7400 if preset=='rain_night' else 5600)
     bounce.CreateColorAttr((1,.81,.65))
     bounce.CreateDiffuseAttr(1.)
     bounce.CreateSpecularAttr(.32)
     if not bounce.GetOrderedXformOps():
         bounce.AddTranslateOp().Set((2,-6,5))
+    for i,pos in enumerate(((7.5,-5.4,3.1),(3.8,-3.8,3.8))):
+        softbox = UsdLux.SphereLight.Define(stage,f'/World/PromenadeLight_{i}')
+        softbox.CreateRadiusAttr(.82)
+        softbox.CreateIntensityAttr(38000 if i==0 else 22000)
+        softbox.CreateColorAttr((1,.89,.78) if i==0 else (.72,.83,1))
+        softbox.CreateDiffuseAttr(.65)
+        softbox.CreateSpecularAttr(.95)
+        if not softbox.GetOrderedXformOps():
+            softbox.AddTranslateOp().Set(pos)
     for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
         light = UsdLux.SphereLight.Define(stage,f'/World/Lamp_{i}')
         light.CreateRadiusAttr(.15)
