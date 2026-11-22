@@ -152,25 +152,6 @@ def write_surroundings(root, layout):
         instance(coast.stage,f'/Asset/Palm_{i}','palm',(x,y,-.16),rng.uniform(0,360),(scale,)*3)
     if (root.parent/'originals/arcade.png').is_file():
         entrance_windows(coast,layout)
-    PALETTE['distant_hill'] = ((.085,.15,.19),.94,0.)
-    for ridge in range(3):
-        points,faces=[],[]
-        for i in range(100):
-            x = -260+i*5.2
-            h = 9+ridge*4 + 6*math.sin(i*.16+ridge)+4*math.cos(i*.29)+rng.uniform(-1.4,1.4)+2*math.sin(i*.51+ridge)
-            for j,z in enumerate((-.5,h*.55,h,h*.72,-.5)):
-                points.append((x,112+ridge*30+j*6+3*math.cos(i*.12),z*(.30+ridge*.085)))
-                k=i*5+j
-                if i and j:
-                    faces.append((k-6,k-1,k,k-5))
-        coast.mesh(f'/Asset/Ridge_{ridge}',points,faces,'distant_hill')
-    for i in range(3):
-        x,y= -48+i*13,58+i*2
-        coast.box(f'/Asset/Wharf_{i}',(x,y,.3),(13,9,.8),'concrete')
-        for j in range(2):
-            coast.beam(f'/Asset/Mast_{i}_{j}',(x+j*3,y,0),(x+1.5,y,12),.22,'teal')
-        coast.beam(f'/Asset/Jib_{i}',(x-4,y,11),(x+10,y,15),.28,'teal')
-        coast.beam(f'/Asset/Cable_{i}',(x+9,y,14.6),(x+9,y,7),.025,'graphite')
     dress_port(coast,rng)
     coast.save()
     finish(root)

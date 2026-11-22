@@ -1,34 +1,95 @@
-"""Distant harbour silhouettes in metres. All geometry is render-only."""
+"""Port structures and terraced hillside, in world metres."""
+from math import cos, sin
+
 from .geometry import PALETTE
 
 
-def dress_port(asset, rng):
-    for i, color in enumerate(((.17,.22,.24),(.20,.27,.31),(.27,.33,.35))):
-        PALETTE[f'marine_{i}'] = (color,.81,0.)
-    panes, faces = [], []
-    for i in range(30):
-        x = -100 + 5.7*i
-        high = rng.uniform(3,11)
-        shade = f'marine_{i%3}'
-        asset.box(f'/Asset/Shore_{i}',(x,101,high/2),(rng.uniform(3,6),8,high),shade)
-        for floor in range(int(high/2.5)):
-            for bay in (-1,0,1):
-                a,b = x+bay*1.04,1.1+floor*2.5
-                k = len(panes)
-                panes.extend([(a-.29,96.97,b),(a+.29,96.97,b),(a+.29,96.97,b+.72),(a-.29,96.97,b+.72)])
-                faces.append((k,k+1,k+2,k+3))
-        if i%5==0:
-            asset.cylinder(f'/Asset/Silo_{i}',(x+1,94,5.5),1.75,11,shade)
-            asset.cylinder(f'/Asset/SiloCap_{i}',(x+1,94,11.1),1.88,.25,'steel')
-    asset.mesh('/Asset/ShoreWindows',panes,faces,'glass')
-    for i in range(18):
-        x,y=-52+(i%9)*3.9,57+(i//9)*2.1
-        h=1.8 if i%4 else 3.6
-        asset.box(f'/Asset/Freight_{i}',(x,y,.7+h/2),(3.6,1.8,h),('marine_0','wood','marine_2')[i%3])
-    for i in range(4):
-        x,y=-26+i*2.6,35+i%2*1.6
-        pts=[(x+dx,y+dy,z) for z,w,l in ((-.21,.34,1.55),(.39,.80,2.25))
-             for dx,dy in ((0,l),(-w,.7),(-w,-l),(w,-l),(w,.7))]
-        faces=[(j,(j+1)%5,(j+1)%5+5,j+5) for j in range(5)]
-        asset.mesh(f'/Asset/Skiff_{i}',pts,faces+[tuple(range(5,10))],'paint')
-        asset.box(f'/Asset/SkiffSeat_{i}',(x,y,.45),(1.31,.32,.12),'wood')
+def crane(a, x, y, n):
+    path = f'/Asset/Gantry_{n}'
+    for side in (-1, 1):
+        offset = side * 1.35
+        for foot in (-1, 1):
+            a.beam(f'{path}/Leg_{side+1}_{foot+1}', (x+foot*3,y+offset,.9),
+                   (x+foot*1.4,y+offset,8.4),.24,'dock_steel')
+        a.box(f'{path}/Rail_{side+1}',(x,y+offset,.98),(7,.52,.55),'graphite')
+        for level in (0, 1):
+            z = 10.1+level*1.4
+            a.beam(f'{path}/Chord_{side+1}_{level}',(x-5,y+offset,z),
+                   (x+12,y+offset,z+4.3),.12,'dock_steel')
+        for j in range(12):
+            t = j/12
+            z = 10.1+4.3*t
+            a.beam(f'{path}/Web_{side+1}_{j}',(x-5+17*t,y+offset,z+1.4*(j%2)),
+                   (x-5+17*(j+1)/12,y+offset,z+4.3/12+1.4*((j+1)%2)),.085,'dock_steel')
+        a.beam(f'{path}/Stay_{side+1}',(x-3,y+offset,10),(x+1,y+offset,15.6),.13,'dock_steel')
+        a.beam(f'{path}/Tie_{side+1}',(x+1,y+offset,15.6),(x+11,y+offset,14.4),.06,'steel')
+        a.beam(f'{path}/Fall_{side+1}',(x+11,y+offset,14.1),(x+11,y+offset,6),.045,'graphite')
+    a.box(path+'/Head',(x,y,8.9),(5.8,3.7,1.4),'dock_steel')
+    a.box(path+'/Cab',(x+2,y-1.4,10.45),(2.1,1.7,1.8),'glass')
+    a.box(path+'/Counterweight',(x-3.2,y,10.5),(3.2,3.3,2.6),'shadow')
+    a.box(path+'/Spreader',(x+11,y,5.9),(1.3,3.1,.4),'paint')
+
+
+def ridge(x, tier):
+    return 6+tier*8+4*sin(x*.057+tier)+2.3*cos(x*.11-tier)
+
+
+def dress_port(a, rng):
+    PALETTE.update(dock_steel=((.21,.27,.26),.57,.42),
+                   oxidized=((.30,.109,.065),.77,.15),
+                   mist=((.24,.32,.34),.94,0), scrub=((.13,.21,.18),.91,0))
+    for tier in range(3):
+        points, faces = [], []
+        for j in range(7):
+            for i in range(111):
+                x=-260+i*4.8
+                height = ridge(x,tier)*sin(j*3.14159/6)
+                points.append((x,89+27*tier+j*5,height-.6+rng.uniform(-.5,.5)))
+                k=len(points)-1
+                if i and j:
+                    faces.append((k-112,k-111,k,k-1))
+        a.mesh(f'/Asset/Ridge_{tier}',points,faces,'scrub' if tier==0 else 'mist')
+        for i in range(34):
+            x=-116+i*6.8+rng.uniform(-1.3,1.3)
+            y=99+27*tier
+            z=ridge(x,tier)*.82-1
+            w,h=rng.uniform(2,4),rng.uniform(2.2,6)
+            p=f'/Asset/Town_{tier}_{i}'
+            a.box(p+'/House',(x,y,z+h/2),(w,4,h),('paint','concrete','mist')[tier])
+            roof=[(x+dx,y+dy,z+h+dz) for dy in (-2.2,2.2)
+                  for dx,dz in ((-w*.56,0),(0,1.1),(w*.56,0))]
+            a.mesh(p+'/Roof',roof,[(0,2,1),(5,3,4),(0,1,4,3),(1,2,5,4)],'oxidized')
+            for j in range(2):
+                a.box(p+f'/Pane_{j}',(x+(j-.5)*w*.48,y-2.03,z+h-.84),
+                      (.56,.07,.85),'amber_light' if rng.random()<.22 else 'glass')
+    a.box('/Asset/Wharf',(-30,58,.55),(64,12,1.15),'concrete')
+    for j in range(28):
+        x=-60+j*2.22
+        a.cylinder(f'/Asset/Pile_{j}',(x,52.2,-.1),.28,2,'wood')
+        if j%3==0:
+            a.cylinder(f'/Asset/Fender_{j}',(x,51.93,.51),.50,.28,'rubber',axis='Y')
+    for i in range(3):
+        crane(a,-54+i*18,54+i%2*2,i)
+    for j in range(2):
+        for i in range(10):
+            x,y=-59+i*6.25,57+j*2.65
+            for k in range(rng.randint(1,3)):
+                p=f'/Asset/Cargo_{j}_{i}_{k}'
+                shade=rng.choice(('oxidized','dock_steel','graphite','paint'))
+                a.box(p+'/Shell',(x,y,2.33+2.4*k),(6,2.42,2.4),shade)
+                for rib in range(14):
+                    a.box(p+f'/Rib_{rib}',(x-2.8+rib*.43,y-1.23,2.33+2.4*k),
+                          (.09,.085,2.26),shade)
+    for i,(x,y,s) in enumerate(((-32,48,1.),(-9,43,.64),(-58,45,.83))):
+        p=f'/Asset/Coaster_{i}'
+        sections=[(-9,.3),(-7.9,1.8),(-5,2.15),(4.7,2.15),(7.4,1.7),(10,.06)]
+        hull=[(x+s*along,y+s*side*width*flare,z*s) for z,flare in ((-.36,.75),(1.52,1))
+              for along,width in sections for side in (-1,1)]
+        faces=[(j,j+2,j+14,j+12) for j in range(0,10,2)]
+        faces += [(j+12,j+14,j+2,j) for j in range(1,11,2)]
+        faces += [(j,j+2,j+3,j+1) for j in range(12,22,2)]
+        a.mesh(p+'/Hull',hull,faces+[(0,12,13,1),(10,11,23,22)],'dock_steel')
+        for j,(dx,z,l,w,h,mat) in enumerate(((-5.5,2.35,4.1,3.2,1.7,'paint'),
+                (-5.8,3.42,3.25,3.4,.52,'glass'),(-5.8,3.78,3.7,3.65,.2,'paint'),
+                (-7,4.1,.7,.8,1.4,'graphite'),(2.2,1.8,8.5,3,.53,'oxidized'))):
+            a.box(p+f'/Deck_{j}',(x+dx*s,y,z*s),(l*s,w*s,h*s),mat)
