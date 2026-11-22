@@ -19,8 +19,8 @@ def neighbourhood(asset, rng, tier):
               'Stucco':(.43,.39,.31),'Pine':(.055,.14,.11),'Olive':(.18,.24,.14),
               'Recess':(.095,.12,.13),'Lane':(.22,.22,.21)}
     for name, color in colors.items():
-        fade = .14+tier*.13
-        PALETTE[f'{name}{tier}'] = (tuple(v*(1-fade)+h*fade for v,h in zip(color,haze)),.84,0.)
+        fade = .035+tier*.08
+        PALETTE[f'{name}{tier}'] = (tuple(v*.32*(1-fade)+h*fade for v,h in zip(color,haze)),.84,0.)
 
     def surface(name, vertices, polygons):
         points, faces = batches[name]
@@ -55,13 +55,20 @@ def neighbourhood(asset, rng, tier):
             h = 1.25+floors*1.22
             block(rng.choice(('Lime','Marble','Rose','Sage')),x,y,z,w,d,h)
             roof = z+h
-            if rng.random()<.45:
+            if rng.random()<.72:
                 verts=[(x+dx*w,y+dy*d,roof+dz) for dy in (-.55,.55)
-                       for dx,dz in ((-.54,0),(0,.78),(.54,0))]
-                surface('Roof',verts,[(0,1,4,3),(1,2,5,4),(2,1,0),(3,4,5)])
+                       for dx,dz in ((-.58,0),(-.08,d*.41),(.58,0))]
+                surface('Roof',verts,[(0,1,4,3),(1,2,5,4),(0,2,1),(3,4,5)])
             else:
                 block('Stucco',x,y,roof,w+.15,d+.15,.14)
                 block('Marble',x+.18*w,y,roof+.14,.4*w,.62*d,.65)
+            # Deep eaves and projecting loggias cast shadows across sunny plaster.
+            front = y-d/2
+            block('Shale',x,front-.12,roof-.18,w+.22,.42,.18)
+            if floors>=2 and rng.random()<.52:
+                block('Roof',x,front-.40,roof-1.38,w*.78,.85,.19)
+                for edge in (-1,1):
+                    block('Stucco',x+edge*w*.37,front-.73,roof-1.19,.16,.16,1.05)
             bays = max(1, int(w/rng.uniform(1.15,2.5)))
             pitch = w/bays
             opening = pitch*rng.uniform(.32,.62)
@@ -83,14 +90,17 @@ def neighbourhood(asset, rng, tier):
         z = ground(x,y,tier)
         block('Shale',x,y,z,.21,.21,h*.88)
         spread = rng.uniform(.42,1.35)
-        for lobe in range(rng.randint(2,5)):
+        columnar = rng.random()<.38
+        spread *= .60 if columnar else 1.3
+        for lobe in range(rng.randint(3,6)):
             xx,yy=x+rng.uniform(-.65,.65),y+rng.uniform(-.65,.65)
+            lift = lobe*.105*h if columnar else .22*h*sin(lobe*2.4)
             verts=[]
             for ring,(radius,dz) in enumerate(((.22,.6),(.88,.77),(.82,.96),(.25,1.07))):
                 for k in range(8):
                     angle=k*pi/4+ring*.18
                     r=spread*radius*rng.uniform(.77,1.22)
-                    verts.append((xx+r*cos(angle),yy+r*sin(angle),z+h*dz+rng.uniform(-.09,.09)))
+                    verts.append((xx+r*cos(angle),yy+r*sin(angle),z+lift+h*dz+rng.uniform(-.09,.09)))
             faces=[(r*8+k,r*8+(k+1)%8,(r+1)*8+(k+1)%8,(r+1)*8+k)
                    for r in range(3) for k in range(8)]
             surface('Pine' if lobe<3 else 'Olive',verts,faces+[tuple(range(24,32))])

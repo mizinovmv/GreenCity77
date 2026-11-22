@@ -23,7 +23,7 @@ def write_inventory(root, layout):
              'green_city/assets/harbour.py'),
             (('Town_',),'green_city/assets/headland.py'),
             (('Gantry_0','Gantry_2'),'green_city/assets/dockyard.py'),
-            (('Gallery_',),'green_city/assets/frontage.py'),
+            (('Gallery_','Footing_','Downpipe_','Collar_','Sunshade_','Runoff_','Shop_','Arch_','Condenser_'),'green_city/assets/frontage.py'),
             (('Sea','WharfFoam'),'green_city/assets/sea.py')):
             if name.startswith(prefixes):
                 source = generator
