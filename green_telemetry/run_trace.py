@@ -1,4 +1,4 @@
-"""Record one contract v1 trace: Green walks in the street slice, is pushed and falls."""
+"""Record a contract v1 trace of a push test or a trained curb approach."""
 import argparse
 import hashlib
 import importlib.metadata
@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 
 from green_city.assets.pack import write_city_assets
+from green_city.curb import (APPROACH_M, APPROACH_SPEED_M_S, SETTLE_ON_TOP_S,
+                             CurbApproach, attach_curb_actor, curb_start, foot_box_vertices, guard_root_writes)
+from green_city.episode import EPISODE, evaluate_episode
 from green_city.street_slice import ASSETS_PATH, LAYOUT_PATH, PROFILES, apply_city_scene, load_layout
 from green_telemetry.contract import SCHEMA, TraceRecorder, read_trace, validate_trace, write_trace
 
@@ -104,6 +107,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, default='detailed')
     parser.add_argument('--seed', type=int, default=17)
+    parser.add_argument('--curb-policy', type=Path, help='Evaluate the city curb with a trained unified.pt export')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
@@ -112,18 +116,22 @@ def main():
     from green_diagnostic.run import diagnostic_kit_args
     args.kit_args = diagnostic_kit_args(1, args.kit_args)
     layout = load_layout()
+    limit = LIMIT
+    if args.curb_policy:
+        layout = curb_start(layout)
+        limit = round(EPISODE['timeout_s'] / .02) + 2
     profile = layout['profiles'][args.profile]
     import green_locomotion.wbc_task as wbc_task
-    from green_locomotion.actuator_profile import enable_profile, load_profile
+    from green_locomotion.actuator_profile import attach_sensor_noise, enable_profile, load_profile
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
-    enable_profile(wbc_task, 'real-v1', load_sim_profile(profile['sim_profile'])['dt'])
+    actuator_profile = enable_profile(wbc_task, 'real-v1', load_sim_profile(profile['sim_profile'])['dt'])
     from green_locomotion.wbc_policy import NativeGreenWBC
     import torch
     import warp as wp
     cfg = wbc_task.GreenWBCCfg()
     cfg.scene.num_envs, cfg.seed = 1, args.seed
     apply_sim_profile(cfg, profile['sim_profile'])
-    cfg.episode_length_s = LIMIT * .02 + 2
+    cfg.episode_length_s = limit * .02 + 2
     report = {'schema': SCHEMA, 'profile': args.profile, 'seed': args.seed, 'execution_error': None, 'source': 'Isaac simulation, not hardware'}
     with launch_simulation(cfg, args):
         asset_root = Path('city-assets').resolve()
@@ -136,6 +144,15 @@ def main():
             ids = torch.tensor([0], device=env.device)
             env.reset(env_ids=ids, seed=args.seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+            curb = None
+            if args.curb_policy:
+                from green_arena.inputs import load_inputs
+                curb = CurbApproach(layout, foot_box_vertices(load_inputs()))
+                attach_curb_actor(policy, env, args.curb_policy, layout)
+                attach_sensor_noise(policy, actuator_profile, args.seed)
+                if robot.is_fixed_base or cfg.sim.gravity[2] >= 0.:
+                    raise ValueError('The curb requires a free base and active gravity')
+                guard_root_writes(robot)
             drive = robot.actuators['green_wbc']
             joint_ids = torch.as_tensor(drive.joint_indices, device=env.device, dtype=torch.long)
             names = [robot.joint_names[i] for i in joint_ids.tolist()]
@@ -153,14 +170,21 @@ def main():
                 velocity = wp.to_torch(robot.root_view.get_dof_velocities())[0, joint_ids].cpu().numpy()
                 torque = drive.applied_effort[0].detach().cpu().numpy()
                 force = sensor.data.net_normal_forces_w_history.torch[0, 0, feet].norm(dim=-1).cpu().numpy()
+                time_s = round(counter[0] * .001, 6)
+                if curb is not None:
+                    feet_pose = robot.data.body_link_pose_w.torch[0, foot_bodies].cpu().numpy()
+                    curb.sample(time_s, feet_pose)
+                    foot_pos = feet_pose[:, :3].flatten()
+                else:
+                    foot_pos = robot.data.body_pos_w.torch[0, foot_bodies].flatten()
                 velocity, torque = [round(float(v), 5) for v in velocity], [round(float(v), 5) for v in torque]
-                recorder.add(dict(physics_step=counter[0], sim_time_s=round(counter[0] * .001, 6), sample='physics', task_phase=phase[0],
+                recorder.add(dict(physics_step=counter[0], sim_time_s=time_s, sample='physics', task_phase=phase[0],
                                   joint_pos=round_list(position), joint_vel=velocity, command=round_list(policy.last_targets[0, command_ids]),
                                   applied_torque=torque, torque_saturated=[abs(t) >= .99 * float(e) for t, e in zip(torque, efforts)],
                                   speed_saturated=[abs(v) >= .99 * float(s) for v, s in zip(velocity, speeds)],
                                   mechanical_power=[round(t * v, 5) for t, v in zip(torque, velocity)], contact_force=round_list(force, 3),
                                   imu_gravity=round_list(robot.data.projected_gravity_b.torch[0]), imu_ang_vel=round_list(robot.data.root_ang_vel_b.torch[0]),
-                                  base_pos=round_list(robot.data.root_pos_w.torch[0]), foot_pos=round_list(robot.data.body_pos_w.torch[0, foot_bodies].flatten())))
+                                  base_pos=round_list(robot.data.root_pos_w.torch[0]), foot_pos=round_list(foot_pos)))
                 for kind in contact.update(force.tolist()):
                     recorder.mark(kind)
                 counter[0] += 1
@@ -173,14 +197,22 @@ def main():
             env.sim.step = traced_step
             fall_at = None
             with torch.inference_mode():
-                for control in range(LIMIT):
+                for control in range(limit):
                     walking = control >= STAND
-                    phase[0] = 'push' if STAND + WALK <= control < STAND + WALK + PUSH_CONTROLS else 'after_push' if control >= STAND + WALK else 'walk' if walking else 'stand'
-                    if control == STAND + WALK:
-                        push(PUSH_NS / (PUSH_CONTROLS * env.step_dt))
-                    if control == STAND + WALK + PUSH_CONTROLS:
-                        push(0.)
-                    policy.command({'lin_vel_x': .5 if walking else 0., 'ang_vel_z': 0.})
+                    if curb is None:
+                        phase[0] = 'push' if STAND + WALK <= control < STAND + WALK + PUSH_CONTROLS else 'after_push' if control >= STAND + WALK else 'walk' if walking else 'stand'
+                        if control == STAND + WALK:
+                            push(PUSH_NS / (PUSH_CONTROLS * env.step_dt))
+                        if control == STAND + WALK + PUSH_CONTROLS:
+                            push(0.)
+                        policy.command({'lin_vel_x': .5 if walking else 0., 'ang_vel_z': 0.})
+                    else:
+                        now = control * env.step_dt
+                        pose = robot.data.root_pose_w.torch[0].cpu().numpy()
+                        policy.command(curb.command(pose, now, walking))
+                        phase[0] = 'hold' if curb.stopped_at is not None else 'walk' if walking else 'stand'
+                        if curb.stopped_at is not None and now - curb.stopped_at >= SETTLE_ON_TOP_S:
+                            break
                     env.step(policy.action(env))
                     if fall_at is None and env.green_forward_runs[0].report()['fallen']:
                         fall_at = control
@@ -196,8 +228,16 @@ def main():
             components = dict(schema=SCHEMA, scene=f"{layout['name']}:{hashlib.sha256(LAYOUT_PATH.read_bytes()).hexdigest()[:16]}",
                               robot='green-usd:de8638ac872e09a2', controller='green-wbc:2de5f4908730bd5a',
                               simulator=f"isaacsim-{importlib.metadata.version('isaacsim')}")
-            meta, rows = recorder.finish(dict(episode_id=f'city-fall-s{args.seed}', env_id=0, seed=args.seed, joints=names, components=components,
-                                              parameters=parameters, unavailable_channels=['imu_linear_acceleration', 'surface_material_per_contact']))
+            episode_id = f'city-fall-s{args.seed}'
+            metadata = {}
+            if curb is not None:
+                checkpoint_sha = hashlib.sha256(args.curb_policy.read_bytes()).hexdigest()
+                components['controller'] = f'green-unified:{checkpoint_sha}'
+                episode_id = f'city-curb-s{args.seed}'
+                metadata.update(external_support=False, base_writes_after_init=0, city_start_xy=layout['start_xy'])
+            meta, rows = recorder.finish(dict(episode_id=episode_id, env_id=0, seed=args.seed, joints=names, components=components,
+                                              parameters=parameters, unavailable_channels=['imu_linear_acceleration', 'surface_material_per_contact'],
+                                              **metadata))
             write_trace('trace.jsonl.gz', meta, rows)
             loaded_meta, loaded = read_trace('trace.jsonl.gz')
             errors = validate_trace(loaded_meta, loaded)
@@ -205,13 +245,22 @@ def main():
             report.update(valid=not errors, errors=errors[:10], records=len(rows), physics_steps=counter[0], fall_control=fall_at,
                           events={kind: kinds.count(kind) for kind in sorted(set(kinds))}, components=components,
                           trace_sha256=hashlib.sha256(Path('trace.jsonl.gz').read_bytes()).hexdigest())
+            if curb is not None:
+                verdict = evaluate_episode(loaded_meta, loaded, layout)
+                report['curb'] = dict(checkpoint=str(args.curb_policy.resolve()), checkpoint_sha256=checkpoint_sha,
+                                      start_xy=layout['start_xy'], approach_m=APPROACH_M,
+                                      commanded_speed_m_s=APPROACH_SPEED_M_S, final_base_pos_m=loaded[-1]['base_pos'],
+                                      max_base_x_m=max(row['base_pos'][0] for row in loaded), **curb.metrics(), **verdict)
+                Path('edge-clearance.json').write_text(json.dumps(curb.samples, indent=1) + '\n')
+                print('GREEN_CURB_RESULT', json.dumps(report['curb']), flush=True)
         except Exception as error:
             report['execution_error'] = repr(error)
         finally:
             env.sim.step = original_step
             Path('result.json').write_text(json.dumps(report, indent=1) + '\n')
             env.close()
+    return int(bool(report['execution_error'] or not report.get('valid')))
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
