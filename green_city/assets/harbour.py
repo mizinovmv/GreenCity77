@@ -1,6 +1,8 @@
 """Port structures and terraced hillside, in world metres."""
 from math import cos, sin
 
+from pxr import UsdGeom
+
 from .coastal_materials import coastal_surface
 from .geometry import PALETTE
 from .dockyard import COATINGS, jib
@@ -38,6 +40,21 @@ def dress_port(a, rng, *, with_tugs=False):
     PALETTE.update(dock_steel=((.21,.27,.26),.57,.42),
                    oxidized=((.17,.066,.042),.77,.15),
                    mist=((.13,.18,.215),.94,0), scrub=((.13,.21,.18),.91,0))
+    # The western ridge descends into a long, low spit across the outer bay.
+    points, faces = [], []
+    for i in range(161):
+        x = -992+i*5.2
+        y = 134+9*sin(x*.017)
+        crest = 12.4+1.8*sin(x*.045)+2.3*cos(x*.023)+.54*sin(x*.12)
+        for dy, height in ((-11,-1.2),(0,crest*.43),(11,crest),(20,crest*.72),(32,-1.2)):
+            points.append((x,y+dy,height))
+        if i:
+            for j in range(4):
+                k=i*5+j
+                faces.append((k-5,k,k+1,k-4))
+    PALETTE['slate'] = ((.16,.19,.22),.98,0.)
+    spit = UsdGeom.Mesh(a.mesh('/Asset/Ridge_West',points,faces,'slate'))
+    spit.CreateSubdivisionSchemeAttr('catmullClark')
     for tier in range(3):
         points, faces = [], []
         coords=[]
