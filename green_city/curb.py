@@ -1,10 +1,14 @@
 """Run the city curb approach with a trained Green actor and measure sole clearance."""
+import hashlib
+from io import BytesIO
 from itertools import product
 from math import atan2
 
 import numpy as np
 
-from .episode import EPISODE
+from green_locomotion.forward_evidence import fallen_from_pose
+
+from .episode import EPISODE, feet_on_top
 from .street_slice import world_center
 
 FOOT_NAMES = ('left_ankle_roll_link', 'right_ankle_roll_link')
@@ -12,7 +16,6 @@ BOX_SIGNS = np.array(list(product((-1., 1.), repeat=3)))
 BOX_EDGES = tuple((i, i ^ bit) for i in range(8) for bit in (1, 2, 4) if not i & bit)
 SOLE = BOX_SIGNS[:, 2] < 0.
 APPROACH_M, APPROACH_SPEED_M_S, STOP_PAST_CURB_M = 4., .5, .5
-SETTLE_ON_TOP_S = 1.5
 
 
 def curb_start(layout):
@@ -59,6 +62,8 @@ class CurbApproach:
         self.stop_x = self.edge_x + (curb[3] - curb[0]) + STOP_PAST_CURB_M
         self.foot_vertices = foot_vertices
         self.stopped_at = None
+        self.hold_started = None
+        self.fall_time_s = None
         self.samples = []
         self.closest_x = [float('-inf'), float('-inf')]
         self.closest_z = [None, None]
@@ -75,8 +80,25 @@ class CurbApproach:
         target_yaw = atan2(-y, 1.5)
         return dict(lin_vel_x=APPROACH_SPEED_M_S, ang_vel_z=float(np.clip(1.5 * (target_yaw - yaw), -.4, .4)))
 
-    def sample(self, time_s, foot_pose):
+    def hold_complete(self, row, layout):
+        """Request a stop on first double support and allow a full second of sustained contact."""
+        if not all(feet_on_top(row, layout)):
+            self.hold_started = None
+            return False
+        time_s = row['sim_time_s']
+        if self.stopped_at is None:
+            self.stopped_at = time_s
+        if self.hold_started is None:
+            self.hold_started = time_s
+        return time_s - self.hold_started >= EPISODE['hold_s']
+
+    def sample(self, time_s, foot_pose, base_z, gravity_z):
         """Use the real link orientations to transform the collision boxes into world space."""
+        if self.fall_time_s is not None:
+            return False
+        if fallen_from_pose(base_z, gravity_z):
+            self.fall_time_s = time_s
+            return True
         foot_pose = np.asarray(foot_pose)
         if not np.isfinite(foot_pose).all():
             raise ValueError('Nonfinite sole pose')
@@ -94,11 +116,13 @@ class CurbApproach:
                 previous = self.min_clearance[index]
                 self.min_clearance[index] = gap if previous is None else min(gap, previous)
                 self.samples.append([time_s, FOOT_NAMES[index], gap])
+        return False
 
     def metrics(self):
         return {
             'edge_x_m': self.edge_x,
             'curb_height_m': self.height,
+            'fall_time_s': self.fall_time_s,
             'sole_min_clearance_m': dict(zip(FOOT_NAMES, self.min_clearance)),
             'sole_distance_to_edge_m': {name: max(0., self.edge_x - x) for name, x in zip(FOOT_NAMES, self.closest_x)},
             'sole_height_at_closest_m': {name: self.closest_z[index] for index, name in enumerate(FOOT_NAMES)
@@ -113,7 +137,9 @@ def attach_curb_actor(policy, env, checkpoint, layout):
     from isaaclab.sensors import patterns
     from isaaclab.utils.math import quat_apply_yaw
 
-    model = torch.jit.load(str(checkpoint), map_location=env.device).eval()
+    weights = checkpoint.read_bytes()
+    model = torch.jit.load(BytesIO(weights), map_location=env.device).eval()
+    checkpoint_sha = hashlib.sha256(weights).hexdigest()
     cfg = patterns.GridPatternCfg(size=(1.6, .8), resolution=.1)
     grid, _ = cfg.func(cfg, env.device)
     if grid.shape != (153, 3):
@@ -136,6 +162,7 @@ def attach_curb_actor(policy, env, checkpoint, layout):
         return model(torch.cat((obs, scan), dim=-1)).clamp(-10., 10.).cpu().numpy()
 
     policy.controller.inference = infer
+    return checkpoint_sha
 
 
 def guard_root_writes(robot):

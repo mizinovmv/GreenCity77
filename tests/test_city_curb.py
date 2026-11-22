@@ -30,15 +30,19 @@ class CurbTest(unittest.TestCase):
         vertices = foot_box_vertices(fromstring(f'<robot>{links}</robot>'))
         route = CurbApproach(curb_start(load_layout()), vertices)
         ground, raised = [3.9, .1, .125, 0., 0., 0., 1.], [3.6, -.1, .2, 0., 0., 0., 1.]
-        route.sample(.1, [ground, raised])
+        route.sample(.1, [ground, raised], .9, -1.)
         result = route.metrics()
         self.assertAlmostEqual(result['sole_min_clearance_m'][FOOT_NAMES[0]], -.0201)
         self.assertIsNone(result['sole_min_clearance_m'][FOOT_NAMES[1]])
         self.assertAlmostEqual(result['sole_distance_to_edge_m'][FOOT_NAMES[1]], .245)
         self.assertAlmostEqual(result['sole_height_at_closest_m'][FOOT_NAMES[1]], .0549)
         raised[0] = 3.9
-        route.sample(.11, [ground, raised])
+        route.sample(.11, [ground, raised], .9, -1.)
         self.assertAlmostEqual(route.metrics()['sole_min_clearance_m'][FOOT_NAMES[1]], .0549)
+        self.assertTrue(route.sample(.111, [ground, ground], .549, -1.))
+        self.assertFalse(route.sample(.112, [ground, ground], .9, -1.))
+        self.assertAlmostEqual(route.metrics()['sole_min_clearance_m'][FOOT_NAMES[1]], .0549)
+        self.assertEqual(route.metrics()['fall_time_s'], .111)
 
     def test_velocity_commands_latch_stop_and_root_writes_are_guarded(self):
         route = CurbApproach(curb_start(load_layout()), None)
@@ -59,3 +63,14 @@ class CurbTest(unittest.TestCase):
         guard_root_writes(robot)
         with self.assertRaisesRegex(RuntimeError, 'Root write attempted'):
             robot.write_root_state_to_sim_index()
+
+    def test_delayed_landing_can_complete_and_interrupted_hold_restarts(self):
+        layout = curb_start(load_layout())
+        route = CurbApproach(layout, None)
+        route.command([route.stop_x, 0., .9, 0., 0., 0., 1.], 10., walking=True)
+        feet = [route.stop_x, .1, .145, route.stop_x, -.1, .145]
+        row = dict(sim_time_s=10.9, foot_pos=feet, contact_force=[250., 250.])
+        self.assertFalse(route.hold_complete(row, layout))
+        self.assertFalse(route.hold_complete({**row, 'sim_time_s': 11.3, 'contact_force': [250., 0.]}, layout))
+        self.assertFalse(route.hold_complete({**row, 'sim_time_s': 11.5}, layout))
+        self.assertTrue(route.hold_complete({**row, 'sim_time_s': 12.5}, layout))

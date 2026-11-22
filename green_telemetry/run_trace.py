@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 from green_city.assets.pack import write_city_assets
-from green_city.curb import (APPROACH_M, APPROACH_SPEED_M_S, SETTLE_ON_TOP_S,
-                             CurbApproach, attach_curb_actor, curb_start, foot_box_vertices, guard_root_writes)
+from green_city.curb import (APPROACH_M, APPROACH_SPEED_M_S, CurbApproach, attach_curb_actor,
+                             curb_start, foot_box_vertices, guard_root_writes)
 from green_city.episode import EPISODE, evaluate_episode
 from green_city.street_slice import ASSETS_PATH, LAYOUT_PATH, PROFILES, apply_city_scene, load_layout
 from green_telemetry.contract import SCHEMA, TraceRecorder, read_trace, validate_trace, write_trace
@@ -111,6 +111,8 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.curb_policy:
+        args.curb_policy = args.curb_policy.resolve()
     if args.profile != 'detailed':
         parser.error('Contract v1 needs 1 ms physics, use the detailed profile')
     from green_diagnostic.run import diagnostic_kit_args
@@ -146,9 +148,9 @@ def main():
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             curb = None
             if args.curb_policy:
-                from green_arena.inputs import load_inputs
+                from green_arena.inputs import PINS, USD, load_inputs
                 curb = CurbApproach(layout, foot_box_vertices(load_inputs()))
-                attach_curb_actor(policy, env, args.curb_policy, layout)
+                checkpoint_sha = attach_curb_actor(policy, env, args.curb_policy, layout)
                 attach_sensor_noise(policy, actuator_profile, args.seed)
                 if robot.is_fixed_base or cfg.sim.gravity[2] >= 0.:
                     raise ValueError('The curb requires a free base and active gravity')
@@ -167,26 +169,33 @@ def main():
             fall_at = None
 
             def traced_step(*step_args, **step_kwargs):
+                nonlocal fall_at
                 position = wp.to_torch(robot.root_view.get_dof_positions())[0, joint_ids].cpu().numpy()
                 velocity = wp.to_torch(robot.root_view.get_dof_velocities())[0, joint_ids].cpu().numpy()
                 torque = drive.applied_effort[0].detach().cpu().numpy()
                 force = sensor.data.net_normal_forces_w_history.torch[0, 0, feet].norm(dim=-1).cpu().numpy()
                 time_s = round(counter[0] * .001, 6)
+                base_pos = robot.data.root_pos_w.torch[0]
+                imu_gravity = robot.data.projected_gravity_b.torch[0]
+                fell_now = False
                 if curb is not None:
                     feet_pose = robot.data.body_link_pose_w.torch[0, foot_bodies].cpu().numpy()
-                    if fall_at is None:
-                        curb.sample(time_s, feet_pose)
+                    fell_now = curb.sample(time_s, feet_pose, float(base_pos[2]), float(imu_gravity[2]))
                     foot_pos = feet_pose[:, :3].flatten()
                 else:
                     foot_pos = robot.data.body_pos_w.torch[0, foot_bodies].flatten()
                 velocity, torque = [round(float(v), 5) for v in velocity], [round(float(v), 5) for v in torque]
-                recorder.add(dict(physics_step=counter[0], sim_time_s=time_s, sample='physics', task_phase=phase[0],
+                task_phase = 'after_fall' if curb is not None and curb.fall_time_s is not None else phase[0]
+                recorder.add(dict(physics_step=counter[0], sim_time_s=time_s, sample='physics', task_phase=task_phase,
                                   joint_pos=round_list(position), joint_vel=velocity, command=round_list(policy.last_targets[0, command_ids]),
                                   applied_torque=torque, torque_saturated=[abs(t) >= .99 * float(e) for t, e in zip(torque, efforts)],
                                   speed_saturated=[abs(v) >= .99 * float(s) for v, s in zip(velocity, speeds)],
                                   mechanical_power=[round(t * v, 5) for t, v in zip(torque, velocity)], contact_force=round_list(force, 3),
-                                  imu_gravity=round_list(robot.data.projected_gravity_b.torch[0]), imu_ang_vel=round_list(robot.data.root_ang_vel_b.torch[0]),
-                                  base_pos=round_list(robot.data.root_pos_w.torch[0]), foot_pos=round_list(foot_pos)))
+                                  imu_gravity=round_list(imu_gravity), imu_ang_vel=round_list(robot.data.root_ang_vel_b.torch[0]),
+                                  base_pos=round_list(base_pos), foot_pos=round_list(foot_pos)))
+                if fell_now:
+                    fall_at = counter[0] // cfg.decimation
+                    recorder.mark('fall')
                 for kind in contact.update(force.tolist()):
                     recorder.mark(kind)
                 counter[0] += 1
@@ -212,16 +221,17 @@ def main():
                         pose = robot.data.root_pose_w.torch[0].cpu().numpy()
                         policy.command(curb.command(pose, now, walking))
                         phase[0] = 'hold' if curb.stopped_at is not None else 'walk' if walking else 'stand'
-                        if fall_at is not None:
-                            phase[0] = 'after_fall'
-                        if curb.stopped_at is not None and now - curb.stopped_at >= SETTLE_ON_TOP_S:
-                            break
                     env.step(policy.action(env))
-                    if fall_at is None and env.green_forward_runs[0].report()['fallen']:
+                    fallen = env.green_forward_runs[0].fallen
+                    if curb is None and fall_at is None and fallen:
                         fall_at = control
                         recorder.mark('fall')
                     if fall_at is not None and control >= fall_at + AFTER_FALL:
                         break
+                    if curb is not None and fall_at is None and not fallen:
+                        row = recorder.records[counter[0] - cfg.decimation]
+                        if curb.hold_complete(row, layout):
+                            break
             mass = float(robot.data.body_mass.torch[0].sum())
             parameters = scene_parameters(layout, profile) + asset_parameters() + actuator_parameters(load_profile('real-v1')) + simulation_parameters(cfg) + drive_parameters(names, drive) + contact_material_parameters(robot) + [
                 dict(name='robot_mass', value=mass, unit='kg', source='simulator body masses', status='measured', method='sum of body masses', environment='Isaac Sim'),
@@ -234,7 +244,7 @@ def main():
             episode_id = f'city-fall-s{args.seed}'
             metadata = {}
             if curb is not None:
-                checkpoint_sha = hashlib.sha256(args.curb_policy.read_bytes()).hexdigest()
+                components['robot'] = f'green-usd:{PINS[str(USD)]}'
                 components['controller'] = f'green-unified:{checkpoint_sha}'
                 episode_id = f'city-curb-s{args.seed}'
                 metadata.update(external_support=False, base_writes_after_init=0, city_start_xy=layout['start_xy'])
@@ -251,7 +261,7 @@ def main():
             if curb is not None:
                 verdict = evaluate_episode(loaded_meta, loaded, layout)
                 approach = [row for row in loaded if row['task_phase'] != 'after_fall']
-                report['curb'] = dict(checkpoint=str(args.curb_policy.resolve()), checkpoint_sha256=checkpoint_sha,
+                report['curb'] = dict(checkpoint=str(args.curb_policy), checkpoint_sha256=checkpoint_sha,
                                       start_xy=layout['start_xy'], approach_m=APPROACH_M,
                                       commanded_speed_m_s=APPROACH_SPEED_M_S, final_base_pos_m=approach[-1]['base_pos'],
                                       max_base_x_m=max(row['base_pos'][0] for row in approach), **curb.metrics(), **verdict)
