@@ -1,0 +1,1 @@
+"""Versioned Green telemetry."""
