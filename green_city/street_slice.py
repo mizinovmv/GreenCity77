@@ -3,13 +3,15 @@ import json
 from pathlib import Path
 
 LAYOUT_PATH = Path(__file__).resolve().parents[1] / 'configs' / 'green_city_slice.json'
+ASSETS_PATH = LAYOUT_PATH.with_name('green_city_assets.json')
 REQUIRED_BOXES = ('road', 'sidewalk', 'curb', 'plaza', 'stair_1', 'stair_4')
 REQUIRED_OBJECTS = ('door', 'bin', 'cart')
 PROFILES = ('simplified', 'base', 'detailed')
 
 
-def load_layout(path=LAYOUT_PATH):
+def load_layout(path=LAYOUT_PATH, assets_path=ASSETS_PATH):
     layout = json.loads(Path(path).read_text())
+    layout['dressing'] = json.loads(Path(assets_path).read_text())
     problems = validate_layout(layout)
     if problems:
         raise ValueError(f'Invalid city slice: {problems}')
@@ -39,18 +41,56 @@ def validate_layout(layout):
     x, y = layout['start_xy']
     if not (side[0] < x < side[3] and side[1] < y < side[4]):
         problems.append('start_off_sidewalk')
-    corridor = (side[0], -.6, top[3], .6)
+    half_width = layout['route'].get('half_width_m', .6)
+    finish = layout['route'].get('finish_x_m', 11.75)
+    if (half_width <= 0 or not curb[3] < finish <= top[3]
+            or any(y-half_width < box[1] or y+half_width > box[4] for box in (side, curb, top))):
+        problems.append('route_off_support')
+    corridor = (x, y-half_width, finish, y+half_width)
+
+    def blocks_route(box):
+        for support in (side, curb, top):
+            if (max(box[0], corridor[0], support[0]) < min(box[3], corridor[2], support[3])
+                    and box[1] < corridor[3] and box[4] > corridor[1]
+                    and box[5] > support[5] and box[2] < support[5] + 2.):
+                return True
+        return False
+
     for name, box in boxes.items():
-        blocks_route = box[2] >= top[5] - 1e-9 and box[0] < 13 and box[0] < corridor[2] and box[3] > corridor[0] and box[1] < corridor[3] and box[4] > corridor[1]
-        if blocks_route:
+        if name not in ('road', 'sidewalk', 'curb', 'plaza') and blocks_route(box):
             problems.append(f'route_blocked:{name}')
+    dressing = layout.get('dressing', {})
+    obstacles = {}
+    for name, (model, center) in dressing.get('placements', {}).items():
+        spec = dressing.get('models', {}).get(model)
+        if spec is None:
+            problems.append(f'unknown_model:{name}')
+        else:
+            obstacles[name] = centered_bounds(center, spec['size'], floor_origin=True)
     for name in ('bin', 'cart', 'curb_probe'):
-        center = layout.get(name, {}).get('center')
-        if center and abs(center[1]) < 1.:
+        spec = layout.get(name)
+        if spec:
+            size = (2*spec['radius'], 2*spec['radius'], spec['height']) if name == 'bin' else spec['size']
+            obstacles[name] = centered_bounds(spec['center'], size)
+    door = layout['door']
+    dx, dy = door['hinge_xy']
+    swing = door['width'] + .12
+    obstacles['door'] = (dx-swing, dy-.27, door['base_z'], dx+.12, dy+swing, door['base_z']+door['height']+.05)
+    for name, box in obstacles.items():
+        if box[0] < -size_x/2 or box[3] > size_x/2 or box[1] < -size_y/2 or box[4] > size_y/2:
+            problems.append(f'outside_slice:{name}')
+        if blocks_route(box):
             problems.append(f'route_blocked:{name}')
     if set(layout.get('profiles', ())) != set(PROFILES):
         problems.append('profiles')
     return problems
+
+
+def centered_bounds(center, size, *, floor_origin=False):
+    x, y, z = center
+    length, width, height = size
+    bottom = z if floor_origin else z-height/2
+    return (x-length/2, y-width/2, bottom, x+length/2, y+width/2, bottom+height)
 
 
 def world_center(layout, center):
@@ -66,81 +106,70 @@ def box_pose(layout, box):
 
 def scene_inventory(layout):
     """Composition for the license registry: every material here is authored in this repository."""
-    names = [*layout['boxes'], *REQUIRED_OBJECTS]
-    return {'items': [dict(id=name, path=f"configs/green_city_slice.json#{name}", origin='original',
-                           author=layout['author'], source='configs/green_city_slice.json') for name in names]}
+    architecture = 'green_city/assets/architecture.py'
+    vehicles = 'green_city/assets/vehicles.py'
+    furnishings = 'green_city/assets/furnishings.py'
+    authors = {name: architecture for name in layout['boxes'] if not name.startswith('stair_')}
+    authors['stairs'] = architecture
+    authors.update((name, vehicles) for name in REQUIRED_OBJECTS)
+    authors.update((name, furnishings) for name in layout['dressing']['placements'])
+    authors['curb_probe'] = 'green_city/street_slice.py'
+    return {'items': [
+        dict(id=name, path=f'{source}#{name}', origin='original', author=layout['author'],
+             source=source, generator=source)
+        for name, source in authors.items()
+    ]}
 
 
-def write_door_usd(path, layout):
-    """Fixed frame and a hinged leaf as one small articulation."""
-    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
-    door = layout['door']
-    stage = Usd.Stage.CreateNew(str(path))
-    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
-    UsdGeom.SetStageMetersPerUnit(stage, 1.)
-    root = UsdGeom.Xform.Define(stage, '/Door').GetPrim()
-    stage.SetDefaultPrim(root)
-
-    def body(name, size, position, mass):
-        xform = UsdGeom.Xform.Define(stage, f'/Door/{name}')
-        xform.AddTranslateOp().Set(Gf.Vec3d(*position))
-        UsdPhysics.RigidBodyAPI.Apply(xform.GetPrim())
-        UsdPhysics.MassAPI.Apply(xform.GetPrim()).CreateMassAttr(mass)
-        cube = UsdGeom.Cube.Define(stage, f'/Door/{name}/shape')
-        cube.CreateSizeAttr(1.)
-        cube.AddScaleOp().Set(Gf.Vec3f(*size))
-        UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
-        return xform.GetPrim()
-
-    height = door['height']
-    frame = body('frame', (.06, .06, height), (0., 0., 0.), 5.)
-    leaf = body('leaf', (door['thickness'], door['width'], height - .02), (0., door['width'] / 2 + .04, 0.), door['mass_kg'])
-    UsdPhysics.ArticulationRootAPI.Apply(frame)
-    hinge = UsdPhysics.RevoluteJoint.Define(stage, '/Door/door_hinge')
-    hinge.CreateBody0Rel().SetTargets([frame.GetPath()])
-    hinge.CreateBody1Rel().SetTargets([leaf.GetPath()])
-    hinge.CreateAxisAttr('Z')
-    hinge.CreateLocalPos1Attr(Gf.Vec3f(0., -door['width'] / 2 - .04, 0.))
-    hinge.CreateLowerLimitAttr(door['limit_deg'][0])
-    hinge.CreateUpperLimitAttr(door['limit_deg'][1])
-    drive = UsdPhysics.DriveAPI.Apply(hinge.GetPrim(), 'angular')
-    drive.CreateStiffnessAttr(0.)
-    drive.CreateDampingAttr(float(door['damping']))
-    stage.GetRootLayer().Save()
-    return Sdf.Path('/Door')
-
-
-def apply_city_scene(cfg, layout, profile_name, door_usd):
-    """Replace flat ground with the slice. Every profile uses the same placement."""
+def apply_city_scene(cfg, layout, profile_name, asset_root):
+    """Replace flat ground with the same USD placements across all profiles."""
     import isaaclab.sim as sim
     from isaaclab.actuators import ImplicitActuatorCfg
     from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
     from isaaclab.sensors import ContactSensorCfg
     from isaaclab_physx.sim.schemas import PhysxCollisionCfg
+
+    from .assets.pack import placements
+
     profile = layout['profiles'][profile_name]
     collision = PhysxCollisionCfg(contact_offset=profile['contact_offset_m'], rest_offset=profile['rest_offset_m'])
     cfg.scene.ground = None
-    colors = {'road': (.16, .17, .19), 'sidewalk': (.55, .55, .52), 'curb': (.72, .71, .67), 'plaza': (.48, .5, .47)}
-    for name, box in layout['boxes'].items():
-        size, center = box_pose(layout, box)
-        color = colors.get(name, (.62, .46, .36) if name.startswith('wall') else (.6, .6, .58))
-        setattr(cfg.scene, f'city_{name}', AssetBaseCfg(prim_path=f'/World/city/{name}', collision_group=-1,
-            spawn=sim.CuboidCfg(size=size, collision_props=collision,
-                                visual_material=sim.PreviewSurfaceCfg(diffuse_color=color)),
-            init_state=AssetBaseCfg.InitialStateCfg(pos=center)))
 
-    def rigid(spec, shape, activate=False, **dims):
-        return RigidObjectCfg(prim_path=f"{{ENV_REGEX_NS}}/{shape}", init_state=RigidObjectCfg.InitialStateCfg(pos=world_center(layout, spec['center'])),
-            spawn=(sim.CylinderCfg if 'radius' in dims else sim.CuboidCfg)(**dims, activate_contact_sensors=activate,
-                rigid_props=sim.RigidBodyPropertiesCfg(), mass_props=sim.MassPropertiesCfg(mass=spec['mass_kg']), collision_props=collision,
-                physics_material=sim.RigidBodyMaterialCfg(static_friction=spec['friction'], dynamic_friction=spec['friction'])))
+    def usd(asset, **kwargs):
+        return sim.UsdFileCfg(usd_path=str(asset_root / f'{asset}.usda'), make_uninstanceable=True,
+                              collision_props=collision, **kwargs)
 
-    cfg.scene.city_bin = rigid(layout['bin'], 'Bin', radius=layout['bin']['radius'], height=layout['bin']['height'], axis='Z')
-    cfg.scene.city_cart = rigid(layout['cart'], 'Cart', size=tuple(layout['cart']['size']))
-    cfg.scene.city_probe = rigid(layout['curb_probe'], 'CurbProbe', activate=True, size=tuple(layout['curb_probe']['size']))
+    for name, asset, center in placements(layout):
+        if name == 'bin':
+            cfg.scene.city_bin = RigidObjectCfg(
+                prim_path='{ENV_REGEX_NS}/Bin', spawn=usd(asset),
+                init_state=RigidObjectCfg.InitialStateCfg(pos=center))
+        elif name == 'cart':
+            cfg.scene.city_cart = ArticulationCfg(
+                prim_path='{ENV_REGEX_NS}/Cart', spawn=usd(asset),
+                init_state=ArticulationCfg.InitialStateCfg(pos=center, joint_pos={}),
+                actuators={'wheels': ImplicitActuatorCfg(joint_names_expr=['wheel_hinge_.*'],
+                                                        stiffness=0., damping=0.)})
+        elif name == 'door':
+            cfg.scene.city_door = ArticulationCfg(
+                prim_path='{ENV_REGEX_NS}/Door',
+                spawn=usd(asset, articulation_props=sim.ArticulationRootPropertiesCfg(fix_root_link=True)),
+                init_state=ArticulationCfg.InitialStateCfg(pos=center),
+                actuators={'hinge': ImplicitActuatorCfg(joint_names_expr=['door_hinge'], stiffness=0.,
+                                                        damping=float(layout['door']['damping']), effort_limit_sim=500.)})
+        else:
+            setattr(cfg.scene, f'city_{name}', AssetBaseCfg(
+                prim_path=f'/World/city/{name}', collision_group=-1, spawn=usd(asset),
+                init_state=AssetBaseCfg.InitialStateCfg(pos=center)))
+
+    probe = layout['curb_probe']
+    cfg.scene.city_probe = RigidObjectCfg(
+        prim_path='{ENV_REGEX_NS}/CurbProbe',
+        init_state=RigidObjectCfg.InitialStateCfg(pos=world_center(layout, probe['center'])),
+        spawn=sim.CuboidCfg(size=tuple(probe['size']), activate_contact_sensors=True,
+                            rigid_props=sim.RigidBodyPropertiesCfg(),
+                            mass_props=sim.MassPropertiesCfg(mass=probe['mass_kg']),
+                            collision_props=collision, visible=False,
+                            physics_material=sim.RigidBodyMaterialCfg(static_friction=probe['friction'],
+                                                                      dynamic_friction=probe['friction'])))
     cfg.scene.city_probe_contact = ContactSensorCfg(prim_path='{ENV_REGEX_NS}/CurbProbe', history_length=1)
-    door = layout['door']
-    cfg.scene.city_door = ArticulationCfg(prim_path='{ENV_REGEX_NS}/Door', spawn=sim.UsdFileCfg(usd_path=str(door_usd),
-            articulation_props=sim.ArticulationRootPropertiesCfg(fix_root_link=True)),
-        init_state=ArticulationCfg.InitialStateCfg(pos=world_center(layout, [*door['hinge_xy'], door['base_z'] + door['height'] / 2])),
-        actuators={'hinge': ImplicitActuatorCfg(joint_names_expr=['door_hinge'], stiffness=0., damping=float(door['damping']), effort_limit_sim=500.)})

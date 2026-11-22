@@ -36,6 +36,21 @@ class LayoutTest(unittest.TestCase):
         self.assertIn('missing:door', self.changed(lambda l: l.pop('door')))
         self.assertIn('profiles', self.changed(lambda l: l['profiles'].pop('detailed')))
 
+    def test_obstacle_envelope_and_clearance_are_checked(self):
+        def move_bench(layout):
+            layout['dressing']['placements']['bench_west'][1] = [0., .77, 0.]
+
+        self.assertIn('route_blocked:bench_west', self.changed(move_bench))
+        self.assertIn('route_off_support', self.changed(lambda l: l['start_xy'].__setitem__(1, 4.9)))
+
+    def test_every_spawned_asset_has_generator_provenance(self):
+        from green_city.assets.pack import placements
+
+        items = city.scene_inventory(self.layout)['items']
+        self.assertEqual({item['id'] for item in items},
+                         {name for name, _, _ in placements(self.layout)} | {'curb_probe'})
+        self.assertTrue(all(item['generator'] and item['author'] for item in items))
+
     def test_all_profiles_share_one_placement(self):
         self.assertEqual(set(self.layout['profiles']), set(city.PROFILES))
         self.assertEqual({p['sim_profile'] for p in self.layout['profiles'].values()}, {'fast', 'balanced', 'reference'})
