@@ -5,12 +5,14 @@ import math
 from .street_slice import LAYOUT_PATH
 
 
-def apply_courtyard(cfg, *, probe_contacts=False):
+def apply_courtyard(cfg, *, probe_contacts=False, station=None):
     import isaaclab.sim as sim
     from isaaclab.sensors import ContactSensorCfg
     from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
 
     spec = json.loads(LAYOUT_PATH.with_name('green_city_courtyard.json').read_text())
+    if station:
+        spec['origin_xy'] = [-v for v in spec['starts_xy'][station]]
     ox, oy = spec['origin_xy']
     collision = sim.CollisionPropertiesCfg()
 

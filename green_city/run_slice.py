@@ -34,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--station', choices=('kick', 'throw', 'bar_low', 'bar_high', 'delivery'))
     parser.add_argument('--quay-probes', action='store_true')
     parser.add_argument('--lane', '--curb', dest='lane',
                         choices=('flat', 'curb05', 'curb10', 'curb15', 'ramp', 'stairs', 'uneven'))
@@ -46,6 +47,10 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.station and (args.terrain or args.lane or args.quay_probes or args.checks or args.visuals):
+        parser.error('--station loads an independent physical court')
+    if args.station:
+        args.courtyard = True
     if args.quay_probes and (args.terrain != 'light' or not args.courtyard or args.lane):
         parser.error('quay probes require --terrain light --courtyard')
     if args.lane and args.terrain != 'light' or args.down and not args.lane:
@@ -74,7 +79,9 @@ def main():
               'command': ' '.join(os.sys.argv), 'host': platform.node()}
     with launch_simulation(cfg, args):
         asset_root = args.asset_root.resolve()
-        if args.terrain != 'light':
+        if args.station:
+            cfg.scene.ground = None
+        elif args.terrain != 'light':
             write_city_assets(asset_root, layout)
             if args.visuals:
                 from .assets.coast import write_surroundings
@@ -97,7 +104,7 @@ def main():
             report['terrain'] = args.terrain
         if args.courtyard:
             from .courtyard import apply_courtyard
-            courtyard = apply_courtyard(cfg, probe_contacts=args.quay_probes)
+            courtyard = apply_courtyard(cfg, probe_contacts=args.quay_probes, station=args.station)
             if args.quay_probes:
                 ox, oy = courtyard['origin_xy']
                 cfg.scene.quay_football.init_state.pos = (ox+4.8, oy+2., .4)

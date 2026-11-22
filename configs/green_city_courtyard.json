@@ -1,5 +1,6 @@
 {
   "origin_xy": [6, 15],
+  "starts_xy": {"kick": [1.6, 2], "throw": [3.6, 6], "bar_low": [0.6, 8], "bar_high": [2.6, 8], "delivery": [0.4, 10]},
   "soccer": {"goal_x": 5, "center_y": 2, "width": 1.8, "height": 0.9, "ball_radius": 0.10, "ball_mass": 0.28},
   "basket": {"center": [5, 6, 1.35], "radius": 0.26, "rim_thickness": 0.025, "ball_radius": 0.09, "ball_mass": 0.22},
   "bars": {"heights": [1.35, 1.55], "hold_s": 1.0},
