@@ -8,7 +8,9 @@ from .geometry import PALETTE
 
 
 def swell(x,y):
-    return -.19+.043*sin(y*.96+x*.32+1.7*sin(x*.14))+.023*sin(x*.82-y*.51)+.012*cos(y*2.13+x*.07+sin(y*.14))
+    fetch = .62+.25*sin(.083*x+.13*y)+.13*cos(.18*x-.072*y)
+    phase = y*.81+x*.29+2.3*sin(x*.14+y*.11)+1.8*cos(y*.23)
+    return -.19+fetch*(.068*sin(phase)+.031*sin(x*.76-y*.47+cos(phase*.6)))
 
 
 def sea(asset):
@@ -53,14 +55,28 @@ def sea(asset):
         x,y=rng.uniform(-60,2),52-rng.uniform(.1,2.6)
         k=len(points)
         for j in range(6):
-            xx=x+j*.19
+            xx=x+j*(.14+.095*cos(i))
             yy=y+.075*sin(j*.6+i)
             for side in (-1,1):
-                cy=yy+side*.026*sin(.15+j*.54)
+                cy=yy+side*(.035+.023*sin(i))*sin(.15+j*.54)
                 points.append((xx,cy,swell(xx,cy)+.024))
             if j:
                 m=k+2*j
                 faces.append((m-2,m,m+1,m-1))
+    for pile in range(28):
+        cx = -60+pile*2.22
+        for _ in range(rng.randint(2,5)):
+            angle = rng.uniform(-2.9,-.25)
+            radius = rng.uniform(.34,.72)
+            k = len(points)
+            for j in range(5):
+                a = angle+j*.16
+                for edge in (radius,radius+.025+.045*sin(j*.78)):
+                    xx,yy = cx+edge*cos(a),52.2+edge*sin(a)
+                    points.append((xx,yy,swell(xx,yy)+.033))
+                if j:
+                    m = k+j*2
+                    faces.append((m-2,m,m+1,m-1))
     asset.mesh('/Asset/WharfFoam',points,faces,'spindrift')
 
     # Broken foam clings to the lee side of each hull, following its heading.

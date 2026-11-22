@@ -62,27 +62,34 @@ def neighbourhood(asset, rng, tier):
             else:
                 block('Stucco',x,y,roof,w+.15,d+.15,.14)
                 block('Marble',x+.18*w,y,roof+.14,.4*w,.62*d,.65)
+            bays = max(1, int(w/rng.uniform(1.15,2.5)))
+            pitch = w/bays
+            opening = pitch*rng.uniform(.32,.62)
+            height = rng.uniform(.53,.92)
+            if floors > 2 and rng.random()<.48:
+                block('Shale',x-.25*w,y,roof,.38,.45,rng.uniform(.55,1.2))
             for floor in range(floors):
-                for bay in range(int(w/1.32)):
-                    xx=x-w/2+.65+bay*1.32
+                for bay in range(bays):
+                    xx=x-w/2+(bay+.5)*pitch
                     block('amber_light' if rng.random()<.09 else 'Recess',
-                          xx,y-d/2-.02,z+1.45+floor*1.22,.52,.06,.67)
+                          xx,y-d/2-.02,z+1.45+floor*1.22,opening,.06,height)
             x += w+rng.uniform(.8,3.8)
     for i in range(720):
         x = rng.uniform(-206,206)
         y = 89+tier*27+rng.uniform(.5,24)
         if y<104+tier*27 and abs(sin(x*.09+y*.4))<.69:
             continue
-        h = rng.uniform(1.7,3.4)
+        h = rng.uniform(1.6,4.7)
         z = ground(x,y,tier)
         block('Shale',x,y,z,.21,.21,h*.88)
-        for lobe in range(4):
+        spread = rng.uniform(.42,1.35)
+        for lobe in range(rng.randint(2,5)):
             xx,yy=x+rng.uniform(-.65,.65),y+rng.uniform(-.65,.65)
             verts=[]
             for ring,(radius,dz) in enumerate(((.22,.6),(.88,.77),(.82,.96),(.25,1.07))):
                 for k in range(8):
                     angle=k*pi/4+ring*.18
-                    r=radius*rng.uniform(.77,1.22)
+                    r=spread*radius*rng.uniform(.77,1.22)
                     verts.append((xx+r*cos(angle),yy+r*sin(angle),z+h*dz+rng.uniform(-.09,.09)))
             faces=[(r*8+k,r*8+(k+1)%8,(r+1)*8+(k+1)%8,(r+1)*8+k)
                    for r in range(3) for k in range(8)]

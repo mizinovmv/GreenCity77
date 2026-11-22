@@ -16,6 +16,7 @@ PALETTE = {
     'graphite': ((.053, .066, .068), .4, .54),
     'steel': ((.33, .36, .38), .26, .79),
     'glass': ((.045, .13, .17), .16, .15),
+    'shop_glazing': ((.69,.81,.85), .065, 0.),
     'amber_glass': ((.38, .205, .068), .22, .12),
     'amber_light': ((.92, .46, .11), .27, 0.),
     'cyan_light': ((.06, .62, .63), .30, 0.),
@@ -75,6 +76,10 @@ class Asset:
             shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*color))
             shader.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(roughness)
             shader.CreateInput('metallic', Sdf.ValueTypeNames.Float).Set(metalness)
+            if key=='shop_glazing':
+                shader.CreateInput('opacity', Sdf.ValueTypeNames.Float).Set(.12)
+                shader.CreateInput('ior', Sdf.ValueTypeNames.Float).Set(1.52)
+                shader.CreateInput('clearcoat', Sdf.ValueTypeNames.Float).Set(.9)
             if key.endswith('_light'):
                 shader.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*color) * 1.8)
             output = shader.CreateOutput('surface', Sdf.ValueTypeNames.Token)

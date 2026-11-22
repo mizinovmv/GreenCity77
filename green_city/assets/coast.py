@@ -53,9 +53,22 @@ def building(root, style, floors, detailed, sign_index=None):
                 box(path+'/Pier',(x-1.08,-4.07,z),(.25,.46,2.84),wall)
                 if floor==0:
                     box(path+'/DisplayShelf',(x,-4.25,z-.48),(1.8,.34,.055),'wood')
-                    for j in range(3):
-                        asset.cylinder(path+f'/Ceramic_{j}',(x-.5+j*.42,-4.22,z-.33),
-                                       .09+.018*j,.23,'paint' if j%2 else 'teal')
+                    box(path+'/ShopPane',(x,-4.49,z),(1.90,.016,1.96),'shop_glazing')
+                    display = (bay+style+(sign_index or 0))%3
+                    if display==0:
+                        for j in range(3):
+                            asset.cylinder(path+f'/Ceramic_{j}',(x-.5+j*.42,-4.22,z-.33),
+                                           .09+.018*j,.23,'paint' if j%2 else 'teal')
+                    elif display==1:
+                        for j in range(6):
+                            box(path+f'/Book_{j}',(x-.65+j*.18,-4.26,z-.30),
+                                (.14,.22,.28+.06*(j%3)),('coral','teal','wood')[j%3])
+                    else:
+                        for j in range(2):
+                            box(path+f'/Frame_{j}',(x-.42+j*.86,-4.20,z+.08),
+                                (.68,.08,.96),'wood')
+                            box(path+f'/Print_{j}',(x-.42+j*.86,-4.25,z+.08),
+                                (.55,.025,.82),'teal' if j else 'paint')
                 elif (bay+floor+style)%3==0:
                     width=.40+.10*(floor%3)
                     box(path+'/Shutter',(x-.94+width/2,-4.13,z),(width,.12,1.94),'wood')
@@ -107,8 +120,8 @@ def palm(root, variant):
         length = rng.uniform(2.35,3.65)
         tilt = 2.1*(i%5)/4 + rng.uniform(-.3,.3)
         points, faces = [], []
-        for j in range(39):
-            t = j/39
+        for j in range(29):
+            t = j/29
             bend = .4*t*t*math.sin(i)
             x,y = .62+.25*variant+dx*t*length-dy*bend,dy*t*length+dx*bend
             z = 6.17 + 1.8*math.sin(t*2.7) + (tilt-1.7)*t
@@ -125,7 +138,7 @@ def palm(root, variant):
                 tip = (x+dx*advance-dy*side*span,y+dy*advance+dx*side*span,
                        z-span*(.45+.52*t))
                 k = len(points)
-                points.extend([(x,y,z),mid,(mid[0]+dx*.052,mid[1]+dy*.052,mid[2]-.02),tip])
+                points.extend([(x,y,z),mid,(mid[0]+dx*.105,mid[1]+dy*.105,mid[2]-.02),tip])
                 faces.extend(((k,k+1,k+2),(k+1,k+3,k+2)))
         leaf = asset.mesh(f'/Asset/Frond_{i}',points,faces,'young_leaf' if i%5==0 else 'leaf')
         UsdGeom.Mesh(leaf).CreateDoubleSidedAttr(True)
