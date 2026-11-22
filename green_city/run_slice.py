@@ -34,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--visuals', action='store_true')
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--asset-root', type=Path, default=Path('city-assets'))
     add_launcher_args(parser)
@@ -59,10 +60,18 @@ def main():
     with launch_simulation(cfg, args):
         asset_root = args.asset_root.resolve()
         write_city_assets(asset_root, layout)
-        apply_city_scene(cfg, layout, args.profile, asset_root)
+        if args.visuals:
+            from .assets.coast import write_surroundings
+            write_surroundings(asset_root, layout)
+        apply_city_scene(cfg, layout, args.profile, asset_root, visuals=args.visuals)
         env = wbc_task.make_env(cfg)
         try:
-            robot = env.scene['robot']
+            from pxr import Usd, UsdPhysics
+            import omni.usd
+            prims = list(Usd.PrimRange.Stage(omni.usd.get_context().get_stage(), Usd.TraverseInstanceProxies()))
+            report['physics_counts'] = {api.__name__: sum(p.HasAPI(api) for p in prims)
+                                        for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI)}
+            report['visuals'] = args.visuals
             ids = torch.tensor([0], device=env.device)
             env.reset(env_ids=ids, seed=args.seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])

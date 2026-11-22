@@ -48,7 +48,7 @@ class LayoutTest(unittest.TestCase):
 
         items = city.scene_inventory(self.layout)['items']
         self.assertEqual({item['id'] for item in items},
-                         {name for name, _, _ in placements(self.layout)} | {'curb_probe'})
+                         {name for name, _, _ in (*placements(self.layout), *placements(self.layout, distant=True))} | {'curb_probe'})
         self.assertTrue(all(item['generator'] and item['author'] for item in items))
 
     def test_all_profiles_share_one_placement(self):
@@ -69,6 +69,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_review_applies_only_to_the_reviewed_configuration(self):
         result = lr.check_scene(city.reviewed_inventory(self.layout), {}, 'internal-simulation')
+        self.assertEqual(result.pop('visual_review'), ['visual_review_missing'])
         self.assertFalse(any(result.values()), result)
         stale = city.reviewed_inventory(self.layout, digest='0' * 64)
         self.assertEqual(lr.check_scene(stale, {}, 'internal-simulation')['visual_review'], ['visual_review_missing'])
@@ -86,3 +87,23 @@ class ChecksTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_surroundings_have_no_physics_and_route_is_supported(tmp_path):
+    import pytest
+    pytest.importorskip('pxr.Usd')
+    from pxr import Usd, UsdPhysics
+    from green_city.assets.pack import write_city_assets
+    from green_city.assets.coast import write_surroundings
+
+    layout = city.load_layout()
+    write_city_assets(tmp_path, layout)
+    write_surroundings(tmp_path, layout)
+    stage = Usd.Stage.Open(str(tmp_path / 'surroundings.usda'))
+    for prim in Usd.PrimRange.Stage(stage, Usd.TraverseInstanceProxies()):
+        assert not any('Physics' in api or 'Physx' in api for api in prim.GetAppliedSchemas()), prim
+        assert not prim.IsA(UsdPhysics.Joint), prim
+    for name in ('road', 'sidewalk', 'curb', 'plaza', 'stairs'):
+        stage = Usd.Stage.Open(str(tmp_path / (name + '.usda')))
+        paths = {p.GetName() for p in stage.Traverse() if p.HasAPI(UsdPhysics.CollisionAPI)}
+        assert paths >= ({f'Step_{i}' for i in range(4)} if name == 'stairs' else {'Surface'})

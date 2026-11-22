@@ -139,7 +139,7 @@ def reviewed_inventory(layout, reviews_path=REVIEWS_PATH, digest=None):
     return inventory
 
 
-def apply_city_scene(cfg, layout, profile_name, asset_root):
+def apply_city_scene(cfg, layout, profile_name, asset_root, *, visuals=False):
     """Replace flat ground with the same USD placements across all profiles."""
     import isaaclab.sim as sim
     from isaaclab.actuators import ImplicitActuatorCfg
@@ -179,6 +179,10 @@ def apply_city_scene(cfg, layout, profile_name, asset_root):
             setattr(cfg.scene, f'city_{name}', AssetBaseCfg(
                 prim_path=f'/World/city/{name}', collision_group=-1, spawn=usd(asset),
                 init_state=AssetBaseCfg.InitialStateCfg(pos=center)))
+
+    if visuals:
+        cfg.scene.city_surroundings = AssetBaseCfg(prim_path='/World/Surroundings',
+            spawn=sim.UsdFileCfg(usd_path=str(asset_root / 'surroundings.usda')))
 
     probe = layout['curb_probe']
     cfg.scene.city_probe = RigidObjectCfg(

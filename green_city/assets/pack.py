@@ -6,15 +6,20 @@ from pathlib import Path
 from ..street_slice import box_pose, load_layout, scene_inventory, world_center
 
 
-def placements(layout):
+def placements(layout, *, distant=False):
     """Yield scene name, USD stem, origin in world metres."""
     boxes = layout['boxes']
     for name, box in boxes.items():
-        if not name.startswith('stair_'):
+        if not distant and not name.startswith('stair_'):
             yield name, name, box_pose(layout, box)[1]
-    yield 'stairs', 'stairs', world_center(layout, boxes['stair_1'][:3])
+    if not distant:
+        yield 'stairs', 'stairs', world_center(layout, boxes['stair_1'][:3])
     for name, (model, center) in layout['dressing']['placements'].items():
+        if (model in ("water", "guardrail") or name == "lamp_harbor") != distant:
+            continue
         yield name, model, world_center(layout, center)
+    if distant:
+        return
     for name in ('bin', 'cart'):
         yield name, name, world_center(layout, layout[name]['center'])
     door = layout['door']
