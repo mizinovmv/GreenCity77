@@ -164,6 +164,7 @@ def main():
             torso = robot.body_names.index('torso')
             foot_bodies = robot.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
             recorder, contact, counter, phase = TraceRecorder(), ContactEvents(), [0], ['stand']
+            fall_at = None
 
             def traced_step(*step_args, **step_kwargs):
                 position = wp.to_torch(robot.root_view.get_dof_positions())[0, joint_ids].cpu().numpy()
@@ -173,7 +174,8 @@ def main():
                 time_s = round(counter[0] * .001, 6)
                 if curb is not None:
                     feet_pose = robot.data.body_link_pose_w.torch[0, foot_bodies].cpu().numpy()
-                    curb.sample(time_s, feet_pose)
+                    if fall_at is None:
+                        curb.sample(time_s, feet_pose)
                     foot_pos = feet_pose[:, :3].flatten()
                 else:
                     foot_pos = robot.data.body_pos_w.torch[0, foot_bodies].flatten()
@@ -195,7 +197,6 @@ def main():
                 robot.permanent_wrench_composer.set_forces_and_torques_index(forces=forces, torques=torch.zeros_like(forces), body_ids=[torso], env_ids=ids, is_global=True)
 
             env.sim.step = traced_step
-            fall_at = None
             with torch.inference_mode():
                 for control in range(limit):
                     walking = control >= STAND
@@ -211,6 +212,8 @@ def main():
                         pose = robot.data.root_pose_w.torch[0].cpu().numpy()
                         policy.command(curb.command(pose, now, walking))
                         phase[0] = 'hold' if curb.stopped_at is not None else 'walk' if walking else 'stand'
+                        if fall_at is not None:
+                            phase[0] = 'after_fall'
                         if curb.stopped_at is not None and now - curb.stopped_at >= SETTLE_ON_TOP_S:
                             break
                     env.step(policy.action(env))
@@ -247,10 +250,11 @@ def main():
                           trace_sha256=hashlib.sha256(Path('trace.jsonl.gz').read_bytes()).hexdigest())
             if curb is not None:
                 verdict = evaluate_episode(loaded_meta, loaded, layout)
+                approach = [row for row in loaded if row['task_phase'] != 'after_fall']
                 report['curb'] = dict(checkpoint=str(args.curb_policy.resolve()), checkpoint_sha256=checkpoint_sha,
                                       start_xy=layout['start_xy'], approach_m=APPROACH_M,
-                                      commanded_speed_m_s=APPROACH_SPEED_M_S, final_base_pos_m=loaded[-1]['base_pos'],
-                                      max_base_x_m=max(row['base_pos'][0] for row in loaded), **curb.metrics(), **verdict)
+                                      commanded_speed_m_s=APPROACH_SPEED_M_S, final_base_pos_m=approach[-1]['base_pos'],
+                                      max_base_x_m=max(row['base_pos'][0] for row in approach), **curb.metrics(), **verdict)
                 Path('edge-clearance.json').write_text(json.dumps(curb.samples, indent=1) + '\n')
                 print('GREEN_CURB_RESULT', json.dumps(report['curb']), flush=True)
         except Exception as error:

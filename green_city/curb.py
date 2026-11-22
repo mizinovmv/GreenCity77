@@ -10,6 +10,7 @@ from .street_slice import world_center
 FOOT_NAMES = ('left_ankle_roll_link', 'right_ankle_roll_link')
 BOX_SIGNS = np.array(list(product((-1., 1.), repeat=3)))
 BOX_EDGES = tuple((i, i ^ bit) for i in range(8) for bit in (1, 2, 4) if not i & bit)
+SOLE = BOX_SIGNS[:, 2] < 0.
 APPROACH_M, APPROACH_SPEED_M_S, STOP_PAST_CURB_M = 4., .5, .5
 SETTLE_ON_TOP_S = 1.5
 
@@ -54,11 +55,13 @@ class CurbApproach:
     def __init__(self, layout, foot_vertices):
         curb = layout['boxes'][layout['route']['curb']]
         self.edge_x, _, self.edge_z = world_center(layout, (curb[0], 0., curb[5]))
+        self.height = layout['route']['curb_height_m']
         self.stop_x = self.edge_x + (curb[3] - curb[0]) + STOP_PAST_CURB_M
         self.foot_vertices = foot_vertices
         self.stopped_at = None
         self.samples = []
         self.closest_x = [float('-inf'), float('-inf')]
+        self.closest_z = [None, None]
         self.min_clearance = [None, None]
 
     def command(self, pose, time_s, walking):
@@ -81,7 +84,11 @@ class CurbApproach:
         cross = 2. * np.cross(qvec, self.foot_vertices)
         corners = self.foot_vertices + qw * cross + np.cross(qvec, cross) + foot_pose[:, None, :3]
         for index, foot in enumerate(corners):
-            self.closest_x[index] = max(self.closest_x[index], float(foot[:, 0].max()))
+            sole = foot[SOLE]
+            front_x = float(sole[:, 0].max())
+            if front_x > self.closest_x[index]:
+                self.closest_x[index] = front_x
+                self.closest_z[index] = float(sole[sole[:, 0] >= front_x - 1e-6, 2].min() - self.edge_z)
             gap = clearance_at_edge(foot, self.edge_x, self.edge_z)
             if gap is not None:
                 previous = self.min_clearance[index]
@@ -91,9 +98,11 @@ class CurbApproach:
     def metrics(self):
         return {
             'edge_x_m': self.edge_x,
-            'curb_height_m': self.edge_z,
+            'curb_height_m': self.height,
             'sole_min_clearance_m': dict(zip(FOOT_NAMES, self.min_clearance)),
             'sole_distance_to_edge_m': {name: max(0., self.edge_x - x) for name, x in zip(FOOT_NAMES, self.closest_x)},
+            'sole_height_at_closest_m': {name: self.closest_z[index] for index, name in enumerate(FOOT_NAMES)
+                                         if self.closest_x[index] < self.edge_x},
             'clearance_samples': len(self.samples),
         }
 

@@ -35,6 +35,7 @@ class CurbTest(unittest.TestCase):
         self.assertAlmostEqual(result['sole_min_clearance_m'][FOOT_NAMES[0]], -.0201)
         self.assertIsNone(result['sole_min_clearance_m'][FOOT_NAMES[1]])
         self.assertAlmostEqual(result['sole_distance_to_edge_m'][FOOT_NAMES[1]], .245)
+        self.assertAlmostEqual(result['sole_height_at_closest_m'][FOOT_NAMES[1]], .0549)
         raised[0] = 3.9
         route.sample(.11, [ground, raised])
         self.assertAlmostEqual(route.metrics()['sole_min_clearance_m'][FOOT_NAMES[1]], .0549)
