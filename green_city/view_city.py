@@ -57,7 +57,10 @@ def main():
     settings=carb.settings.get_settings()
     settings.set('/rtx/domeLight/upperLowerStrategy',0)
     settings.set('/rtx/directLighting/sampledLighting/enabled',True)
-    settings.set('/rtx/volumetrics/enabled',True)
+    settings.set('/rtx/raytracing/globalVolumetricEffects/enabled',True)
+    settings.set('/rtx/raytracing/inscattering/densityMult',.07)
+    settings.set('/rtx/raytracing/inscattering/atmosphereHeight',900.)
+    settings.set('/rtx/raytracing/inscattering/maxDistance',6500.)
     frame=shot=0
     start=time.monotonic()
     while app.is_running():

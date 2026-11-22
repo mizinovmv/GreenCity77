@@ -30,7 +30,7 @@ def sky_maps(root):
         if panorama.is_file():
             from PIL import Image
             photo = np.asarray(Image.open(panorama).convert('RGB'),dtype=float)/255
-            grade = {'sunset':(1,.98,.97),'twilight':(.54,.64,.84),'rain_night':(.19,.28,.47)}
+            grade = {'sunset':(1,.89,.79),'twilight':(.54,.64,.84),'rain_night':(.19,.28,.47)}
             rgb = photo*np.array(grade[name])
         save_map(root/(name+'.jpg'),rgb)
 
@@ -48,6 +48,13 @@ def lights(stage, root, preset):
     sun.CreateAngleAttr(2.4)
     if not sun.GetOrderedXformOps():
         sun.AddRotateXYZOp().Set((59,-24,54))
+    for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
+        wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')
+        wallwash.CreateRadiusAttr(.24)
+        wallwash.CreateIntensityAttr(10500 if preset=='rain_night' else 5900)
+        wallwash.CreateColorAttr((.12,.69,.73) if i%3==0 else (1.,.42,.16))
+        if not wallwash.GetOrderedXformOps():
+            wallwash.AddTranslateOp().Set((19.9,y,2.6))
     bounce = UsdLux.SphereLight.Define(stage,'/World/ArcadeBounce')
     bounce.CreateRadiusAttr(1.3)
     bounce.CreateIntensityAttr(3400 if preset=='rain_night' else 5600)
