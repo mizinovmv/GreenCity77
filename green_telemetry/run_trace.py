@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from green_city.assets.pack import write_city_assets
-from green_city.street_slice import LAYOUT_PATH, PROFILES, apply_city_scene, load_layout
+from green_city.street_slice import ASSETS_PATH, LAYOUT_PATH, PROFILES, apply_city_scene, load_layout
 from green_telemetry.contract import SCHEMA, TraceRecorder, read_trace, validate_trace, write_trace
 
 STAND, WALK, AFTER_FALL, LIMIT = 100, 150, 5, 500
@@ -49,6 +49,56 @@ def scene_parameters(layout, profile):
     return rows
 
 
+def asset_parameters():
+    models = json.loads(ASSETS_PATH.read_text())['models']
+    return [dict(name=f'{name}_mass', value=model['mass_kg'], unit='kg', source='configs/green_city_assets.json', status='assumed')
+            for name, model in models.items() if 'mass_kg' in model]
+
+
+def actuator_parameters(profile):
+    source = 'configs/green_actuator_profiles.json'
+    rows = [dict(name='action_delay', value=profile['action_delay_steps'], unit='ms', source=source, status='assumed'),
+            dict(name='full_torque_speed_fraction', value=profile['full_torque_speed_fraction'], unit='1', source=source, status='assumed'),
+            dict(name='continuous_torque_fraction', value=profile['continuous_torque_fraction'], unit='1', source=source, status='assumed'),
+            dict(name='bus_power_limit', value=profile['bus_power_limit_w'], unit='W', source=source, status='assumed')]
+    units = {'dof_pos': 'rad', 'dof_vel': 'rad/s', 'base_ang_vel': 'rad/s', 'projected_gravity': '1'}
+    return rows + [dict(name=f'sensor_noise_{name}', value=value, unit=units[name], source=source, status='assumed')
+                   for name, value in profile['sensor_noise'].items()]
+
+
+def simulation_parameters(cfg):
+    method = dict(status='measured', method='value applied to the simulation config', environment='Isaac Sim')
+    source = 'simulation config'
+    rows = [dict(name='gravity_z', value=cfg.sim.gravity[2], unit='m/s^2', source=source, **method),
+            dict(name='control_period', value=cfg.sim.dt * cfg.decimation, unit='s', source=source, **method)]
+    position, velocity = cfg.green_solver_iterations
+    return rows + [dict(name='solver_position_iterations', value=position, unit='1', source=source, **method),
+                   dict(name='solver_velocity_iterations', value=velocity, unit='1', source=source, **method)]
+
+
+def drive_parameters(names, drive):
+    fields = (('stiffness', 'N*m/rad'), ('damping', 'N*m*s/rad'), ('coulomb', 'N*m'), ('viscous', 'N*m*s/rad'))
+    rows = []
+    for field, unit in fields:
+        values = getattr(drive, field)[0].detach().cpu().tolist()
+        rows += [dict(name=f'{name}_{field}', value=float(value), unit=unit, source='frozen WBC config and Green motor table', status='assumed')
+                 for name, value in zip(names, values)]
+    return rows
+
+
+def contact_material_parameters(robot):
+    """Read the friction PhysX actually applies to the robot shapes."""
+    import torch
+    import warp as wp
+    values = robot.root_view.get_material_properties()
+    values = wp.to_torch(values) if isinstance(values, wp.array) else torch.as_tensor(values)
+    values = values.reshape(-1, 3)
+    method = dict(status='measured', method='mean of PhysX shape materials', environment='Isaac Sim', source='simulator')
+    return [dict(name='robot_static_friction', value=float(values[:, 0].mean()), unit='1', **method),
+            dict(name='robot_dynamic_friction', value=float(values[:, 1].mean()), unit='1', **method),
+            dict(name='robot_restitution', value=float(values[:, 2].mean()), unit='1', **method)]
+
+
 def main():
     from isaaclab.app import add_launcher_args, launch_simulation
     parser = argparse.ArgumentParser()
@@ -64,7 +114,7 @@ def main():
     layout = load_layout()
     profile = layout['profiles'][args.profile]
     import green_locomotion.wbc_task as wbc_task
-    from green_locomotion.actuator_profile import enable_profile
+    from green_locomotion.actuator_profile import enable_profile, load_profile
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
     enable_profile(wbc_task, 'real-v1', load_sim_profile(profile['sim_profile'])['dt'])
     from green_locomotion.wbc_policy import NativeGreenWBC
@@ -138,7 +188,7 @@ def main():
                     if fall_at is not None and control >= fall_at + AFTER_FALL:
                         break
             mass = float(robot.data.body_mass.torch[0].sum())
-            parameters = scene_parameters(layout, profile) + [
+            parameters = scene_parameters(layout, profile) + asset_parameters() + actuator_parameters(load_profile('real-v1')) + simulation_parameters(cfg) + drive_parameters(names, drive) + contact_material_parameters(robot) + [
                 dict(name='robot_mass', value=mass, unit='kg', source='simulator body masses', status='measured', method='sum of body masses', environment='Isaac Sim'),
                 dict(name='physics_dt', value=cfg.sim.dt, unit='s', source='configs/green_sim_profiles.json', status='measured', method='simulation setting', environment='Isaac Sim')]
             parameters += [dict(name=f'{name}_effort_limit', value=float(e), unit='N*m', source='real-v1 profile', status='assumed') for name, e in zip(names, efforts)]
@@ -147,7 +197,7 @@ def main():
                               robot='green-usd:de8638ac872e09a2', controller='green-wbc:2de5f4908730bd5a',
                               simulator=f"isaacsim-{importlib.metadata.version('isaacsim')}")
             meta, rows = recorder.finish(dict(episode_id=f'city-fall-s{args.seed}', env_id=0, seed=args.seed, joints=names, components=components,
-                                              parameters=parameters, unavailable_channels=['imu_linear_acceleration']))
+                                              parameters=parameters, unavailable_channels=['imu_linear_acceleration', 'surface_material_per_contact']))
             write_trace('trace.jsonl.gz', meta, rows)
             loaded_meta, loaded = read_trace('trace.jsonl.gz')
             errors = validate_trace(loaded_meta, loaded)

@@ -106,5 +106,13 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(seen, ['contact_off'])
 
 
+    def test_runtime_parameter_tables_satisfy_the_contract(self):
+        from green_locomotion.actuator_profile import load_profile
+        from green_telemetry.run_trace import actuator_parameters, asset_parameters
+        rows = asset_parameters() + actuator_parameters(load_profile('real-v1'))
+        self.assertEqual(tc.validate_parameters(rows), [])
+        self.assertIn('action_delay', {row['name'] for row in rows})
+
+
 if __name__ == '__main__':
     unittest.main()
