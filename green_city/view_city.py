@@ -55,9 +55,16 @@ def main():
     settings.set('/rtx/domeLight/upperLowerStrategy',4)
     settings.set('/rtx/directLighting/sampledLighting/enabled',True)
     settings.set('/rtx/raytracing/globalVolumetricEffects/enabled',True)
-    settings.set('/rtx/raytracing/inscattering/atmosphereHeight',4500.)
-    settings.set('/rtx/raytracing/inscattering/transmittanceMeasurementDistance',12000.)
-    settings.set('/rtx/raytracing/inscattering/densityMult',.15)
+    settings.set('/rtx/raytracing/inscattering/atmosphereHeight',90.)
+    settings.set('/rtx/raytracing/inscattering/transmittanceMeasurementDistance',540.)
+    settings.set('/rtx/raytracing/inscattering/densityMult',.32)
+    settings.set('/rtx/fog/enabled',True)
+    settings.set('/rtx/fog/fogZup/enabled',True)
+    settings.set('/rtx/fog/fogHeightDensity',0.)
+    settings.set('/rtx/fog/fogStartDist',48.)
+    settings.set('/rtx/fog/fogEndDist',850.)
+    settings.set('/rtx/fog/fogDistanceDensity',.46)
+    settings.set('/rtx/fog/fogColorIntensity',1.)
     settings.set('/rtx/post/tvNoise/enabled',False)
     settings.set('/rtx/directLighting/sampledLighting/irradiance/denoiser/enabled',True)
     settings.set('/rtx/rtpt/maxBounces',2)
@@ -74,6 +81,9 @@ def main():
             preset,camera=shots[shot%len(shots)]
             exposure = {'sunset':1.,'twilight':1.10,'rain_night':1.35}
             settings.set('/rtx/post/tonemap/filmIso',initial_iso*exposure[preset])
+            sea_air = {'sunset':(.24,.18,.14),'twilight':(.055,.083,.14),
+                       'rain_night':(.012,.024,.053)}
+            settings.set_float_array('/rtx/fog/fogColor',sea_air[preset])
             lights(stage,args.assets,preset)
             viewport.camera_path=Sdf.Path('/World/Cameras/'+camera)
             print('VIEW',preset,camera,flush=True)
