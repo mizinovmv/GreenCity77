@@ -73,12 +73,36 @@ def apply_residual(policy, targets, residual):
     return torch.minimum(torch.maximum(result, limits[..., 0]), limits[..., 1])
 
 
-def attach_residual(env, policy, path):
+class RecoveryGate:
+    """Enable the residual only after a balance disturbance, then fade it out."""
+
+    def __init__(self, rate_threshold, tilt_threshold=float('inf'), hold_controls=40, rise=.25, fall=.05):
+        self.rate_threshold, self.tilt_threshold, self.hold_controls = rate_threshold, tilt_threshold, hold_controls
+        self.rise, self.fall, self.timer, self.weight = rise, fall, 0, 0.
+
+    def update(self, angular_rate_xy, tilt_error):
+        if angular_rate_xy >= self.rate_threshold or tilt_error >= self.tilt_threshold:
+            self.timer = self.hold_controls
+        if self.timer > 0:
+            self.timer -= 1
+            self.weight = min(1., self.weight + self.rise)
+        else:
+            self.weight = max(0., self.weight - self.fall)
+        return self.weight
+
+
+def commanded_gravity_xy(roll, pitch):
+    return np.array([np.sin(pitch), -np.sin(roll) * np.cos(pitch)])
+
+
+def attach_residual(env, policy, path, gate_rate=None):
     """Wrap policy.action with an exported residual for evaluation."""
     import torch
     model = torch.jit.load(path, map_location=env.device).eval()
     observer = ResidualObserver(env.num_envs, env.device)
     base_action = policy.action
+    gate = None if gate_rate is None else RecoveryGate(gate_rate)
+    names = policy.controller.command_names
 
     def action(active_env):
         targets = base_action(active_env)
@@ -87,6 +111,13 @@ def attach_residual(env, policy, path):
         residual = model(observer.update(wbc_obs.clone(), command)).clamp(-1., 1.)
         if needs_stepping_reference(*command[0].tolist()):
             residual = torch.zeros_like(residual)
+        if gate is not None:
+            data = env.scene['robot'].data
+            commands = policy.controller.commands[0]
+            target_gravity = commanded_gravity_xy(commands[names.index('roll')], commands[names.index('pitch')])
+            gravity = data.projected_gravity_b.torch[0, :2].cpu().numpy()
+            rate = float(data.root_ang_vel_b.torch[0, :2].norm())
+            residual = residual * gate.update(rate, float(np.linalg.norm(gravity - target_gravity)))
         observer.previous = residual.detach().clone()
         return apply_residual(policy, targets, residual)
 

@@ -123,6 +123,7 @@ def main():
     parser.add_argument('--profile', choices=('real-v1', 'config'), default='real-v1')
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--residual', help='Exported residual policy applied over the frozen WBC')
+    parser.add_argument('--residual-gate', type=float, help='Angular-rate threshold that enables the residual')
     parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
     parser.add_argument('--reference', action='store_true', help='Feed coherent generated leg references')
     parser.add_argument('--urdf', default='/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf')
@@ -152,7 +153,7 @@ def main():
         cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
             spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
-    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'residual': args.residual, 'execution_error': None,
+    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'residual': args.residual, 'residual_gate': args.residual_gate, 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)
@@ -173,7 +174,7 @@ def main():
                 attach_sensor_noise(policy, REAL_PROFILE, args.seed)
             if args.residual:
                 from green_locomotion.residual import attach_residual
-                attach_residual(env, policy, args.residual)
+                attach_residual(env, policy, args.residual, args.residual_gate)
             gait, whole_body = None, None
             if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop', 'pitch', 'roll'):
                 from green_locomotion.old_wbc import NATIVE_JOINT_MAP

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from green_locomotion.residual import ACTOR_OBS, MODES, reward_terms, sample_commands
+from green_locomotion.residual import ACTOR_OBS, MODES, RecoveryGate, commanded_gravity_xy, reward_terms, sample_commands
 
 
 class ResidualTests(unittest.TestCase):
@@ -14,6 +14,21 @@ class ResidualTests(unittest.TestCase):
         self.assertLessEqual(commands[:, 0].max(), 1.2)
         self.assertLessEqual(np.abs(commands[:, 2]).max(), .7)
         self.assertTrue((np.abs(commands).sum(1) == 0).any())
+
+    def test_recovery_gate_stays_off_then_holds_and_fades(self):
+        gate = RecoveryGate(1., hold_controls=3, rise=.5, fall=.5)
+        self.assertEqual(gate.update(.5, .1), 0.)
+        self.assertEqual(gate.update(1.2, .1), .5)
+        self.assertEqual(gate.update(.1, .1), 1.)
+        self.assertEqual(gate.update(.1, .1), 1.)
+        self.assertEqual(gate.update(.1, .1), .5)
+        self.assertEqual(gate.update(.1, .1), 0.)
+        self.assertEqual(RecoveryGate(1.).update(0., .3), 0.)
+        self.assertGreater(RecoveryGate(1., tilt_threshold=.25).update(0., .3), 0.)
+
+    def test_commanded_gravity_matches_tracker_convention(self):
+        np.testing.assert_allclose(commanded_gravity_xy(0., .2), [np.sin(.2), 0.])
+        np.testing.assert_allclose(commanded_gravity_xy(.1, 0.), [0., -np.sin(.1)])
 
     def terms(self, velocity=.5, residual=0.):
         one = np.ones((1, 25))
