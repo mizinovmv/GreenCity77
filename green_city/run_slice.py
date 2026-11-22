@@ -66,9 +66,10 @@ def main():
     if args.quay_probes:
         cfg.scene.env_spacing = 80.
     apply_sim_profile(cfg, sim_name)
-    cfg.episode_length_s = (WARMUP + MEASURE + CHECK) * .02 + 2
+    measure_window = 2 * MEASURE if args.curb else MEASURE
+    cfg.episode_length_s = (WARMUP + measure_window + CHECK) * .02 + 2
     report = {'profile': args.profile, 'sim_profile': sim_name, 'seed': args.seed, 'layout': layout['name'], 'execution_error': None,
-              'source': 'Isaac simulation, not hardware', 'parameters': layout['parameters'], 'windows': dict(warmup=WARMUP, measure=MEASURE),
+              'source': 'Isaac simulation, not hardware', 'parameters': layout['parameters'], 'windows': dict(warmup=WARMUP, measure=measure_window),
               'command': ' '.join(os.sys.argv), 'host': platform.node()}
     with launch_simulation(cfg, args):
         asset_root = args.asset_root.resolve()
@@ -95,7 +96,7 @@ def main():
             report['terrain'] = args.terrain
         if args.courtyard:
             from .courtyard import apply_courtyard
-            courtyard = apply_courtyard(cfg)
+            courtyard = apply_courtyard(cfg, probe_contacts=args.quay_probes)
             if args.quay_probes:
                 ox, oy = courtyard['origin_xy']
                 cfg.scene.quay_football.init_state.pos = (ox+4.8, oy+2., .4)
@@ -153,7 +154,7 @@ def main():
 
             with torch.inference_mode():
                 if args.quay_probes:
-                    advance(35)
+                    advance(85)
                     first = [score.report() for score in scores]
                     other = {name: env.scene['quay_'+name].data.root_pos_w.torch[1].clone()
                              for name in ('basketball', 'football', 'parcel')}
@@ -162,14 +163,23 @@ def main():
                     scores[0] = QuayEpisode(courtyard)
                     unchanged = all(torch.equal(value, env.scene['quay_'+name].data.root_pos_w.torch[1])
                                     for name, value in other.items())
-                    advance(35)
+                    advance(85)
                     replay = [score.report() for score in scores]
-                    report['probes'] = dict(first=first, replay=replay, isolated=unchanged)
+                    from .quay_scoring import at_receiver
+                    parcel = env.scene['quay_parcel'].data
+                    received = [at_receiver(courtyard['delivery'], score.previous['parcel'],
+                                            float(parcel.root_lin_vel_w.torch[idx].norm()))
+                                for idx, score in enumerate(scores)]
+                    report['probes'] = dict(first=first, replay=replay, isolated=unchanged,
+                                            received=received, bar_contact_source='gravity test mass')
+                    if not all(received) or not all(row['held'] == [True, False] and row['delivery'] == 'pickup'
+                                                    for row in first+replay):
+                        raise ValueError('bar load or delivery receiver probe failed')
                     if not unchanged or not all(row['goals'] == row['baskets'] == 1 for row in first+replay):
                         raise ValueError('quay probe scoring or isolated replay failed')
                 advance(WARMUP)
                 started = time.perf_counter()
-                advance(2 * MEASURE if args.curb else MEASURE, record=True)
+                advance(measure_window, record=True)
                 wall = time.perf_counter() - started
                 measured_steps = len(contacts) + int(bool(args.curb and (row['fallen'] or stable_goal_steps >= 10)))
                 sim_seconds = measured_steps * env.step_dt

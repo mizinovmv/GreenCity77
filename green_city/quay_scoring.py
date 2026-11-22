@@ -25,6 +25,16 @@ def basket_crossed(previous, current, hoop):
                 < hoop['radius'] - hoop['rim_thickness']/2)
 
 
+def at_receiver(delivery, position, speed):
+    x, y, z = position
+    rx, ry = delivery['receiver_xy']
+    width, length = delivery['receiver_size']
+    resting_z = delivery['platform_height'] + .01 + delivery['parcel_size'][2]/2
+    inside = (abs(x-rx) <= (width-delivery['parcel_size'][0])/2
+              and abs(y-ry) <= (length-delivery['parcel_size'][1])/2)
+    return inside and abs(z-resting_z) < .015 and speed < .03
+
+
 class QuayEpisode:
     def __init__(self, spec):
         self.spec = spec
@@ -65,12 +75,7 @@ class QuayEpisode:
                 self.route = 'ramp' if abs(at_edge[1] - 11.3) <= .45 else 'curb'
                 self.delivery = 'receive'
         elif self.delivery == 'receive':
-            rx, ry = delivery['receiver_xy']
-            width, length = delivery['receiver_size']
-            resting_z = delivery['platform_height'] + .01 + delivery['parcel_size'][2]/2
-            inside = (abs(x-rx) <= (width-delivery['parcel_size'][0])/2
-                      and abs(y-ry) <= (length-delivery['parcel_size'][1])/2)
-            resting = inside and abs(z-resting_z) < .015 and parcel_speed < .03
+            resting = at_receiver(delivery, (x, y, z), parcel_speed)
             self.settled = self.settled + dt if resting and not touching else 0.
             if self.settled >= .5:
                 self.delivery = 'delivered'

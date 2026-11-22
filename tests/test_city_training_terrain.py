@@ -34,3 +34,30 @@ def test_ball_scoring_in_quay_coordinates():
     assert basket_crossed((5, 6, 1.6), (5, 6, 1.1), basket)
     assert not basket_crossed((5.2, 6, 1.6), (5.2, 6, 1.1), basket)
     assert not basket_crossed((5, 6, 1.1), (5, 6, 1.6), basket)
+
+
+def test_hand_contact_hold_and_delivery_require_order():
+    import json
+    from green_city.quay_scoring import QuayEpisode
+    from green_city.street_slice import LAYOUT_PATH
+    spec = json.loads(LAYOUT_PATH.with_name('green_city_courtyard.json').read_text())
+    score = QuayEpisode(spec)
+    positions = dict(football=(2, 2, .1), basketball=(4, 6, .09), parcel=(5, 10, .17))
+
+    def sample(pos, hand, bar=0., steps=1):
+        positions['parcel'] = pos
+        for _ in range(steps):
+            score.update(positions, [bar, 0., hand], 0., .02)
+
+    sample((5, 10, .17), 0., 3., 30)
+    sample((5, 10, .17), 0.)
+    sample((5, 10, .17), 0., 3., 30)
+    assert score.delivery == 'pickup' and not any(score.held)
+    sample((1, 10, .73), 3., 3., 25)
+    assert score.held == [True, False]
+    sample((2.9, 11.3, .73), 3.)
+    sample((3.1, 11.3, .73), 3.)
+    assert score.delivery == 'receive' and score.route == 'ramp'
+    sample((5, 10, .17), 3.)
+    sample((5, 10, .17), 0., steps=26)
+    assert score.delivery == 'delivered'

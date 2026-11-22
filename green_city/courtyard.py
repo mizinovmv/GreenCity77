@@ -5,7 +5,7 @@ import math
 from .street_slice import LAYOUT_PATH
 
 
-def apply_courtyard(cfg):
+def apply_courtyard(cfg, *, probe_contacts=False):
     import isaaclab.sim as sim
     from isaaclab.sensors import ContactSensorCfg
     from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
@@ -68,8 +68,15 @@ def apply_courtyard(cfg):
         (math.cos(angle/2), 0., -math.sin(angle/2), 0.))
     box('receiver', (*delivery['receiver_size'], .01), (*delivery['receiver_xy'], h+.005))
 
+    if probe_contacts:
+        # A falling test mass loads a bar under gravity, independent of the robot.
+        height = spec['bars']['heights'][0]
+        moving('bar_load', sim.CuboidCfg, dict(size=(.15, .18, .08)), .5, (1., 8., height+.063))
+        receiver_x, receiver_y = delivery['receiver_xy']
+        cfg.scene.quay_parcel.init_state.pos = (ox+receiver_x, oy+receiver_y, h+.30)
     hands = ['{ENV_REGEX_NS}/Robot/' + side + '_hand_base_link' for side in ('left', 'right')]
     for name in ('bar_0', 'bar_1', 'parcel'):
         setattr(cfg.scene, 'touch_' + name, ContactSensorCfg(
-            prim_path='{ENV_REGEX_NS}/Quay_' + name, filter_prim_paths_expr=hands, history_length=1))
+            prim_path='{ENV_REGEX_NS}/Quay_' + name, filter_prim_paths_expr=(
+                ['{ENV_REGEX_NS}/Quay_bar_load'] if probe_contacts and name.startswith('bar_') else hands), history_length=1))
     return spec
