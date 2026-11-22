@@ -2,13 +2,19 @@
 SCAN_RESOLUTION_M, SCAN_SIZE_M = .1, (1.6, .8)
 SCAN_POINTS = 17 * 9
 STEP_HEIGHTS_M = (.02, .18)
-TERRAIN_COLUMNS, FLAT_COLUMNS = 20, 14
+TERRAIN_COLUMNS, FLAT_COLUMNS, TERRAIN_ROWS = 20, 14, 8
 LEVEL_UP_DISTANCE_M, LEVEL_DOWN_DISTANCE_M = 3., 1.2
 FALL_HEIGHT_M = .5
 
 
 def level_changes(distance, fallen):
     return distance >= LEVEL_UP_DISTANCE_M, fallen & (distance < LEVEL_DOWN_DISTANCE_M)
+
+
+def stair_height(level):
+    """Lower bound of the stair height on a curriculum row; Isaac Lab adds up to one row of random difficulty."""
+    low, high = STEP_HEIGHTS_M
+    return low + (high - low) * level / TERRAIN_ROWS
 
 
 def is_step_column(column):
@@ -89,7 +95,7 @@ def apply_terrain_scene(cfg):
                                    TerrainGeneratorCfg, TerrainImporterCfg)
     stairs = dict(step_height_range=STEP_HEIGHTS_M, step_width=.8, platform_width=2.2, border_width=.4)
     flat_share = FLAT_COLUMNS / TERRAIN_COLUMNS
-    generator = TerrainGeneratorCfg(size=(8., 8.), border_width=8., num_rows=8, num_cols=TERRAIN_COLUMNS, curriculum=True, seed=17,
+    generator = TerrainGeneratorCfg(size=(8., 8.), border_width=8., num_rows=TERRAIN_ROWS, num_cols=TERRAIN_COLUMNS, curriculum=True, seed=17,
         horizontal_scale=.1, vertical_scale=.005, slope_threshold=.75, use_cache=False, sub_terrains={
             'flat': MeshPlaneTerrainCfg(proportion=flat_share),
             'up': MeshInvertedPyramidStairsTerrainCfg(proportion=(1. - flat_share) / 2, **stairs),

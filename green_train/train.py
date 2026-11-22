@@ -3,19 +3,35 @@ import argparse
 import copy
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
 
 from .policy import HIDDEN_DIMS, WBC_ACTIONS, WBC_OBS, build_actor, extract_mlp, widen_input
-from .rewards import reward_terms
+from .metrics import SkillMetrics, foot_clearance, per_step, readiness
+from .rewards import MOVING_COMMAND, reward_terms
 from .skills import SKILL_NAMES, SKILLS, AdaptiveSkillSampler, sample_commands
-from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan
+from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan, stair_height
 
 ACTOR_OBS = WBC_OBS + SCAN_POINTS
 PUSH_SPEED_M_S = .9
 ARM_JOINTS = (('shoulder_pitch', .8, 1.), ('elbow_pitch', .5, 1.), ('shoulder_roll', .3, -1.))
 STEPS_SKILL = SKILL_NAMES.index('steps')
+LEG_JOINTS = ('hip', 'knee', 'ankle')
+METRICS_EVERY_CONTROLS = 240
+
+
+def write_metrics(path, metrics, controls, steps_per_iteration):
+    """Write the per-skill summary and city readiness atomically, so a monitor never reads a partial file."""
+    checks = readiness(metrics.summary, metrics.episodes)
+    report = {'updated_unix': time.time(), 'controls': controls, 'iteration': controls // steps_per_iteration,
+              'episodes': metrics.episodes, 'skills': metrics.summary, 'checks': checks,
+              'ready': sum(check['status'] == 'pass' for check in checks), 'total': len(checks)}
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(report, indent=1))
+    temporary.replace(path)
+    return report
 
 
 def arm_references(names, defaults, blend):
@@ -29,7 +45,7 @@ def arm_references(names, defaults, blend):
     return output
 
 
-def build_vec_env(env, policy, frozen, mean, std, noise, seed):
+def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24):
     import isaaclab.envs.mdp as mdp
     import torch
     from green_locomotion.actuator_profile import resample_delay
@@ -53,6 +69,11 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
             self.timer, self.push_timer = np.zeros(self.num_envs, int), np.zeros(self.num_envs, int)
             self.previous = torch.zeros((self.num_envs, WBC_ACTIONS), device=self.device)
             self.defaults = self.controller.cfg['commands']['defaults']
+            legs = [any(key in name for key in LEG_JOINTS) for name in self.controller.joint_names]
+            self.upper_weight = torch.as_tensor([0. if leg else 1. for leg in legs], device=self.device)
+            self.metrics, self.metrics_path, self.controls = SkillMetrics(SKILL_NAMES, self.num_envs, self.device), metrics_path, 0
+            self.steps_per_iteration = steps_per_iteration
+            self.start_level = np.zeros(self.num_envs, int)
             env.reset(seed=seed)
             self._assign(np.arange(self.num_envs))
             env.green_terrain_ready = True
@@ -73,6 +94,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
             chosen[steps] = STEPS_SKILL
             chosen[(~steps) & (chosen == STEPS_SKILL)] = SKILL_NAMES.index('walk')
             self.skill[ids] = chosen
+            self.start_level[ids] = self.env.scene.terrain.terrain_levels[torch.as_tensor(ids, device=self.device)].cpu().numpy()
             self._command(ids)
             self._payload(ids)
 
@@ -140,7 +162,12 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
             velocity = self.drive.joint_vel if hasattr(self.drive, 'joint_vel') else data.joint_vel.torch[:, self.drive.joint_indices]
             feet_speed = data.body_link_vel_w.torch[:, self.feet, :2].norm(dim=-1)
             force = self.sensor.data.net_forces_w.torch[:, self.sensor_feet]
-            return dict(command_xy=torch.stack((pick('lin_vel_x'), pick('lin_vel_y')), dim=1), velocity_xy=data.root_lin_vel_b.torch[:, :2],
+            command_xy = torch.stack((pick('lin_vel_x'), pick('lin_vel_y')), dim=1)
+            flat = torch.as_tensor(self.skill != STEPS_SKILL, device=self.device, dtype=torch.float32).unsqueeze(-1)
+            moving = (command_xy.norm(dim=-1) > MOVING_COMMAND).unsqueeze(-1)
+            # Walking may change the leg rhythm; the upper body and every non-walking skill stay near the original.
+            anchor = flat * torch.where(moving, self.upper_weight.expand(self.num_envs, -1), torch.ones_like(action))
+            return dict(command_xy=command_xy, velocity_xy=data.root_lin_vel_b.torch[:, :2],
                         command_yaw=pick('ang_vel_z'), yaw_rate=data.root_ang_vel_b.torch[:, 2],
                         height=height_above_ground(data.root_pos_w.torch[:, 2], hits, self.env.scene.env_origins[:, 2]), target_height=pick('root_height'),
                         gravity_xy=data.projected_gravity_b.torch[:, :2], target_gravity_xy=torch.stack((torch.sin(pitch), -torch.sin(roll) * torch.cos(pitch)), dim=1),
@@ -150,7 +177,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
                         stumble=(force[..., :2].norm(dim=-1) > 2. * force[..., 2].abs().clamp(min=20.)).float().sum(1),
                         contact_time=self.sensor.data.current_contact_time.torch[:, self.sensor_feet],
                         air_time=self.sensor.data.current_air_time.torch[:, self.sensor_feet],
-                        flat=torch.as_tensor(self.skill != STEPS_SKILL, device=self.device, dtype=torch.float32), original_action=original)
+                        foot_clearance=foot_clearance(torch, data.body_link_pos_w.torch[:, self.feet], self.scanner.data.ray_hits_w.torch),
+                        anchor_weight=anchor, original_action=original)
 
         def step(self, actions):
             with torch.no_grad():
@@ -177,7 +205,11 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
                 both = (state['contact_time'][moving] > 0.).all(dim=-1).float()
                 log['Gait/double_support'] = both.mean()
                 log['Gait/airborne_foot'] = (state['contact_time'][moving] <= 0.).float().mean()
+            self.metrics.update(per_step(torch, state))
+            self.controls += 1
             if len(done):
+                fallen = terminated[torch.as_tensor(done, device=self.device)].cpu().numpy()
+                self.metrics.finish(done, self.skill[done], fallen, stair_height(self.start_level[done]))
                 self.sampler.update(self.skill[done], terminated[torch.as_tensor(done, device=self.device)].float().cpu().numpy())
                 ids = torch.as_tensor(done, device=self.device)
                 self.policy.reset(done)
@@ -186,6 +218,11 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed):
                 self._assign(done)
             for index, name in enumerate(SKILL_NAMES):
                 log[f'Skill/fail_{name}'] = torch.tensor(float(self.sampler.failure[index]))
+            if self.controls % METRICS_EVERY_CONTROLS == 0:
+                log.update({name: torch.tensor(float(value)) for name, value in self.metrics.log().items()})
+                if self.metrics_path is not None:
+                    report = write_metrics(self.metrics_path, self.metrics, self.controls, self.steps_per_iteration)
+                    log['City/ready_checks'] = torch.tensor(float(report['ready']))
             again = np.flatnonzero(self.timer <= 0)
             if len(again):
                 self._command(again)
@@ -287,7 +324,7 @@ def main():
             mean, std = (torch.as_tensor(item, device=env.device, dtype=torch.float32) for item in (raw_mean, raw_std))
             frozen = build_actor(graph, SCAN_POINTS).to(env.device).eval()
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
-            vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed)
+            vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed, output / 'metrics.json', agent.num_steps_per_env)
             runner = create_rsl_rl_runner(vec_env, agent, str(output))
             load_original_weights(runner.alg.actor, layers)
             if args.resume:
@@ -295,6 +332,7 @@ def main():
             runner.learn(args.iterations, init_at_random_ep_len=False)
             runner.save(str(output / 'final.pt'))
             export_policy(runner.alg.actor, mean, std, output / 'unified.pt')
+            write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, agent.num_steps_per_env)
             (output / 'training.json').write_text(json.dumps({'iterations': args.iterations, 'num_envs': args.num_envs, 'seed': args.seed,
                 'actor_obs': ACTOR_OBS, 'skills': list(SKILL_NAMES), 'skill_failure': vec_env.sampler.failure.tolist(),
                 'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40], 'resume': args.resume}, indent=1))

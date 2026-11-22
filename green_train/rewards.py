@@ -3,6 +3,8 @@ BUS_LIMIT_W, TORQUE_MARGIN = 2400., .8
 # Single-support reward as in the Isaac Lab G1 velocity task. The current Green gait keeps each foot in the air
 # only 27% of the time with 46% double support at 0.5 m/s, so steps are short and low.
 SINGLE_STANCE_MAX_S, MOVING_COMMAND = .4, .1
+# G1 uses an 8 cm swing target at 1.32 m; Green is 1.80 m tall and must clear 15 cm curbs.
+SWING_HEIGHT_M = .10
 
 
 def single_stance(xp, contact_time, air_time, command_xy):
@@ -12,6 +14,18 @@ def single_stance(xp, contact_time, air_time, command_xy):
     single = in_contact.sum(dim=-1) == 1
     phase = xp.where(single.unsqueeze(-1), in_mode, xp.zeros_like(in_mode)).min(dim=-1)[0].clamp(max=SINGLE_STANCE_MAX_S)
     return phase * (command_xy.norm(dim=-1) > MOVING_COMMAND).to(phase.dtype)
+
+
+def swing_deficit(xp, clearance, contact_time, command_xy):
+    """Squared shortfall of each swinging foot below the swing target, only while walking."""
+    swinging = (contact_time <= 0.) & (command_xy.norm(dim=-1) > MOVING_COMMAND).unsqueeze(-1)
+    shortfall = (SWING_HEIGHT_M - clearance).clamp(min=0.) * swinging
+    return (shortfall ** 2).sum(dim=-1)
+
+
+def anchored_deviation(xp, action, original, weight):
+    """Mean squared distance from the original network over the joints that weight keeps anchored."""
+    return (weight * (action - original) ** 2).sum(dim=-1) / weight.sum(dim=-1).clamp(min=1.)
 
 
 def reward_terms(xp, s):
@@ -27,6 +41,7 @@ def reward_terms(xp, s):
             'track_joints': xp.exp(-2. * xp.mean((s['upper_joints'] - s['upper_targets']) ** 2, dim=-1)),
             'alive': .25 + 0. * linear,
             'single_stance': 1. * single_stance(xp, s['contact_time'], s['air_time'], s['command_xy']),
+            'swing_height': -20. * swing_deficit(xp, s['foot_clearance'], s['contact_time'], s['command_xy']),
             'vertical_speed': -.5 * s['velocity_z'] ** 2,
             'body_rock': -.05 * xp.sum(s['angular_xy'] ** 2, dim=-1),
             'action_rate': -.01 * xp.sum((s['action'] - s['previous_action']) ** 2, dim=-1),
@@ -35,4 +50,4 @@ def reward_terms(xp, s):
             'bus_power': -xp.clamp(power / BUS_LIMIT_W - 1., min=0.) ** 2,
             'foot_slip': -.05 * s['foot_slip'],
             'stumble': -.5 * s['stumble'],
-            'stay_near_original': -.2 * s['flat'] * xp.mean((s['action'] - s['original_action']) ** 2, dim=-1)}
+            'stay_near_original': -.2 * anchored_deviation(xp, s['action'], s['original_action'], s['anchor_weight'])}
