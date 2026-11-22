@@ -11,9 +11,9 @@ def street_details(asset,rng):
             prev=None
             for j in range(13):
                 t=j/12
-                pos=(20.38+wire*.074,y0+(y1-y0)*t,6.7+wire*.10-.54*sin(3.14159*t))
+                pos=(20.38+wire*.13,y0+(y1-y0)*t,6.7+wire*.10-.54*sin(3.14159*t))
                 if prev:
-                    asset.beam(f'/Asset/Service_{span}_{wire}_{j}',prev,pos,.014,'graphite')
+                    asset.beam(f'/Asset/Service_{span}_{wire}_{j}',prev,pos,.026,'graphite')
                 prev=pos
             asset.box(f'/Asset/Insulator_{span}_{wire}',pos,(.22,.12,.11),'paint')
     for i in range(3):

@@ -112,7 +112,13 @@ for side in (-1,1):
     rod((-2.78,side*.85,4.8),(-2.86,side*.85,5.1),.38,rubber)
 rod((.46,0,4.82),(.13,0,7.14),.09,steel)
 rod((.18,-1.3,6.68),(.18,1.3,6.68),.066,cream)
-for x in (-6.3,-4.4,6.15):
+# Aft towing arch straddling a horizontal fairlead drum.
+for side in (-1,1):
+    rod((-5.9,side*1.62,1.62),(-4.9,side*1.28,3.75),.16,hull)
+    rod((-3.8,side*1.52,1.62),(-4.9,side*1.28,3.75),.11,steel)
+rod((-4.9,-1.35,3.75),(-4.9,1.35,3.75),.18,cream)
+rod((-5,-1.08,2.24),(-5,1.08,2.24),.42,rubber)
+for x in (-6.3,6.15):
     box('DeckLocker',(x,0,1.88),(1.1,1.76,.64),deck)
 # Enamel lettering and oxide trails below the scuppers.
 rng=random.Random(187)

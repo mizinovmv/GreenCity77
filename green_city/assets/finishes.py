@@ -9,7 +9,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 from .geometry import PALETTE
 from .dockyard import COATINGS, coating_maps
 
-FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood')
+FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood', 'steel')
 WORDS = ('ORIVA', 'VELUNI', 'LUMERA', 'NEVARO', 'ILORA', 'OSMERA', 'LIRAVI')
 
 
@@ -42,11 +42,22 @@ def make_maps(root):
             roughness = roughness*(1-wet) + .23*wet
             tone *= 1-.24*wet
             relief *= .28*(1-.9*wet)
+        if key=='coral':
+            runoff = np.maximum(0,np.cos(11*x+.45*np.sin(2*y)+cloud*.5))**8
+            runoff *= np.clip(.45+.36*cloud,0,1)
+            chips = (cloud+grain>.99) & (grain>.78)
+            tone *= 1-.32*runoff+.24*chips
+            relief -= .19*chips
+            roughness += .12*chips
+        if key=='steel':
+            scuff = np.clip((np.sin(39*y+cloud)+.42*grain-.93)*2,0,1)
+            tone += .23*scuff
+            roughness += .29*scuff
         if key=='wood':
             tone += .12*np.sin(35*x+cloud+np.sin(y))
         if key=='water':
             relief = .45*np.sin(13*y+3*x+2*cloud)+.24*np.sin(23*y-8*x+cloud)
-            roughness = .11+.025*grain
+            roughness = .105+.092*np.clip(cloud+.4,0,1)+.016*grain
         relief_x = np.roll(relief,1,1)-np.roll(relief,-1,1)
         relief_y = np.roll(relief,1,0)-np.roll(relief,-1,0)
         normal = np.stack([relief_x,relief_y,np.ones_like(grain)],axis=2)
