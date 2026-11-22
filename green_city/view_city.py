@@ -52,6 +52,7 @@ def main():
     initial_iso = settings.get('/rtx/post/tonemap/filmIso') or 100.
     shots = [('sunset', 'arcade'), ('twilight', 'quayside'), ('rain_night', 'arcade'),
              ('twilight', 'portrait'), ('sunset', 'harbour')]
+    settings.set('/app/viewport/grid/enabled',False)
     viewport.resolution = (2560,1440)
     settings.set('/rtx/post/dlss/execMode', 0)
     frame=shot=0

@@ -7,6 +7,8 @@ import random
 
 from pxr import Gf, Usd, UsdGeom
 
+from .coastal_materials import coastal_surface
+from .street_details import street_details
 from .terrace import terrace
 from .trim import frieze
 from .harbour import dress_port
@@ -90,7 +92,14 @@ def palm(root, variant):
                 k = (ring-1)*12+j
                 b = (ring-1)*12+(j+1)%12
                 faces.append((k,b,b+12,k+12))
-    asset.mesh('/Asset/Trunk',points,faces,'wood')
+    PALETTE['bark']=((.16,.12,.087),.86,0.)
+    trunk=asset.mesh('/Asset/Trunk',points,faces,'bark')
+    coords=[]
+    for face in faces:
+        j=face[0]%12
+        t=face[0]//12/38
+        coords.extend(((j/12,t*4),((j+1)/12,t*4),((j+1)/12,(t+1/38)*4),(j/12,(t+1/38)*4)))
+    coastal_surface(asset,trunk,'bark','palm_bark.jpg',coords,'faceVarying',(.57,.55,.49))
     rng = random.Random(602+variant)
     for i in range(36):
         angle = i*2.39996+rng.uniform(-.17,.17)
@@ -177,7 +186,19 @@ def write_surroundings(root, layout):
             prop.GetPrim().GetReferences().AddReference('./quay_furniture.usdc','/Furnishings')
             prop.AddTranslateOp().Set((x,y,-.15))
             prop.GetPrim().SetInstanceable(True)
-    dress_port(coast,rng)
+        tug = recipe.with_name('build_harbour_tug.py')
+        subprocess.run([blender,'--background','--factory-startup','--threads','2',
+                        '--python-exit-code','1','--python',str(tug),'--',
+                        str((root/'tug.usdc').resolve())],check=True)
+        for i,(x,y,heading,scale) in enumerate(((-12,42,153,.87),(-41,48,-8,1.12))):
+            node=UsdGeom.Xform.Define(coast.stage,f'/Asset/Tug_{i}')
+            node.GetPrim().GetReferences().AddReference('./tug.usdc','/Tug')
+            node.AddTranslateOp().Set((x,y,-.26))
+            node.AddRotateZOp().Set(heading)
+            node.AddScaleOp().Set((scale,)*3)
+            node.GetPrim().SetInstanceable(True)
+    dress_port(coast,rng,with_tugs=bool(blender))
+    street_details(coast,rng)
     coast.save()
     finish(root)
     write_inventory(root,layout)

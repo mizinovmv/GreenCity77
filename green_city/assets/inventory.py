@@ -13,11 +13,21 @@ def write_inventory(root, layout):
     finishes = 'green_city/assets/finishes.py'
     stage = Usd.Stage.Open(str(root/'surroundings.usda'))
     for prim in stage.GetDefaultPrim().GetChildren():
-        ids['scenery/'+prim.GetName()] = ('scripts/build_quay_furniture.py'
-            if prim.GetName().startswith('CycleGarden_') else coast)
+        name = prim.GetName()
+        source = coast
+        for prefixes, generator in (
+            (('CycleGarden_',),'scripts/build_quay_furniture.py'),
+            (('Tug_',),'scripts/build_harbour_tug.py'),
+            (('Service_','Insulator_','Corner_','SlatX_','SlatY_','Curb_'),'green_city/assets/street_details.py'),
+            (('Ridge_','Town_','Groves_','Wharf','Pile_','Fender_','Gantry_','Cargo_','Coaster_'),
+             'green_city/assets/harbour.py'),
+            (('Sea','WharfFoam'),'green_city/assets/sea.py')):
+            if name.startswith(prefixes):
+                source = generator
+        ids['scenery/'+name] = source
     for path in root.glob('*.usda'):
         layer = Usd.Stage.Open(str(path))
-        ids['model/'+path.stem] = coast if path.stem.startswith('house_') else {
+        ids['model/'+path.stem] = coast if path.stem.startswith(('house_','palm_')) else {
             'palm':coast,'terrace':'green_city/assets/terrace.py'}.get(path.stem,'green_city/assets/pack.py')
         for prim in layer.Traverse():
             if prim.IsA(UsdShade.Material):
@@ -34,7 +44,9 @@ def write_inventory(root, layout):
     from green_diagnostic.license_registry import REGISTRY_PATH, file_sha256, check_record
     records = {r['id']:r for r in json.loads(REGISTRY_PATH.read_text())['records']}
     for key,relative in (('brise-concrete-diffuse','cc0/concrete.jpg'),
-                         ('mistral-asphalt','surfaces/asphalt.jpg')):
+                         ('mistral-asphalt','surfaces/asphalt.jpg'),
+                         ('mistral-rocky_terrain_02','surfaces/rocky_terrain_02.jpg'),
+                         ('mistral-palm_bark','surfaces/palm_bark.jpg')):
         path = root.parent/relative
         if path.is_file():
             if check_record(key,records,'internal-simulation',{key:{'sha256':file_sha256(path)}}):

@@ -72,8 +72,10 @@ def wall(path, name, size):
         asset.box(f'{vis}/Fascia', (-depth/2-.024, 0., .07), (.05, width, .20), 'teal')
         asset.box(f'{vis}/Light', (-depth/2-.052, 0., .07), (.012, width*.65, .029), 'amber_light')
         for i, z in enumerate((height/2+1.32, height/2+3.92)):
-            asset.box(f'{vis}/Accent_{i}', (-depth/2-.035, 0., z), (.06, .73*width, .98), 'teal')
-            asset.box(f'{vis}/Inset_{i}', (-depth/2-.072, 0., z), (.02, .63*width, .85), 'glass')
+            asset.box(f'{vis}/Recess_{i}',(-depth/2-.035,0.,z),(.06,.73*width,.98),'shadow')
+            for l in range(10):
+                asset.box(f'{vis}/Louver_{i}_{l}',(-depth/2-.078,0.,z-.42+l*.093),
+                          (.042,.66*width,.046),'wood')
     else:
         for row, z in enumerate((.27, height/2 + 1.32, height/2 + 3.92)):
             asset.box(f'{vis}/Slab_{row}', (-.09, 0., z-.81), (depth+.18, width, .16), 'terrazzo')
