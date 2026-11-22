@@ -44,7 +44,7 @@ def make_maps(root):
         if key=='wood':
             tone += .12*np.sin(35*x+cloud+np.sin(y))
         if key=='water':
-            relief = 1.6*np.sin(22*y+cloud)+.64*np.sin(36*y+3*x+cloud)
+            relief = .45*np.sin(13*y+3*x+2*cloud)+.24*np.sin(23*y-8*x+cloud)
             roughness = .11+.025*grain
         relief_x = np.roll(relief,1,1)-np.roll(relief,-1,1)
         relief_y = np.roll(relief,1,0)-np.roll(relief,-1,0)
@@ -132,6 +132,8 @@ def finish(root):
             else:
                 shader.CreateInput('normal',Sdf.ValueTypeNames.Normal3f)
                 for channel,target in [('color','diffuseColor'),('normal','normal'),('roughness','roughness')]:
+                    if key=='water' and channel=='color':
+                        continue
                     connect_texture(stage,shader,uv,key,channel,target,repeats)
                 if key in ('tile','concrete') and (root.parent/'cc0/concrete.jpg').is_file():
                     color = UsdShade.Shader(material.GetChild('Map_color'))

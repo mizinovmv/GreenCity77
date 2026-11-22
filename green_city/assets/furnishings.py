@@ -78,10 +78,6 @@ def water(asset):
     x, y, z = asset.stage.GetDefaultPrim().GetCustomDataByKey('dimensions_m')
     asset.box('/Asset/Collision/Quay', (0., -y/2+.30, -.103), (x, .60, .20))
     asset.box('/Asset/Visual/Quay', (0., -y/2+.30, -.103), (x, .60, .20), 'terrazzo')
-    asset.box('/Asset/Visual/Harbor', (0., .30, -z/2), (x, y-.60, z-.01), 'water')
-    for i in range(18):
-        xx, yy = -x/2+.9+i*x/18, (i % 5)*.17
-        asset.box(f'/Asset/Visual/Ripple_{i}', (xx, yy, -.004), (.8+(i % 3)*.35, .021, .004), 'glass')
 
 
 BUILDERS = {fn.__name__: fn for fn in (bench, lamp, planter, guardrail, sign, parcel, water)}

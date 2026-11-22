@@ -74,38 +74,47 @@ def building(root, style, floors, detailed, sign_index=None):
     return name
 
 
-def palm(root):
-    asset = Asset(root/'palm.usda',(6,6,8),'palm',0)
+def palm(root, variant):
+    asset = Asset(root/f'palm_{variant}.usda',(6,6,8),'palm',0)
     points, faces = [], []
     for ring in range(39):
         t = ring/38
         for j in range(12):
             a = math.tau*j/12
-            radius = .14 + .12*(1-t)**3 + .023*(ring%2)
-            points.append((.62*t*t + radius*math.cos(a),radius*math.sin(a),6.2*t))
+            radius = .135 + .23*(1-t)**7 + .014*math.cos(3*a+ring*.57) + .009*math.sin(7*a-ring)
+            points.append(((.62+.25*variant)*t*t + radius*math.cos(a),radius*math.sin(a),6.2*t))
             if ring:
                 k = (ring-1)*12+j
                 b = (ring-1)*12+(j+1)%12
                 faces.append((k,b,b+12,k+12))
     asset.mesh('/Asset/Trunk',points,faces,'wood')
-    rng = random.Random(602)
-    for i in range(29):
+    rng = random.Random(602+variant)
+    for i in range(36):
         angle = i*2.39996+rng.uniform(-.17,.17)
         dx,dy = math.cos(angle),math.sin(angle)
         length = rng.uniform(2.35,3.65)
-        tilt = 1.6*(i%4)/3
+        tilt = 2.1*(i%5)/4 + rng.uniform(-.3,.3)
         points, faces = [], []
-        for j in range(31):
-            t = j/30
+        for j in range(39):
+            t = j/39
             bend = .4*t*t*math.sin(i)
-            x,y = .62+dx*t*length-dy*bend,dy*t*length+dx*bend
+            x,y = .62+.25*variant+dx*t*length-dy*bend,dy*t*length+dx*bend
             z = 6.17 + 1.8*math.sin(t*2.7) + (tilt-1.7)*t
+            k = len(points)
+            points.extend([(x-dy*.025,y+dx*.025,z),(x+dy*.025,y-dx*.025,z)])
+            if j:
+                faces.append((last,last+1,k+1,k))
+            last = k
             for side in (-1,1):
-                w = side*(.06+.56*math.sin(math.pi*t)**.7)*rng.uniform(.68,1.12)
+                span = (.08+.54*math.sin(math.pi*t)**.68)*rng.uniform(.83,1.13)
+                advance = .14+.37*t+.12*rng.random()
+                mid = (x+dx*advance*.45-dy*side*span*.55,
+                       y+dy*advance*.45+dx*side*span*.55,z+.025-.08*t)
+                tip = (x+dx*advance-dy*side*span,y+dy*advance+dx*side*span,
+                       z-span*(.45+.52*t))
                 k = len(points)
-                points.extend([(x,y,z), (x+dx*.13,y+dy*.13,z+.015),
-                               (x+dx*.37-dy*w,y+dy*.37+dx*w,z-.38*abs(w))])
-                faces.append((k,k+1,k+2))
+                points.extend([(x,y,z),mid,(mid[0]+dx*.052,mid[1]+dy*.052,mid[2]-.02),tip])
+                faces.extend(((k,k+1,k+2),(k+1,k+3,k+2)))
         leaf = asset.mesh(f'/Asset/Frond_{i}',points,faces,'young_leaf' if i%5==0 else 'leaf')
         UsdGeom.Mesh(leaf).CreateDoubleSidedAttr(True)
     asset.save()
@@ -121,7 +130,8 @@ def write_surroundings(root, layout):
         stage.RemovePrim('/Asset/Collision')
         stage.GetRootLayer().Export(str(root/(filename+'.usda')))
         instance(coast.stage,'/Asset/'+name, filename, center)
-    coast.box('/Asset/Sea',(4,106,-.24),(440,184,.16),'water')
+    from .sea import sea
+    sea(coast)
     coast.box('/Asset/Promenade',(8,-46,-.37),(288,119,.40),'asphalt')
     templates = {}
     for row, y in enumerate((-19,-38,-63)):
@@ -144,12 +154,13 @@ def write_surroundings(root, layout):
         instance(coast.stage,f'/Asset/Cafe_{i}','terrace',(19.6,y,-.14),90)
     for i,y in enumerate((7.8,12.7)):
         instance(coast.stage,f'/Asset/NorthArcade_{i}',building(root,i,3+i,True,5+i),(27.5+i*4,y,-.18),-90)
-    palm(root)
+    for variant in range(3):
+        palm(root, variant)
     for i in range(24):
         x = -65 + (i//2)*12.2
         y = (10.7 if i%2 else -11.6) + rng.uniform(-.45,.45)
         scale = rng.uniform(.75,1.21)
-        instance(coast.stage,f'/Asset/Palm_{i}','palm',(x,y,-.16),rng.uniform(0,360),(scale,)*3)
+        instance(coast.stage,f'/Asset/Palm_{i}',f'palm_{i%3}',(x,y,-.16),rng.uniform(0,360),(scale,)*3)
     if (root.parent/'originals/arcade.png').is_file():
         entrance_windows(coast,layout)
     dress_port(coast,rng)
