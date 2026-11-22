@@ -17,7 +17,7 @@ def main():
     import carb
     import omni.usd
     from omni.kit.viewport.utility import get_active_viewport
-    from pxr import UsdGeom, Sdf
+    from pxr import Usd, UsdGeom, UsdShade, Sdf
     from .lighting import PRESETS, CAMERAS, lights, cameras, sky_maps
     from .assets.pack import placements
     from .street_slice import load_layout
@@ -34,6 +34,23 @@ def main():
     robot=UsdGeom.Xform.Define(stage,'/World/Green')
     robot.GetPrim().GetReferences().AddReference(str(args.robot))
     robot.AddTranslateOp().Set((5.5,-2.65,.905))
+    # Colour the existing shell and joints on this display stage only.
+    materials = {}
+    for key,color in {'shell':(.58,.62,.59),'cover':(.035,.24,.22),'joint':(.055,.063,.07)}.items():
+        path='/World/PreviewFinishes/'+key
+        mat=UsdShade.Material.Define(stage,path)
+        shader=UsdShade.Shader.Define(stage,path+'/Surface')
+        shader.CreateIdAttr('UsdPreviewSurface')
+        shader.CreateInput('diffuseColor',Sdf.ValueTypeNames.Color3f).Set(color)
+        shader.CreateInput('metallic',Sdf.ValueTypeNames.Float).Set(.36)
+        shader.CreateInput('roughness',Sdf.ValueTypeNames.Float).Set(.31)
+        mat.CreateSurfaceOutput().ConnectToSource(shader.CreateOutput('surface',Sdf.ValueTypeNames.Token))
+        materials[key]=mat
+    for prim in Usd.PrimRange(robot.GetPrim()):
+        if prim.IsInstance() and '/Geometry/' in str(prim.GetPath()):
+            name=prim.GetName()
+            key='joint' if name.endswith('_black') else 'cover' if name.endswith('_covers') else 'shell'
+            UsdShade.MaterialBindingAPI.Apply(prim).Bind(materials[key],UsdShade.Tokens.strongerThanDescendants)
     sky_maps(args.assets)
     cameras(stage)
     viewport=get_active_viewport()

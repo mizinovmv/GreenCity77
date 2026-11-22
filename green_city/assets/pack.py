@@ -57,5 +57,10 @@ def write_city_assets(root, layout):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--visuals', action='store_true')
     args = parser.parse_args()
-    write_city_assets(args.destination, load_layout())
+    layout = load_layout()
+    write_city_assets(args.destination, layout)
+    if args.visuals:
+        from .coast import write_surroundings
+        write_surroundings(args.destination, layout)

@@ -1,7 +1,7 @@
 """OpenUSD primitives shared by the city asset generators."""
 from pathlib import Path
 
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
+from pxr import Ar, Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
 
 # Linear colors, roughness, metalness. Material values are assumed.
@@ -34,7 +34,8 @@ PALETTE = {
 class Asset:
     def __init__(self, path, dimensions, material, mass_kg):
         self.path = Path(path)
-        self.stage = Usd.Stage.CreateInMemory()
+        self.stage = Usd.Stage.CreateInMemory(self.path.name, Ar.ResolverContext(
+            Ar.DefaultResolverContext([str(self.path.parent.resolve())])))
         UsdGeom.SetStageUpAxis(self.stage, UsdGeom.Tokens.z)
         UsdGeom.SetStageMetersPerUnit(self.stage, 1.)
         root = self.xform('/Asset')
