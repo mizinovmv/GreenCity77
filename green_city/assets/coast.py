@@ -4,7 +4,8 @@ import random
 
 from pxr import Gf, Usd, UsdGeom
 
-from .geometry import Asset
+from .geometry import Asset, PALETTE
+from .finishes import WORDS, finish
 from .pack import placements
 
 
@@ -41,6 +42,13 @@ def building(root, style, floors, detailed):
                         box(path+f'/Bar_{j}',(x-1.12+j*.32,-5.1,z-.70),(.032,.038,.82),'graphite')
         box(f'/Asset/Course_{floor}', (0,0,z+1.43),(10.3,9.25,.18),'terrazzo')
     box('/Asset/RoofTank', (2,1,3*floors+.82),(2.7,2.1,1.64),'graphite')
+    if detailed:
+        word = WORDS[style]
+        PALETTE[word] = ((.07,.05,.04),.33,.1)
+        sign = asset.box('/Asset/Marquee',(0,-4.91,2.64),(4.2,.22,.91),word)
+        from pxr import Sdf, UsdShade
+        shader = UsdShade.Shader(asset.stage.GetPrimAtPath('/Asset/Materials/'+word+'/Surface'))
+        shader.CreateInput('emissiveColor',Sdf.ValueTypeNames.Color3f).Set((1,.55,.22))
     asset.save()
     return name
 
@@ -104,6 +112,9 @@ def write_surroundings(root, layout):
                 templates[key] = building(root,*key)
             instance(coast.stage,f'/Asset/Block_{row}_{i+7}',templates[key],(x,y,-.18),180)
     instance(coast.stage,'/Asset/EntryWing', building(root,1,3,True),(26,0,-.18),-90)
+    for i in range(1,5):
+        instance(coast.stage,f'/Asset/EntryArcade_{i}',building(root,i%3,3+i%2,True),
+                 (26+(i%2)*.65, -i*10.25,-.18),-90)
     palm(root)
     for i in range(24):
         x = -65 + (i//2)*12.2
@@ -129,3 +140,4 @@ def write_surroundings(root, layout):
         coast.beam(f'/Asset/Jib_{i}',(x-4,y,11),(x+10,y,15),.28,'teal')
         coast.beam(f'/Asset/Cable_{i}',(x+9,y,14.6),(x+9,y,7),.025,'graphite')
     coast.save()
+    finish(root)
