@@ -77,10 +77,15 @@ class QuayEpisode:
         elif self.delivery == 'receive':
             resting = at_receiver(delivery, (x, y, z), parcel_speed)
             self.settled = self.settled + dt if resting and not touching else 0.
+            rx, ry = delivery['receiver_xy']
+            width, length = delivery['receiver_size']
+            if not touching and (abs(x-rx) > width/2 or abs(y-ry) > length/2):
+                self.delivery = 'pickup'
+                self.route = None
             if self.settled >= .5:
                 self.delivery = 'delivered'
         self.previous['parcel'] = (x, y, z)
 
     def report(self):
-        return dict(goals=self.goals, baskets=self.baskets, held=self.held,
-                    contact_time_s=self.hold, delivery=self.delivery, route=self.route)
+        return dict(goals=self.goals, baskets=self.baskets, held=self.held.copy(),
+                    contact_time_s=self.hold.copy(), delivery=self.delivery, route=self.route)

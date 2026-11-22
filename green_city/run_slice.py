@@ -35,7 +35,8 @@ def main():
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
     parser.add_argument('--quay-probes', action='store_true')
-    parser.add_argument('--curb', choices=('curb05', 'curb10', 'curb15'))
+    parser.add_argument('--lane', '--curb', dest='lane',
+                        choices=('flat', 'curb05', 'curb10', 'curb15', 'ramp', 'stairs', 'uneven'))
     parser.add_argument('--down', action='store_true')
     parser.add_argument('--courtyard', action='store_true')
     parser.add_argument('--terrain', choices=('city', 'light'))
@@ -45,10 +46,10 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
-    if args.quay_probes and (args.terrain != 'light' or not args.courtyard or args.curb):
+    if args.quay_probes and (args.terrain != 'light' or not args.courtyard or args.lane):
         parser.error('quay probes require --terrain light --courtyard')
-    if args.curb and args.terrain != 'light' or args.down and not args.curb:
-        parser.error('--curb requires --terrain light and --down requires --curb')
+    if args.lane and args.terrain != 'light' or args.down and not args.lane:
+        parser.error('--lane requires --terrain light and --down requires --lane')
     if args.terrain == 'light' and (args.checks or args.visuals):
         parser.error('street checks and visuals require the city scene')
     from green_diagnostic.run import diagnostic_kit_args
@@ -66,7 +67,7 @@ def main():
     if args.quay_probes:
         cfg.scene.env_spacing = 80.
     apply_sim_profile(cfg, sim_name)
-    measure_window = 2 * MEASURE if args.curb else MEASURE
+    measure_window = 2 * MEASURE if args.lane else MEASURE
     cfg.episode_length_s = (WARMUP + measure_window + CHECK) * .02 + 2
     report = {'profile': args.profile, 'sim_profile': sim_name, 'seed': args.seed, 'layout': layout['name'], 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'parameters': layout['parameters'], 'windows': dict(warmup=WARMUP, measure=measure_window),
@@ -87,10 +88,10 @@ def main():
             if args.terrain == 'light':
                 cfg.scene.ground = None
             height_offset = 0.
-            if args.curb:
-                lane = list(terrain['lanes']).index(args.curb)
+            if args.lane:
+                lane = list(terrain['lanes']).index(args.lane)
                 start = terrain['goal_x'] if args.down else terrain['start_x']
-                height_offset = terrain['lanes'][args.curb][-1][2] if args.down else 0.
+                height_offset = terrain['lanes'][args.lane][-1][2] if args.down else 0.
                 origin = (-start, -lane * terrain['lane_pitch'] - terrain['lane_width']/2)
             apply_terrain(cfg, terrain, origin, reverse=args.down, height_offset=height_offset)
             report['terrain'] = args.terrain
@@ -130,7 +131,7 @@ def main():
             def advance(count, record=False):
                 nonlocal row, saturated_steps, stable_goal_steps
                 for _ in range(count):
-                    policy.command({'lin_vel_x': .45 if args.curb and record else 0., 'ang_vel_z': 0.})
+                    policy.command({'lin_vel_x': .45 if args.lane and record else 0., 'ang_vel_z': 0.})
                     env.step(policy.action(env))
                     if args.courtyard:
                         for idx in range(len(scores)):
@@ -141,7 +142,7 @@ def main():
                             speed = float(env.scene['quay_parcel'].data.root_lin_vel_w.torch[idx].norm())
                             scores[idx].update(positions, forces, speed, env.step_dt)
                     row = env.green_forward_runs[0].report()
-                    if args.curb and record:
+                    if args.lane and record:
                         limits = robot.data.joint_effort_limits.torch[0, drive.joint_indices]
                         saturated_steps += int((drive.applied_effort[0].abs() >= .99 * limits).any())
                         feet_x = robot.data.body_pos_w.torch[0, ankle_ids, 0]
@@ -161,6 +162,8 @@ def main():
                     env.reset(env_ids=ids[:1], seed=args.seed)
                     policy.reset([0])
                     scores[0] = QuayEpisode(courtyard)
+                    if scores[0].goals or scores[0].baskets or scores[1].report() != first[1]:
+                        raise ValueError('score reset affected the other court')
                     unchanged = all(torch.equal(value, env.scene['quay_'+name].data.root_pos_w.torch[1])
                                     for name, value in other.items())
                     advance(85)
@@ -181,10 +184,10 @@ def main():
                 started = time.perf_counter()
                 advance(measure_window, record=True)
                 wall = time.perf_counter() - started
-                measured_steps = len(contacts) + int(bool(args.curb and (row['fallen'] or stable_goal_steps >= 10)))
+                measured_steps = len(contacts) + int(bool(args.lane and (row['fallen'] or stable_goal_steps >= 10)))
                 sim_seconds = measured_steps * env.step_dt
-                if args.curb:
-                    report['curb'] = dict(lane=args.curb, direction='down' if args.down else 'up',
+                if args.lane:
+                    report['curb'] = dict(lane=args.lane, direction='down' if args.down else 'up',
                         verdict='fall' if row['fallen'] else 'pass' if stable_goal_steps >= 10 else 'timeout',
                         saturation_fraction=saturated_steps / measured_steps,
                         final_x_m=float(robot.data.root_pos_w.torch[0, 0]))
