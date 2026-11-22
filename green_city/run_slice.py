@@ -90,7 +90,7 @@ def main():
             report['terrain'] = args.terrain
         if args.courtyard:
             from .courtyard import apply_courtyard
-            apply_courtyard(cfg)
+            courtyard = apply_courtyard(cfg)
         env = wbc_task.make_env(cfg)
         try:
             from pxr import Usd, UsdPhysics
@@ -104,6 +104,10 @@ def main():
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             sensor = env.scene.sensors['contact_forces']
             feet = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
+            if args.courtyard:
+                from .quay_scoring import QuayEpisode
+                score = QuayEpisode(courtyard)
+                origin = torch.tensor([*courtyard['origin_xy'], 0.], device=env.device)
             contacts, row = [], None
 
             robot = env.scene['robot']
@@ -116,6 +120,13 @@ def main():
                 for _ in range(count):
                     policy.command({'lin_vel_x': .45 if args.curb and record else 0., 'ang_vel_z': 0.})
                     env.step(policy.action(env))
+                    if args.courtyard:
+                        positions = {name: (env.scene['quay_'+name].data.root_pos_w.torch[0] - origin).tolist()
+                                     for name in ('football', 'basketball', 'parcel')}
+                        forces = [float(env.scene.sensors['touch_'+name].data.normal_force_matrix_w.torch[0].norm(dim=-1).max())
+                                  for name in ('bar_0', 'bar_1', 'parcel')]
+                        speed = float(env.scene['quay_parcel'].data.root_lin_vel_w.torch[0].norm())
+                        score.update(positions, forces, speed, env.step_dt)
                     row = env.green_forward_runs[0].report()
                     if args.curb and record:
                         limits = robot.data.joint_effort_limits.torch[0, drive.joint_indices]
@@ -143,6 +154,8 @@ def main():
                 report.update(physics_dt_s=cfg.sim.dt, physics_steps=measured_steps * cfg.decimation, wall_s=wall,
                               physics_steps_per_s=measured_steps * cfg.decimation / wall, realtime_factor=sim_seconds / wall,
                               foot_contact_fraction=sum(contacts) / max(1, len(contacts)), fallen=bool(row['fallen']))
+                if args.courtyard:
+                    report['courtyard'] = score.report()
                 if args.checks:
                     door, cart, probe = env.scene['city_door'], env.scene['city_cart'], env.scene['city_probe']
                     leaf = door.body_names.index('leaf')

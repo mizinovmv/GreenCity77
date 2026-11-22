@@ -7,6 +7,7 @@ from .street_slice import LAYOUT_PATH
 
 def apply_courtyard(cfg):
     import isaaclab.sim as sim
+    from isaaclab.sensors import ContactSensorCfg
     from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
 
     spec = json.loads(LAYOUT_PATH.with_name('green_city_courtyard.json').read_text())
@@ -50,7 +51,9 @@ def apply_courtyard(cfg):
         x = 1 + idx*2
         for post, dy in enumerate((-.6, .6)):
             box(f'post_{idx}_{post}', (.05, .05, height), (x, 8+dy, height/2))
-        box(f'bar_{idx}', (.04, 1.25, .04), (x, 8, height))
+        place(f'bar_{idx}', sim.CuboidCfg(size=(.04, 1.25, .04), collision_props=collision,
+              rigid_props=sim.RigidBodyPropertiesCfg(kinematic_enabled=True), activate_contact_sensors=True),
+              (x, 8, height), dynamic=True)
     delivery = spec['delivery']
     x, y, z = delivery['pickup']
     size = delivery['parcel_size']
@@ -64,3 +67,9 @@ def apply_courtyard(cfg):
         (2.5+.04*math.sin(angle), 11.3, h/2-.04*math.cos(angle)),
         (math.cos(angle/2), 0., -math.sin(angle/2), 0.))
     box('receiver', (*delivery['receiver_size'], .01), (*delivery['receiver_xy'], h+.005))
+
+    hands = ['{ENV_REGEX_NS}/Robot/' + side + '_hand_base_link' for side in ('left', 'right')]
+    for name in ('bar_0', 'bar_1', 'parcel'):
+        setattr(cfg.scene, 'touch_' + name, ContactSensorCfg(
+            prim_path='{ENV_REGEX_NS}/Quay_' + name, filter_prim_paths_expr=hands, history_length=1))
+    return spec
