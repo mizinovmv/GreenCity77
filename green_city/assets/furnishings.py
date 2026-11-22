@@ -22,6 +22,12 @@ def lamp(asset):
     asset.cylinder('/Asset/Visual/Base', (0., 0., .10), .11, .20, 'graphite')
     asset.cylinder('/Asset/Visual/Post', (0., 0., 1.46), .037, 2.82, 'teal')
     asset.cylinder('/Asset/Visual/Diffuser', (0., 0., 2.96), .14, .23, 'amber_light')
+    for i in range(4):
+        angle=tau*i/4
+        asset.beam(f'/Asset/Visual/Cage_{i}',(.132*cos(angle),.132*sin(angle),2.83),
+                   (.132*cos(angle),.132*sin(angle),3.08),.012,'graphite')
+    for i,(r,z) in enumerate(((.104,.23),(.079,.27),(.061,2.79))):
+        asset.cylinder(f'/Asset/Visual/Collar_{i}',(0,0,z),r,.045,'steel')
     for i, z in enumerate((2.84, 3.08)):
         asset.cylinder(f'/Asset/Visual/Cap_{i}', (0., 0., z), .18, .04, 'graphite')
 

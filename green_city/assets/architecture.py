@@ -1,4 +1,5 @@
 """Road, paving, bevelled curb, glazed facades and public stairs."""
+from random import Random
 from math import atan2, degrees, hypot
 
 from pxr import UsdGeom
@@ -39,10 +40,21 @@ def surface(path, name, size):
                     asset.box(f'/Asset/Visual/Tile_{i}_{j}', (-x/2+(i+.5)*dx, -y/2+(j+.5)*dy, z/2-depth/2),
                               (dx - .012, dy - .012, depth), tile)
         elif name == 'road':
-            for i in range(-6, 7):
-                for side in (-1, 1):
-                    asset.box(f'/Asset/Visual/Mark_{i+6}_{side+1}', (2.2*i, side*8., z/2+.001),
-                              (.95, .085, .002), 'paint')
+            rng = Random(492)
+            for i in range(-6,7):
+                for side in (-1,1):
+                    start = 2.2*i-.47
+                    for j in range(4):
+                        span = rng.uniform(.16,.233)
+                        asset.box(f'/Asset/Visual/Mark_{i+6}_{side+1}_{j}',
+                                  (start+j*.24+span/2,side*8+rng.uniform(-.012,.012),z/2+.002),
+                                  (span,rng.uniform(.067,.086),.002),'paint')
+            for i in range(16):
+                xx,yy=rng.uniform(-14,14),rng.choice((-1,1))*rng.uniform(6,13)
+                extent=rng.uniform(.35,1.16)
+                pts=[(xx+extent*dx,yy+dy,z/2+.001) for dx,dy in
+                     ((-1,-.43),(.48,-.47),(1,-.28),(.96,.38),(-.77,.45),(-1.02,.15))]
+                asset.mesh(f'/Asset/Visual/Repair_{i}',pts,[tuple(range(6))],'shadow')
     return asset.save()
 
 

@@ -8,7 +8,7 @@ from .geometry import PALETTE
 
 
 def swell(x,y):
-    return -.19+.065*sin(y*1.63+x*.32+sin(x*.14))+.044*sin(x*.82-y*.71)+.026*cos(y*2.13+x*.07)
+    return -.19+.043*sin(y*.96+x*.32+1.7*sin(x*.14))+.023*sin(x*.82-y*.51)+.012*cos(y*2.13+x*.07+sin(y*.14))
 
 
 def sea(asset):

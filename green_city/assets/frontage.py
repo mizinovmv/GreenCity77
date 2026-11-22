@@ -1,4 +1,5 @@
 """Recessed facade inserts with original workshop and apartment textures."""
+from math import cos, sin, pi
 from pxr import Sdf, UsdGeom, UsdShade
 
 
@@ -55,3 +56,45 @@ def entrance_windows(asset,layout):
                 window(asset,f'/Asset/Shop_{idx}_{floor}_{i}',
                        [(x,y+w,z-.68),(x,y-w,z-.68),(x,y-w,z+.68),(x,y+w,z+.68)],
                        i+2*idx+floor, floor>0)
+
+            if floor == 0:
+                continue
+            # Stone voussoirs frame the upper bays of the masonry wing.
+            for i in range(2):
+                y=(y0+y1)/2+(y1-y0)*(.26 if i else -.26)
+                for j in range(11):
+                    pts=[]
+                    for depth in (.16,.025):
+                        for radius,t in ((.84,j+.04),(.84,j+.96),(1.,j+.96),(1.,j+.04)):
+                            angle=t*pi/11
+                            pts.append((x-depth,y+radius*cos(angle),z+.27+.72*radius*sin(angle)))
+                    asset.mesh(f'/Asset/Arch_{idx}_{floor}_{i}_{j}',pts,
+                               [(0,1,2,3),(7,6,5,4),(0,4,5,1),(3,2,6,7),(1,5,6,2),(0,3,7,4)],
+                               'paint' if j%4 else 'terrazzo')
+                if (idx+floor+i)%3==0:
+                    p=f'/Asset/Condenser_{idx}_{floor}_{i}'
+                    asset.box(p+'/Case',(x-.22,y,z-.96),(.37,.84,.43),'paint')
+                    for l in range(6):
+                        asset.box(p+f'/Louver_{l}',(x-.42,y,z-1.11+.056*l),
+                                  (.035,.68,.022),'graphite')
+        asset.cylinder(f'/Asset/Downpipe_{idx}',(x-.15,y0+.17,4.06),.059,8.,'graphite')
+        for j in range(4):
+            asset.cylinder(f'/Asset/Collar_{idx}_{j}',(x-.15,y0+.17,1.1+2*j),.071,.07,'steel')
+        # Drip streaks and weathered canvas on alternating bays.
+        for j in range(2):
+            y=(y0+y1)/2+(y1-y0)*(.26 if j else -.26)
+            if j==idx:
+                for k in range(9):
+                    cy=y+(k-4)*.205
+                    pts=[(x-.08,cy-.103,2.94),(x-.08,cy+.103,2.94),
+                         (x-.95,cy+.103,2.62),(x-.95,cy-.103,2.62),
+                         (x-.95,cy+.103,2.49),(x-.95,cy-.103,2.49)]
+                    panel=asset.mesh(f'/Asset/Sunshade_{idx}_{k}',pts,[(3,2,1,0),(3,5,4,2)],
+                                     'wood' if k%3 else 'paint')
+                    UsdGeom.Mesh(panel).CreateDoubleSidedAttr(True)
+            for k in range(4):
+                yy=y+.47+k*.042
+                pts=[(x-.03,yy,5.81),(x-.03,yy+.024,5.81),
+                     (x-.03,yy+.01,5.23+.11*(k%3))]
+                mark=asset.mesh(f'/Asset/Runoff_{idx}_{j}_{k}',pts,[(0,1,2)],'wood')
+                UsdGeom.Mesh(mark).CreateDoubleSidedAttr(True)
