@@ -1,0 +1,119 @@
+"""Load the street slice with Green, measure speed and check contacts, door and cart."""
+import argparse
+import json
+import os
+import platform
+import time
+from pathlib import Path
+
+from .street_slice import PROFILES, apply_city_scene, load_layout, write_door_usd
+
+WARMUP, MEASURE, CHECK = 150, 500, 200
+DOOR_FORCE_N, CART_FORCE_N = 80., 60.
+
+
+def evaluate_checks(row, curb_top):
+    """Fail-closed verdict for one control run."""
+    reasons = []
+    if row['fallen']:
+        reasons.append('robot_fell')
+    if row['foot_contact_fraction'] < .95:
+        reasons.append('no_pavement_contact')
+    if row['probe_force_n'] <= 1. or abs(row['probe_bottom_z'] - curb_top) > .015:
+        reasons.append('no_curb_contact')
+    if row['door_angle_deg'] < 5.:
+        reasons.append('door_did_not_move')
+    if row['cart_moved_m'] < .05:
+        reasons.append('cart_did_not_move')
+    return reasons
+
+
+def main():
+    from isaaclab.app import add_launcher_args, launch_simulation
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--profile', choices=PROFILES, required=True)
+    parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--seed', type=int, default=17)
+    add_launcher_args(parser)
+    parser.set_defaults(device='cpu')
+    args = parser.parse_args()
+    from green_diagnostic.run import diagnostic_kit_args
+    args.kit_args = diagnostic_kit_args(1, args.kit_args)
+    layout = load_layout()
+    sim_name = layout['profiles'][args.profile]['sim_profile']
+    import green_locomotion.wbc_task as wbc_task
+    from green_locomotion.actuator_profile import enable_profile
+    from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
+    enable_profile(wbc_task, 'real-v1', load_sim_profile(sim_name)['dt'])
+    from green_locomotion.wbc_policy import NativeGreenWBC
+    import torch
+    cfg = wbc_task.GreenWBCCfg()
+    cfg.scene.num_envs, cfg.seed = 1, args.seed
+    apply_sim_profile(cfg, sim_name)
+    cfg.episode_length_s = (WARMUP + MEASURE + CHECK) * .02 + 2
+    report = {'profile': args.profile, 'sim_profile': sim_name, 'seed': args.seed, 'layout': layout['name'], 'execution_error': None,
+              'source': 'Isaac simulation, not hardware', 'parameters': layout['parameters'], 'windows': dict(warmup=WARMUP, measure=MEASURE),
+              'command': ' '.join(os.sys.argv), 'host': platform.node()}
+    with launch_simulation(cfg, args) as _:
+        door_usd = Path('door.usda').resolve()
+        write_door_usd(door_usd, layout)
+        apply_city_scene(cfg, layout, args.profile, door_usd)
+        env = wbc_task.make_env(cfg)
+        try:
+            robot = env.scene['robot']
+            ids = torch.tensor([0], device=env.device)
+            env.reset(env_ids=ids, seed=args.seed)
+            policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+            sensor = env.scene.sensors['contact_forces']
+            feet = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
+            contacts, row = [], None
+
+            def advance(count, record=False):
+                nonlocal row
+                for _ in range(count):
+                    policy.command({'lin_vel_x': 0., 'ang_vel_z': 0.})
+                    env.step(policy.action(env))
+                    row = env.green_forward_runs[0].report()
+                    if record:
+                        force = sensor.data.net_normal_forces_w_history.torch[0, :, feet].norm(dim=-1).amax(0)
+                        contacts.append(bool((force > 5.).any()))
+
+            with torch.inference_mode():
+                advance(WARMUP)
+                started = time.perf_counter()
+                advance(MEASURE, record=True)
+                wall = time.perf_counter() - started
+                sim_seconds = MEASURE * env.step_dt
+                report.update(physics_dt_s=cfg.sim.dt, physics_steps=MEASURE * cfg.decimation, wall_s=wall,
+                              physics_steps_per_s=MEASURE * cfg.decimation / wall, realtime_factor=sim_seconds / wall,
+                              foot_contact_fraction=sum(contacts) / len(contacts), fallen=bool(row['fallen']))
+                if args.checks:
+                    door, cart, probe = env.scene['city_door'], env.scene['city_cart'], env.scene['city_probe']
+                    leaf, start = door.body_names.index('leaf'), cart.data.root_pos_w.torch[0, :2].clone()
+                    door.permanent_wrench_composer.set_forces_and_torques_index(
+                        forces=torch.tensor([[[-DOOR_FORCE_N, 0., 0.]]], device=env.device), torques=torch.zeros((1, 1, 3), device=env.device),
+                        body_ids=[leaf], env_ids=ids, is_global=True)
+                    cart.permanent_wrench_composer.set_forces_and_torques_index(
+                        forces=torch.tensor([[[CART_FORCE_N, 0., 0.]]], device=env.device), torques=torch.zeros((1, 1, 3), device=env.device),
+                        body_ids=[0], env_ids=ids, is_global=True)
+                    advance(CHECK)
+                    force = env.scene.sensors['city_probe_contact'].data.net_normal_forces_w_history.torch[0].norm(dim=-1).amax()
+                    bottom = float(probe.data.root_pos_w.torch[0, 2]) - layout['curb_probe']['size'][2] / 2
+                    checks = dict(foot_contact_fraction=report['foot_contact_fraction'], fallen=bool(row['fallen']), probe_force_n=float(force),
+                                  probe_bottom_z=bottom, door_angle_deg=float(torch.rad2deg(door.data.joint_pos.torch[0, 0]).abs()),
+                                  cart_moved_m=float((cart.data.root_pos_w.torch[0, :2] - start).norm()))
+                    report['door_debug'] = dict(joints=list(door.joint_names), bodies=list(door.body_names),
+                        root=door.data.root_pos_w.torch[0].tolist(), leaf=door.data.body_pos_w.torch[0, leaf].tolist(),
+                        angle_rad=door.data.joint_pos.torch[0].tolist(), velocity=door.data.joint_vel.torch[0].tolist(),
+                        limits=door.data.joint_pos_limits.torch[0].tolist())
+                    reasons = evaluate_checks(checks, layout['boxes']['curb'][5])
+                    report.update(checks=checks, check_reasons=reasons, checks_passed=not reasons)
+        except Exception as error:
+            report['execution_error'] = repr(error)
+        finally:
+            Path('result.json').write_text(json.dumps(report, indent=1) + '\n')
+            env.close()
+
+
+if __name__ == '__main__':
+    main()
