@@ -22,6 +22,18 @@ def refuse(row, scope='internal-simulation', measured=None, others=()):
 
 
 class AdmissionTest(unittest.TestCase):
+    def test_measure_uses_selected_runtime_package_metadata(self):
+        with tempfile.TemporaryDirectory() as runtime:
+            site = Path(runtime, '.venv/lib/python3.11/site-packages')
+            metadata = site / 'example-2.0.dist-info'
+            metadata.mkdir(parents=True)
+            (metadata / 'METADATA').write_text('Name: example\nVersion: 2.0\n')
+            (site / 'LICENSE').write_text('license')
+            registry = {'records': [record(path='{site}/LICENSE', package='example')]}
+            self.assertEqual(lr.measure(registry, runtime)['ok']['version'], '2.0')
+            registry['records'][0]['package'] = 'pip'
+            self.assertIsNone(lr.measure(registry, runtime)['ok']['version'])
+
     def test_control_list(self):
         self.assertEqual(refuse(record(), measured={'ok': {'sha256': SHA, 'version': '1'}}), [])
         self.assertIn('banned_source', refuse(record(id='amass-cmu', name='AMASS')))

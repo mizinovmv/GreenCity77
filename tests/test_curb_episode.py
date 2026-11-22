@@ -55,6 +55,13 @@ class EpisodeTest(unittest.TestCase):
         self.assertEqual(evaluate_episode(meta, rows, LAYOUT, {**EPISODE, 'timeout_s': 5.})['reason'], 'timeout')
         self.assertEqual(evaluate_episode(meta, rows, LAYOUT, {**EPISODE, 'min_sidewalk_m': 50.})['reason'], 'route_skipped')
 
+    def test_recorded_fall_without_free_base_metadata(self):
+        meta, rows = episode(events={3000: 'fall'})
+        del meta['external_support'], meta['base_writes_after_init']
+        verdict = evaluate_episode(meta, rows, LAYOUT)
+        self.assertFalse(verdict['success'])
+        self.assertEqual(verdict['reason'], 'fall')
+
     def test_one_foot_on_top_is_not_success(self):
         def lower_right(sample):
             sample['foot_pos'][5] = .045

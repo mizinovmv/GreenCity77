@@ -33,10 +33,10 @@ def evaluate_episode(meta, records, layout, cfg=EPISODE):
     if errors:
         result['trace_errors'] = errors[:5]
         return fail('invalid_trace')
-    if meta.get('external_support') is not False or meta.get('base_writes_after_init') != 0:
-        return fail('unproven_free_base')
     if any(event['kind'] == 'fall' for event in meta['events']):
         return fail('fall')
+    if meta.get('external_support') is not False or meta.get('base_writes_after_init') != 0:
+        return fail('unproven_free_base')
     rows = [row for row in records if row['physics_step'] % 20 == 0]
     if len(rows) < 2:
         return fail('no_samples')
