@@ -109,7 +109,8 @@ class GreenWBC:
         indices = [self.command_names.index(n) for n in self.joint_names]
         return self.commands[:, indices] @ self.m2j.T
 
-    def step(self, measurements):
+    def observe(self, measurements):
+        """Build the 116-value policy observation without changing controller state."""
         sizes = {'dof_pos': 25, 'dof_vel': 25, 'projected_gravity': 3, 'base_ang_vel': 3}
         values = {k: np.asarray(measurements[k], np.float32).copy() for k in sizes}
         if any(v.shape != (self.num_envs, sizes[k]) or not np.isfinite(v).all() for k, v in values.items()):
@@ -135,15 +136,22 @@ class GreenWBC:
             clip = clip[name] if isinstance(clip, dict) else clip
             bounds = clip if isinstance(clip, list) else [-clip, clip]
             packed.append(np.clip(value, *bounds))
-        obs = np.concatenate(packed, axis=1).astype(np.float32)
-        raw = np.asarray(self.inference(obs), np.float32)
+        return np.concatenate(packed, axis=1).astype(np.float32)
+
+    def apply(self, obs, raw):
+        """Turn one raw network action into joint targets and advance controller state."""
+        raw = np.asarray(raw, np.float32)
         if raw.shape != self.actions.shape or not np.isfinite(raw).all():
             raise ValueError('Invalid WBC inference output')
         actions = np.clip(raw, -self.cfg['control']['clip_actions'], self.cfg['control']['clip_actions'])
-        target = actions * self.action_scale + self.act_default + ref
+        target = actions * self.action_scale + self.act_default + self.reference()
         if self.closed:
             target = target @ self.j2m.T
         self.last_obs[:] = obs
         self.actions[:] = actions
         self.last_target[:] = target
         return target.copy()
+
+    def step(self, measurements):
+        obs = self.observe(measurements)
+        return self.apply(obs, self.inference(obs))
