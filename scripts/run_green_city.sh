@@ -12,7 +12,21 @@ export CUDA_VISIBLE_DEVICES=$(nvidia-smi --id=1 --query-gpu=uuid --format=csv,no
 export PYTHONPATH="$repo:$RUNTIME" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONUNBUFFERED=1
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
 cd "$GREEN_RUN_ROOT"
-timeout --signal=TERM --kill-after=15s 600s "$RUNTIME/.venv/bin/python" -u -m "${GREEN_CITY_MODULE:-green_city.run_slice}" --profile "$1" "${@:2}" --visualizer none --device cpu --kit_args=--/persistent/physics/numThreads=2 > run.log 2>&1
+module=${GREEN_CITY_MODULE:-green_city.run_slice}
+timeout --signal=TERM --kill-after=15s 600s "$RUNTIME/.venv/bin/python" -u -m "$module" --profile "$1" "${@:2}" --visualizer none --device cpu --kit_args=--/persistent/physics/numThreads=2 > run.log 2>&1
 code=$?
+if [[ "$code" == 0 && "$module" == green_telemetry.run_trace ]]; then
+    # Kit can exit with zero while shutting down, including after a Python error.
+    "$RUNTIME/.venv/bin/python" -c '
+import json
+from pathlib import Path
+
+report = json.loads(Path("result.json").read_text())
+if report.get("execution_error") or report.get("valid") is not True:
+    detail = report.get("execution_error") or report.get("errors")
+    raise SystemExit(f"Trace failed: {detail}")
+' >> run.log 2>&1
+    code=$?
+fi
 printf '%s\n' "$code" > exit.status
 exit "$code"

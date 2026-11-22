@@ -1,5 +1,6 @@
 """OWN standing-survival curriculum pilot; not walking acceptance."""
 from .handoff import load_handoff
+from .forward_evidence import fallen_from_pose
 from isaaclab.managers import RewardTermCfg
 from isaaclab.envs.mdp.rewards import is_alive, is_terminated
 
@@ -29,7 +30,7 @@ def sample_fall(env):
     import torch
     robot = env.scene['robot']
     pos = robot.data.root_pos_w.torch
-    fallen = (pos[:, 2] < .55) | (robot.data.projected_gravity_b.torch[:, 2] > -.6)
+    fallen = fallen_from_pose(pos[:, 2], robot.data.projected_gravity_b.torch[:, 2])
     sensor = env.scene.sensors['contact_forces']
     feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
     force = sensor.data.net_normal_forces_w_history.torch[:, :, feet].norm(dim=-1).amax(dim=1)
