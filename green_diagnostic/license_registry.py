@@ -131,10 +131,8 @@ def measure(registry, runtime):
             continue
         row = {'sha256': tree_sha256(path) if path.is_dir() else file_sha256(path)}
         if record.get('package'):
-            try:
-                row['version'] = importlib.metadata.version(record['package'])
-            except importlib.metadata.PackageNotFoundError:
-                row['version'] = None
+            matches = list(importlib.metadata.distributions(name=record['package'], path=[str(site)]))
+            row['version'] = matches[0].version if len(matches) == 1 else None
         measured[record['id']] = row
     return measured
 
