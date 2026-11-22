@@ -3,13 +3,13 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
 from .geometry import PALETTE
 
 FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood')
-WORDS = ('ORIVA', 'SAVENI', 'LUMERA')
+WORDS = ('ORIVA', 'VELUNI', 'LUMERA', 'NEVARO', 'ILORA', 'OSMERA', 'LIRAVI')
 
 
 def fields(seed, size=512):
@@ -38,9 +38,9 @@ def make_maps(root):
         tone = .84+.28*grain+.10*cloud
         if key in ('tile','asphalt','terrazzo','concrete'):
             wet = np.clip((cloud+.22)*2.1,0,1)
-            roughness = roughness*(1-wet) + .085*wet
+            roughness = roughness*(1-wet) + .23*wet
             tone *= 1-.24*wet
-            relief *= 1-.9*wet
+            relief *= .28*(1-.9*wet)
         if key=='wood':
             tone += .12*np.sin(35*x+cloud+np.sin(y))
         if key=='water':
@@ -65,14 +65,18 @@ def make_maps(root):
         warm = np.clip((photo[:,:,0]-.54)*3,0,1)*np.clip((photo[:,:,1]-photo[:,:,2])*5,0,1)
         save_map(folder/'lamplight.png', photo*(inside*warm)[:,:,None])
         manifest['lamplight.png'] = dict(purpose='lit interior behind glazing',recipe='masked arcade.png')
+    y,x = np.mgrid[:192,:512]
+    bands = np.asarray(((.27,.51,.50),(.72,.58,.42),(.40,.49,.57)))[y//64]
+    glaze = .89+.07*np.cos(x*np.pi/16)*np.sin(y*np.pi/16)
+    glaze[y%64<4] *= .61
+    salt = np.exp(-((x%128-68)/3.8)**2)*np.exp(-(y%64)/21)
+    save_map(folder/'quay_trim.png',bands*glaze[:,:,None]+.16*salt[:,:,None])
+    manifest['quay_trim.png'] = dict(purpose='ceramic frieze bands with salt trails',recipe='green_city/assets/finishes.py')
     for word in WORDS:
-        sign = Image.new('RGB',(256,64),(16,35,45))
+        sign = Image.new('RGB',(1024,224),(12,22,24))
         draw = ImageDraw.Draw(sign)
-        draw.rounded_rectangle((2,2,253,61),radius=9,outline=(255,165,83),width=2)
-        label = Image.new('L',(90,22))
-        ImageDraw.Draw(label).text((1,0),word,fill=255)
-        label = label.crop(label.getbbox())
-        sign.paste((248,193,115),(21,12,235,52),label.resize((214,40),Image.Resampling.BICUBIC))
+        font = ImageFont.load_default(size=144)
+        draw.text((512,112),word,anchor='mm',font=font,fill=(251,208,153),stroke_width=1)
         sign.save(folder/(word+'.png'))
         manifest[word+'.png'] = dict(purpose='shopfront lettering', recipe='original word '+word)
     (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
@@ -91,7 +95,7 @@ def connect_texture(stage, shader, reader, key, channel, target, repeats):
     tex.CreateInput('file',typ.Asset).Set(Sdf.AssetPath('./maps/'+file+'.png'))
     tex.CreateInput('st',typ.Float2).ConnectToSource(uv.CreateOutput('result',typ.Float2))
     for axis in ('wrapS','wrapT'):
-        tex.CreateInput(axis,typ.Token).Set('repeat')
+        tex.CreateInput(axis,typ.Token).Set('clamp' if key in WORDS else 'repeat')
     tex.CreateInput('sourceColorSpace',typ.Token).Set('sRGB' if channel=='color' else 'raw')
     if channel=='normal':
         tex.CreateInput('scale',typ.Float4).Set((2,2,2,1))
@@ -129,6 +133,11 @@ def finish(root):
                 shader.CreateInput('normal',Sdf.ValueTypeNames.Normal3f)
                 for channel,target in [('color','diffuseColor'),('normal','normal'),('roughness','roughness')]:
                     connect_texture(stage,shader,uv,key,channel,target,repeats)
+                if key in ('tile','concrete') and (root.parent/'cc0/concrete.jpg').is_file():
+                    color = UsdShade.Shader(material.GetChild('Map_color'))
+                    color.GetInput('file').Set(Sdf.AssetPath('../cc0/concrete.jpg'))
+                    color.CreateInput('scale',Sdf.ValueTypeNames.Float4).Set((.42,.43,.44,1))
+                    color.CreateInput('bias',Sdf.ValueTypeNames.Float4).Set((.026,.028,.03,0))
         stage.GetRootLayer().Save()
 
 
@@ -141,4 +150,11 @@ def box_uvs(stage, prim):
     mesh.CreateFaceVertexIndicesAttr([0,1,5,4, 3,2,6,7, 2,0,4,6, 1,3,7,5, 4,5,7,6, 2,3,1,0])
     mesh.CreateSubdivisionSchemeAttr('none')
     uv = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar('st',Sdf.ValueTypeNames.TexCoord2fArray,'faceVarying')
-    uv.Set([(0,0),(1,0),(1,1),(0,1)]*6)
+    quad = [(0,0),(1,0),(1,1),(0,1)]
+    coords = quad*6
+    if prim.GetName().startswith('Tile_'):
+        center = prim.GetAttribute('xformOp:translate').Get()
+        size = prim.GetAttribute('xformOp:scale').Get()
+        coords[16:20] = [((center[0]+(u-.5)*size[0])/6.4,
+                          (center[1]+(v-.5)*size[1])/6.4) for u,v in quad]
+    uv.Set(coords)
