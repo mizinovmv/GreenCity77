@@ -53,7 +53,7 @@ def apply_courtyard(cfg):
             box(f'post_{idx}_{post}', (.05, .05, height), (x, 8+dy, height/2))
         place(f'bar_{idx}', sim.CuboidCfg(size=(.04, 1.25, .04), collision_props=collision,
               rigid_props=sim.RigidBodyPropertiesCfg(kinematic_enabled=True), activate_contact_sensors=True),
-              (x, 8, height), dynamic=True)
+              (x, 8, height))
     delivery = spec['delivery']
     x, y, z = delivery['pickup']
     size = delivery['parcel_size']

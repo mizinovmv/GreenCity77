@@ -34,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
+    parser.add_argument('--quay-probes', action='store_true')
     parser.add_argument('--curb', choices=('curb05', 'curb10', 'curb15'))
     parser.add_argument('--down', action='store_true')
     parser.add_argument('--courtyard', action='store_true')
@@ -44,6 +45,8 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.quay_probes and (args.terrain != 'light' or not args.courtyard or args.curb):
+        parser.error('quay probes require --terrain light --courtyard')
     if args.curb and args.terrain != 'light' or args.down and not args.curb:
         parser.error('--curb requires --terrain light and --down requires --curb')
     if args.terrain == 'light' and (args.checks or args.visuals):
@@ -59,7 +62,9 @@ def main():
     from green_locomotion.wbc_policy import NativeGreenWBC
     import torch
     cfg = wbc_task.GreenWBCCfg()
-    cfg.scene.num_envs, cfg.seed = 1, args.seed
+    cfg.scene.num_envs, cfg.seed = (2 if args.quay_probes else 1), args.seed
+    if args.quay_probes:
+        cfg.scene.env_spacing = 80.
     apply_sim_profile(cfg, sim_name)
     cfg.episode_length_s = (WARMUP + MEASURE + CHECK) * .02 + 2
     report = {'profile': args.profile, 'sim_profile': sim_name, 'seed': args.seed, 'layout': layout['name'], 'execution_error': None,
@@ -91,6 +96,11 @@ def main():
         if args.courtyard:
             from .courtyard import apply_courtyard
             courtyard = apply_courtyard(cfg)
+            if args.quay_probes:
+                ox, oy = courtyard['origin_xy']
+                cfg.scene.quay_football.init_state.pos = (ox+4.8, oy+2., .4)
+                cfg.scene.quay_football.init_state.lin_vel = (3., 0., 0.)
+                cfg.scene.quay_basketball.init_state.pos = (ox+5., oy+6., 1.65)
         env = wbc_task.make_env(cfg)
         try:
             from pxr import Usd, UsdPhysics
@@ -99,18 +109,19 @@ def main():
             report['physics_counts'] = {api.__name__: sum(p.HasAPI(api) for p in prims)
                                         for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI)}
             report['visuals'] = args.visuals
-            ids = torch.tensor([0], device=env.device)
+            ids = torch.arange(cfg.scene.num_envs, device=env.device)
             env.reset(env_ids=ids, seed=args.seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             sensor = env.scene.sensors['contact_forces']
             feet = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
             if args.courtyard:
                 from .quay_scoring import QuayEpisode
-                score = QuayEpisode(courtyard)
+                scores = [QuayEpisode(courtyard) for _ in ids]
                 origin = torch.tensor([*courtyard['origin_xy'], 0.], device=env.device)
             contacts, row = [], None
 
             robot = env.scene['robot']
+            ankle_ids = robot.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)[0]
             drive = robot.actuators['green_wbc']
             saturated_steps = 0
             stable_goal_steps = 0
@@ -121,17 +132,18 @@ def main():
                     policy.command({'lin_vel_x': .45 if args.curb and record else 0., 'ang_vel_z': 0.})
                     env.step(policy.action(env))
                     if args.courtyard:
-                        positions = {name: (env.scene['quay_'+name].data.root_pos_w.torch[0] - origin).tolist()
-                                     for name in ('football', 'basketball', 'parcel')}
-                        forces = [float(env.scene.sensors['touch_'+name].data.normal_force_matrix_w.torch[0].norm(dim=-1).max())
-                                  for name in ('bar_0', 'bar_1', 'parcel')]
-                        speed = float(env.scene['quay_parcel'].data.root_lin_vel_w.torch[0].norm())
-                        score.update(positions, forces, speed, env.step_dt)
+                        for idx in range(len(scores)):
+                            positions = {name: (env.scene['quay_'+name].data.root_pos_w.torch[idx] - origin - env.scene.env_origins[idx]).tolist()
+                                         for name in ('football', 'basketball', 'parcel')}
+                            forces = [float(env.scene.sensors['touch_'+name].data.normal_force_matrix_w.torch[idx].norm(dim=-1).max())
+                                      for name in ('bar_0', 'bar_1', 'parcel')]
+                            speed = float(env.scene['quay_parcel'].data.root_lin_vel_w.torch[idx].norm())
+                            scores[idx].update(positions, forces, speed, env.step_dt)
                     row = env.green_forward_runs[0].report()
                     if args.curb and record:
                         limits = robot.data.joint_effort_limits.torch[0, drive.joint_indices]
                         saturated_steps += int((drive.applied_effort[0].abs() >= .99 * limits).any())
-                        feet_x = robot.data.body_pos_w.torch[0, feet, 0]
+                        feet_x = robot.data.body_pos_w.torch[0, ankle_ids, 0]
                         stable_goal_steps = stable_goal_steps + 1 if bool((feet_x >= abs(terrain['goal_x'] - terrain['start_x'])).all()) else 0
                         if row['fallen'] or stable_goal_steps >= 10:
                             break
@@ -140,6 +152,21 @@ def main():
                         contacts.append(bool((force > 5.).any()))
 
             with torch.inference_mode():
+                if args.quay_probes:
+                    advance(35)
+                    first = [score.report() for score in scores]
+                    other = {name: env.scene['quay_'+name].data.root_pos_w.torch[1].clone()
+                             for name in ('basketball', 'football', 'parcel')}
+                    env.reset(env_ids=ids[:1], seed=args.seed)
+                    policy.reset([0])
+                    scores[0] = QuayEpisode(courtyard)
+                    unchanged = all(torch.equal(value, env.scene['quay_'+name].data.root_pos_w.torch[1])
+                                    for name, value in other.items())
+                    advance(35)
+                    replay = [score.report() for score in scores]
+                    report['probes'] = dict(first=first, replay=replay, isolated=unchanged)
+                    if not unchanged or not all(row['goals'] == row['baskets'] == 1 for row in first+replay):
+                        raise ValueError('quay probe scoring or isolated replay failed')
                 advance(WARMUP)
                 started = time.perf_counter()
                 advance(2 * MEASURE if args.curb else MEASURE, record=True)
@@ -155,7 +182,7 @@ def main():
                               physics_steps_per_s=measured_steps * cfg.decimation / wall, realtime_factor=sim_seconds / wall,
                               foot_contact_fraction=sum(contacts) / max(1, len(contacts)), fallen=bool(row['fallen']))
                 if args.courtyard:
-                    report['courtyard'] = score.report()
+                    report['courtyard'] = [score.report() for score in scores]
                 if args.checks:
                     door, cart, probe = env.scene['city_door'], env.scene['city_cart'], env.scene['city_probe']
                     leaf = door.body_names.index('leaf')
