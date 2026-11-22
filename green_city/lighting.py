@@ -1,6 +1,6 @@
 """Sky, practical lighting and lenses for the original harbour."""
 import numpy as np
-from pxr import Gf, Sdf, UsdGeom, UsdLux
+from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdShade
 from .assets.finishes import save_map
 
 PRESETS = {
@@ -10,9 +10,9 @@ PRESETS = {
 }
 CAMERAS = {
     'arcade': ((1.38,-4.70,1.48),(12.6,.42,1.18),24),
-    'quayside': ((9.5,-5.1,1.48),(3.2,-.4,1.56),27),
+    'quayside': ((9.8,-5.2,1.52),(4.0,-.80,1.47),29),
     'portrait': ((7.1,-4.3,1.44),(5.5,-2.65,1.36),42),
-    'harbour': ((10.6,15.6,3.9),(-35,55,4.1),24),
+    'harbour': ((10.2,17.9,6.6),(-32,63,6.9),22),
     'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
 }
 
@@ -31,13 +31,56 @@ def sky_maps(root):
         panorama = root.parent/'originals/horizon.png'
         if panorama.is_file():
             from PIL import Image, ImageFilter
-            photo = np.asarray(Image.open(panorama).convert('RGB').filter(ImageFilter.GaussianBlur(3)),dtype=float)/255
+            photo = np.asarray(Image.open(panorama).convert('RGB').filter(ImageFilter.GaussianBlur(1.15)),dtype=float)/255
             grade = {'sunset':(1,.89,.79),'twilight':(.54,.64,.84),'rain_night':(.19,.28,.47)}
             rgb = photo*np.array(grade[name])
         save_map(root/(name+'.jpg'),rgb)
 
 
+def marine_haze(stage, preset):
+    """A distant sea-level haze layer with a soft vertical extinction profile."""
+    path='/World/MarineHaze'
+    mesh=UsdGeom.Mesh.Get(stage,path)
+    profile=((170,.07,0.),(260,.08,.11),(460,.16,.46),(840,1.,.88),
+             (1150,4.,1.),(1150,12.,.55),(1150,23.,.16),(1150,39.,0.))
+    weights=np.repeat([alpha for _,_,alpha in profile],96)
+    if not mesh:
+        mesh=UsdGeom.Mesh.Define(stage,path)
+        angles=np.arange(96)*2*np.pi/96
+        points=[(r*np.cos(a),r*np.sin(a),z) for r,z,_ in profile for a in angles]
+        faces=[(i*96+j,i*96+(j+1)%96,(i+1)*96+(j+1)%96,(i+1)*96+j)
+               for i in range(len(profile)-1) for j in range(96)]
+        mesh.CreatePointsAttr(points)
+        mesh.CreateFaceVertexCountsAttr([4]*len(faces))
+        mesh.CreateFaceVertexIndicesAttr([k for face in faces for k in reversed(face)])
+        mesh.CreateDoubleSidedAttr(True)
+        mesh.CreateSubdivisionSchemeAttr('none')
+        mesh.CreateDisplayOpacityPrimvar('vertex').Set(np.repeat([1,1,1,1,1,.55,.16,0],96).tolist())
+        mat=UsdShade.Material.Define(stage,path+'/Mist')
+        shader=UsdShade.Shader.Define(stage,path+'/Mist/Surface')
+        shader.CreateIdAttr('UsdPreviewSurface')
+        shader.CreateInput('diffuseColor',Sdf.ValueTypeNames.Color3f).Set((0,0,0))
+        shader.CreateInput('specularColor',Sdf.ValueTypeNames.Color3f).Set((0,0,0))
+        shader.CreateInput('useSpecularWorkflow',Sdf.ValueTypeNames.Int).Set(1)
+        reader=UsdShade.Shader.Define(stage,path+'/Mist/Extinction')
+        reader.CreateIdAttr('UsdPrimvarReader_float')
+        reader.CreateInput('varname',Sdf.ValueTypeNames.Token).Set('displayOpacity')
+        shader.CreateInput('opacity',Sdf.ValueTypeNames.Float).ConnectToSource(reader.CreateOutput('result',Sdf.ValueTypeNames.Float))
+        mat.CreateSurfaceOutput().ConnectToSource(shader.CreateOutput('surface',Sdf.ValueTypeNames.Token))
+        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(mat)
+        color=UsdShade.Shader.Define(stage,path+'/Mist/Tint')
+        color.CreateIdAttr('UsdPrimvarReader_float3')
+        color.CreateInput('varname',Sdf.ValueTypeNames.Token).Set('displayColor')
+        shader.CreateInput('emissiveColor',Sdf.ValueTypeNames.Color3f).ConnectToSource(color.CreateOutput('result',Sdf.ValueTypeNames.Float3))
+    tint={'sunset':(.155,.128,.107),'twilight':(.016,.026,.055),'rain_night':(.003,.006,.015)}
+    sea_tint={'sunset':(.088,.081,.067),'twilight':(.016,.021,.046),'rain_night':(.003,.006,.011)}
+    colors=weights[:,None]*np.asarray(tint[preset])
+    colors[:4*96]+=(1-weights[:4*96,None])*np.asarray(sea_tint[preset])
+    mesh.CreateDisplayColorPrimvar('vertex').Set(colors.tolist())
+
+
 def lights(stage, root, preset):
+    marine_haze(stage,preset)
     _,_,sun_color,power,fill = PRESETS[preset]
     dome = UsdLux.DomeLight.Define(stage,'/World/Sky')
     dome.CreateTextureFileAttr(Sdf.AssetPath(str(root/(preset+'.jpg'))))
@@ -79,7 +122,7 @@ def lights(stage, root, preset):
     rim.CreateHeightAttr(2.4)
     rim.CreateIntensityAttr(5500 if preset=='rain_night' else 3900)
     rim.CreateColorAttr((.59,.76,1) if preset!='sunset' else (1,.69,.42))
-    rim.CreateSpecularAttr(.95)
+    rim.CreateSpecularAttr(.65)
     rim.CreateDiffuseAttr(.45)
     if not rim.GetOrderedXformOps():
         eye=Gf.Vec3d(6.95,-1.45,2.2)

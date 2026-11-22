@@ -59,6 +59,22 @@ def entrance_windows(asset,layout):
 
             if floor == 0:
                 continue
+            if idx==0:
+                # Projecting glazed gallery of the waterfront boarding house.
+                cy=(y0+y1)/2
+                length=y1-y0-.30
+                p=f'/Asset/Gallery_{floor}'
+                asset.box(p+'/Apron',(x-.27,cy,z-.67),(.55,length,.31),'teal')
+                asset.box(p+'/Ribbon',(x-.51,cy,z+.05),(.08,length,1.11),'glass')
+                for bay in range(6):
+                    yy=cy-length/2+length*(bay+.5)/6
+                    if bay in (1,4):
+                        asset.box(p+f'/Blind_{bay}',(x-.56,yy,z+.28),
+                                  (.045,length/6-.05,.58),'wood')
+                    asset.box(p+f'/Post_{bay}',(x-.57,yy-length/12,z+.07),
+                              (.06,.045,1.27),'paint')
+                asset.box(p+'/Drip',(x-.30,cy,z+.77),(.73,length+.20,.11),'teal')
+                continue
             # Stone voussoirs frame the upper bays of the masonry wing.
             for i in range(2):
                 y=(y0+y1)/2+(y1-y0)*(.26 if i else -.26)

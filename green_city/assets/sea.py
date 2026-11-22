@@ -1,5 +1,5 @@
 """World-space swell with a shallow littoral band and broken foam streaks."""
-from math import cos, exp, sin, sqrt
+from math import cos, exp, radians, sin, sqrt
 from random import Random
 
 from pxr import Sdf, UsdGeom, UsdShade
@@ -15,17 +15,19 @@ def sea(asset):
     rng = Random(407)
     points,faces,normals,colors,uv = [],[],[],[],[]
     for j in range(135):
-        y=12.59+j*.58+j*j*.006
+        y=12.59+j*.58+j*j*.006 + max(0,j-117)**3*1.8
         for i in range(275):
             x=(i-137)*1.68
             # Stretch only the peripheral rings to the optical horizon.
             x += (1 if x>0 else -1)*max(0,abs(i-137)-120)**3*1.8
-            far = max(0,j-117)
-            yy = y+far**3*1.8
-            z=swell(x,yy)
-            points.append((x,yy,z))
+            z=swell(x,y)
+            points.append((x,y,z))
             dx=(swell(x-.04,y)-swell(x+.04,y))/.08
             dy=(swell(x,y-.04)-swell(x,y+.04))/.08
+            distance=sqrt(x*x+y*y)
+            attenuation=1/(1+(distance/210)**2)
+            dx*=attenuation
+            dy*=attenuation
             length=sqrt(1+dx*dx+dy*dy)
             normals.append((dx/length,dy/length,1/length))
             shallow=exp(-abs(y-15)*.078)
@@ -60,3 +62,21 @@ def sea(asset):
                 m=k+2*j
                 faces.append((m-2,m,m+1,m-1))
     asset.mesh('/Asset/WharfFoam',points,faces,'spindrift')
+
+    # Broken foam clings to the lee side of each hull, following its heading.
+    points,faces=[],[]
+    for bx,by,heading,scale in ((-12,42,153,.87),(-41,48,-8,1.12),(-58,45,0,.83)):
+        angle=radians(heading)
+        for side in (-1,1):
+            for _ in range(115):
+                u=rng.uniform(-8.4,7.9)
+                v=side*(2.45*(1-(abs(u)/9)**3)+rng.uniform(.05,.89))
+                k=len(points)
+                length=rng.uniform(.13,.64)
+                width=rng.uniform(.022,.092)
+                for dx,dy in ((-length,0),(-length*.16,-width),(length,.012),(.26*length,width)):
+                    x=bx+scale*((u+dx)*cos(angle)-(v+dy)*sin(angle))
+                    y=by+scale*((u+dx)*sin(angle)+(v+dy)*cos(angle))
+                    points.append((x,y,swell(x,y)+.026))
+                faces.append((k,k+1,k+2,k+3))
+    asset.mesh('/Asset/WharfFoamHulls',points,faces,'spindrift')

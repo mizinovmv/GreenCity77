@@ -13,10 +13,14 @@ def main():
     from isaacsim import SimulationApp
     app = SimulationApp(dict(headless=False,active_gpu=1,multi_gpu=False,hide_ui=True,width=2560,height=1440,
         window_width=2560,window_height=1440,renderer='RayTracedLighting',
-        extra_args=['--portable-root',args.portable_root,'--/renderer/multiGpu/enabled=false','--/app/window/fullscreen=true']))
+        extra_args=['--portable-root',args.portable_root,'--/renderer/multiGpu/enabled=false','--/app/window/fullscreen=true',
+                    '--/persistent/app/viewport/noPadding=true',
+                    '--/ext/omni.kit.mainwindow/margin/width=0',
+                    '--/ext/omni.kit.mainwindow/margin/height=0']))
     import carb
+    import omni.ui as ui
     import omni.usd
-    from omni.kit.viewport.utility import get_active_viewport
+    from omni.kit.viewport.utility import get_active_viewport_window
     from pxr import UsdGeom, Sdf
     from .lighting import lights, cameras, sky_maps
     from .assets.pack import placements
@@ -36,16 +40,26 @@ def main():
     robot.AddTranslateOp().Set((5.5,-2.65,.905))
     sky_maps(args.assets)
     cameras(stage)
-    viewport=get_active_viewport()
+    window=get_active_viewport_window()
+    # Present the viewport outside the editor's dock, whose gutters remain
+    # visible even with the editor chrome hidden.
+    ui.Workspace.get_window(window.name).undock()
+    window.flags |= ui.WINDOW_FLAGS_NO_DOCKING | ui.WINDOW_FLAGS_NO_TITLE_BAR
+    window.position_x=window.position_y=0
+    window.width=ui.Workspace.get_main_window_width()
+    window.height=ui.Workspace.get_main_window_height()
+    window.padding_x=window.padding_y=0
+    window.set_style({'Window':{'padding':0,'border_width':0,'margin':0}})
+    viewport=window.viewport_api
     settings=carb.settings.get_settings()
-    settings.set('/rtx/domeLight/upperLowerStrategy',0)
+    settings.set('/rtx/domeLight/upperLowerStrategy',4)
     settings.set('/rtx/directLighting/sampledLighting/enabled',True)
     settings.set('/rtx/raytracing/globalVolumetricEffects/enabled',True)
     settings.set('/rtx/raytracing/inscattering/atmosphereHeight',4500.)
-    settings.set('/rtx/raytracing/inscattering/transmittanceMeasurementDistance',16000.)
-    settings.set('/rtx/raytracing/inscattering/densityMult',.22)
+    settings.set('/rtx/raytracing/inscattering/transmittanceMeasurementDistance',12000.)
+    settings.set('/rtx/raytracing/inscattering/densityMult',.15)
     settings.set('/rtx/post/tvNoise/enabled',False)
-    settings.set('/rtx/post/dlss/enableRayReconstruction',True)
+    settings.set('/rtx/directLighting/sampledLighting/irradiance/denoiser/enabled',True)
     settings.set('/rtx/rtpt/maxBounces',2)
     initial_iso = settings.get('/rtx/post/tonemap/filmIso') or 100.
     shots = [('sunset', 'arcade'), ('twilight', 'quayside'), ('rain_night', 'arcade'),

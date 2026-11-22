@@ -66,7 +66,7 @@ def wall(path, name, size):
     vis = '/Asset/Visual'
     asset.box('/Asset/Collision/Wall', (0., 0., 0.), size)
     asset.box(f'{vis}/Lower', (0., 0., 0.), size, 'coral' if lintel else 'concrete')
-    asset.box(f'{vis}/Upper', (0., 0., height/2+2.6), (depth, width, 5.2), 'coral')
+    asset.box(f'{vis}/Upper', (0., 0., height/2+2.6), (depth, width, 5.2), 'terrazzo' if name=='wall_north' else 'coral')
     asset.box('/Asset/Collision/Upper', (0., 0., height/2+2.6), (depth, width, 5.2))
     if lintel:
         asset.box(f'{vis}/Fascia', (-depth/2-.024, 0., .07), (.05, width, .20), 'teal')

@@ -58,6 +58,8 @@ def dress_port(a, rng, *, with_tugs=False):
                         (.43+tier*.028,.47+tier*.036,.45+tier*.052))
         neighbourhood(a,rng,tier)
     a.box('/Asset/Wharf',(-30,58,.55),(64,12,1.15),'concrete')
+    # The working quay joins the foot of the headland behind the freight yard.
+    a.box('/Asset/WharfApron',(-30,77,.20),(64,30,.9),'concrete')
     for j in range(28):
         x=-60+j*2.22
         a.cylinder(f'/Asset/Pile_{j}',(x,52.2,-.1),.28,2,'wood')

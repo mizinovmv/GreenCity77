@@ -1,6 +1,7 @@
 """Blender background recipe for a small original coastal workboat, in metres."""
 import math
 import sys
+import random
 
 import bpy
 from mathutils import Vector
@@ -113,4 +114,30 @@ rod((.46,0,4.82),(.13,0,7.14),.09,steel)
 rod((.18,-1.3,6.68),(.18,1.3,6.68),.066,cream)
 for x in (-6.3,-4.4,6.15):
     box('DeckLocker',(x,0,1.88),(1.1,1.76,.64),deck)
+# Enamel lettering and oxide trails below the scuppers.
+rng=random.Random(187)
+rust=material('IronOxide',(.205,.085,.044),.89)
+for side in (-1,1):
+    bpy.ops.object.text_add(location=(.1,side*2.016,2.14),
+                            rotation=(math.pi/2,0,math.pi if side==1 else 0))
+    label=bpy.context.object
+    label.data.body='VELORI'
+    label.data.align_x='CENTER'
+    label.data.size=.53
+    label.data.extrude=.002
+    label.data.materials.append(hull)
+    bpy.ops.object.convert(target='MESH')
+    marks=[]
+    for i in range(38):
+        x=rng.uniform(-6,5.4)
+        width=next(w+(v-w)*(x-a)/(b-a) for (a,w),(b,v) in zip(stations,stations[1:]) if a<=x<=b)
+        y=side*(width+.012)
+        z=1.11+.42*(abs(x)/9)**3
+        span=rng.uniform(.012,.073)
+        marks.extend(((x-span,y,z),(x+span,y,z),(x+.013,y,z-rng.uniform(.13,.68))))
+    mesh=bpy.data.meshes.new('Runoff')
+    mesh.from_pydata(marks,[],[tuple(range(j,j+3)) for j in range(0,len(marks),3)])
+    streak=bpy.data.objects.new('ScupperOxide',mesh)
+    bpy.context.collection.objects.link(streak)
+    mesh.materials.append(rust)
 bpy.ops.wm.usd_export(filepath=sys.argv[-1],root_prim_path='/Tug',export_lights=False,export_cameras=False)
