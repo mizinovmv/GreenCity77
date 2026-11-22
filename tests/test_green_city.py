@@ -67,6 +67,12 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(result.pop('visual_review'), ['visual_review_missing'])
         self.assertFalse(any(result.values()))
 
+    def test_review_applies_only_to_the_reviewed_configuration(self):
+        result = lr.check_scene(city.reviewed_inventory(self.layout), {}, 'internal-simulation')
+        self.assertFalse(any(result.values()), result)
+        stale = city.reviewed_inventory(self.layout, digest='0' * 64)
+        self.assertEqual(lr.check_scene(stale, {}, 'internal-simulation')['visual_review'], ['visual_review_missing'])
+
 
 class ChecksTest(unittest.TestCase):
     def test_control_run_is_fail_closed(self):

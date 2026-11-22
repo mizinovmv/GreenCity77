@@ -1,9 +1,11 @@
 """Measured layout of the original 30x30 m street slice and its physics profiles."""
+import hashlib
 import json
 from pathlib import Path
 
 LAYOUT_PATH = Path(__file__).resolve().parents[1] / 'configs' / 'green_city_slice.json'
 ASSETS_PATH = LAYOUT_PATH.with_name('green_city_assets.json')
+REVIEWS_PATH = LAYOUT_PATH.with_name('green_city_reviews.json')
 REQUIRED_BOXES = ('road', 'sidewalk', 'curb', 'plaza', 'stair_1', 'stair_4')
 REQUIRED_OBJECTS = ('door', 'bin', 'cart')
 PROFILES = ('simplified', 'base', 'detailed')
@@ -119,6 +121,22 @@ def scene_inventory(layout):
              source=source, generator=source)
         for name, source in authors.items()
     ]}
+
+
+def scene_digest(layout_path=LAYOUT_PATH, assets_path=ASSETS_PATH):
+    digest = hashlib.sha256()
+    for path in (layout_path, assets_path):
+        digest.update(Path(path).read_bytes())
+    return digest.hexdigest()
+
+
+def reviewed_inventory(layout, reviews_path=REVIEWS_PATH, digest=None):
+    """Attach a person's review only while it matches the exact scene configuration."""
+    inventory = scene_inventory(layout)
+    review = json.loads(Path(reviews_path).read_text()).get(layout['name'])
+    if review and review.get('scene_sha256') == (digest or scene_digest()):
+        inventory['visual_review'] = review
+    return inventory
 
 
 def apply_city_scene(cfg, layout, profile_name, asset_root):
