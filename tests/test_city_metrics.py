@@ -141,6 +141,7 @@ class TorchMetricsTest(unittest.TestCase):
         self.assertEqual(tracker.summary['walk']['peak_power'], 300.)
         self.assertEqual(tracker.summary['steps']['fall_rate'], 1.)
         self.assertNotIn('step_height', tracker.summary['steps'])
+        self.assertNotIn('peak_power', tracker.summary['steps'])
         self.assertEqual(float(tracker.sums.abs().sum()), 0.)
 
     def test_swing_and_anchor_rewards(self):

@@ -263,16 +263,34 @@ def export_policy(actor, mean, std, path):
     torch.jit.trace(Exported().eval(), torch.zeros(1, ACTOR_OBS)).save(str(path))
 
 
+def evaluate(runner, vec_env, args, output, steps_per_iteration):
+    """Roll out the deterministic policy on the training scene and record the same per-skill metrics."""
+    import torch
+    policy = runner.get_inference_policy(device=vec_env.device)
+    obs = vec_env.get_observations()
+    with torch.inference_mode():
+        for _ in range(args.evaluate):
+            obs, _, _, _ = vec_env.step(policy(obs))
+    report = write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, steps_per_iteration)
+    (output / 'evaluation.json').write_text(json.dumps({'controls': args.evaluate, 'num_envs': args.num_envs, 'seed': args.seed,
+        'policy': args.resume or 'original body_latest.onnx', 'ready': report['ready'], 'total': report['total'],
+        'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40]}, indent=1))
+
+
 def main():
     from isaaclab.app import add_launcher_args, launch_simulation
     parser = argparse.ArgumentParser()
     parser.add_argument('--num_envs', type=int, default=2048)
-    parser.add_argument('--iterations', type=int, required=True)
+    parser.add_argument('--iterations', type=int)
+    parser.add_argument('--evaluate', type=int, metavar='CONTROLS',
+                        help='run the deterministic policy for this many controls without learning and write metrics.json')
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--output', required=True)
     parser.add_argument('--resume')
     add_launcher_args(parser)
     args = parser.parse_args()
+    if (args.iterations is None) == (args.evaluate is None):
+        parser.error('give exactly one of --iterations or --evaluate')
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     import green_locomotion.wbc_task as wbc_task
@@ -306,7 +324,7 @@ def main():
     @configclass
     class UnifiedPPOCfg(GreenPPOCfg):
         num_steps_per_env = 24
-        max_iterations = args.iterations
+        max_iterations = args.iterations or 1
         save_interval = 25
         experiment_name = 'green_unified'
         obs_groups = {'actor': ['policy'], 'critic': ['critic']}
@@ -329,6 +347,9 @@ def main():
             load_original_weights(runner.alg.actor, layers)
             if args.resume:
                 runner.load(args.resume)
+            if args.evaluate is not None:
+                evaluate(runner, vec_env, args, output, agent.num_steps_per_env)
+                return
             runner.learn(args.iterations, init_at_random_ep_len=False)
             runner.save(str(output / 'final.pt'))
             export_policy(runner.alg.actor, mean, std, output / 'unified.pt')

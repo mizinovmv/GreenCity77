@@ -3,7 +3,7 @@
 # Check running jobs first, then start it in a unique remote tmux session:
 #   tmux new-session -d -s green-train-NEW \
 #     'GREEN_RUN_ROOT=/home/mmv/isaac_lab_arena/issue94/train-NEW bash <repo>/scripts/run_green_training.sh --iterations 50'
-# Trainer options: --iterations N (required), --num_envs 100|512|1024|2048, --seed S, --resume <checkpoint.pt>.
+# Trainer options: --iterations N or --evaluate CONTROLS (no learning), --num_envs 100|512|1024|2048, --seed S, --resume <checkpoint.pt>.
 # Optional environment: GREEN_TRAIN_WALL_SECONDS (time limit), GREEN_TRAIN_GPU_MIB (expected GPU memory, default 16000),
 # GREEN_TRAIN_MIN_DISK_GB (default 20), GREEN_PHYSICS_HANDOFF, GREEN_WBC_FREEZE.
 # The run directory receives command.txt, source.sha256, start.utc, pid, train.log, end.utc and exit.status.
@@ -20,7 +20,8 @@ for arg in "$@"; do
     --output|--output=*|--device|--device=*|--visualizer|--visualizer=*) fail 64 "$arg is set by the launcher" ;;
   esac
 done
-case " $* " in *' --iterations '*|*' --iterations='*) ;; *) fail 64 '--iterations N is required' ;; esac
+case " $* " in *' --iterations '*|*' --iterations='*|*' --evaluate '*|*' --evaluate='*) ;;
+  *) fail 64 '--iterations N or --evaluate CONTROLS is required' ;; esac
 [ ! -e "$GREEN_RUN_ROOT" ] || fail 73 "$GREEN_RUN_ROOT already exists; use a new directory"
 
 RUNTIME=${GREEN_ARENA_RUNTIME:-/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main}

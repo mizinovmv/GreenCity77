@@ -38,6 +38,11 @@ class LauncherTest(unittest.TestCase):
         self.assertIn('--iterations', result.stderr)
         self.assertFalse(run.exists())
 
+    def test_evaluation_replaces_iterations(self):
+        result, run = launch('--evaluate', '1500')
+        self.assertEqual(result.returncode, 69)
+        self.assertFalse(run.exists())
+
     def test_refuses_options_owned_by_the_launcher(self):
         for option in ('--output', '--device=cpu', '--visualizer'):
             result, run = launch('--iterations', '5', option, 'x')

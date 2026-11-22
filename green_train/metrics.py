@@ -6,6 +6,7 @@ Python, so the monitor can read metrics.json without the simulation runtime.
 SMOOTHING = .05
 MOVING_COMMAND = .1
 SATURATION_RATIO = .99
+LIMIT_METRICS = ('saturated', 'peak_power')
 FOOT_ORIGIN_HEIGHT_M = .067  # ankle_roll_link origin above flat ground in stance, trace issue5 r70: .066-.069 m
 FIELDS = ('steps', 'lin_ratio', 'lin_count', 'yaw_ratio', 'yaw_count', 'height_error', 'tilt_error', 'joint_error',
           'saturated', 'peak_power', 'double_support', 'moving', 'clearance', 'swing', 'slip')
@@ -92,6 +93,10 @@ class SkillMetrics:
         self.sums[env_ids] = 0.
         for index, (row, skill, fall) in enumerate(zip(values, skill_ids, fallen)):
             episode = episode_metrics(dict(zip(FIELDS, row.tolist())), bool(fall))
+            if fall:
+                # Impact spikes are not motor work; the fall itself is already counted in fall_rate.
+                for name in LIMIT_METRICS:
+                    episode.pop(name, None)
             name = self.names[skill]
             if step_heights is not None and name == 'steps' and not fall:
                 episode['step_height'] = float(step_heights[index])
