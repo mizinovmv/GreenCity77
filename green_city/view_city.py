@@ -44,10 +44,8 @@ def main():
     settings.set('/rtx/raytracing/inscattering/atmosphereHeight',4500.)
     settings.set('/rtx/raytracing/inscattering/transmittanceMeasurementDistance',16000.)
     settings.set('/rtx/raytracing/inscattering/densityMult',.22)
-    settings.set('/rtx/post/tvNoise/enabled',True)
-    settings.set('/rtx/post/tvNoise/enableVignetting',True)
-    settings.set('/rtx/post/tvNoise/vignettingStrength',.14)
-    settings.set('/rtx/post/tvNoise/vignettingSize',120.)
+    settings.set('/rtx/post/tvNoise/enabled',False)
+    settings.set('/rtx/post/dlss/enableRayReconstruction',True)
     settings.set('/rtx/rtpt/maxBounces',2)
     initial_iso = settings.get('/rtx/post/tonemap/filmIso') or 100.
     shots = [('sunset', 'arcade'), ('twilight', 'quayside'), ('rain_night', 'arcade'),

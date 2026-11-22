@@ -19,8 +19,9 @@ def write_inventory(root, layout):
             (('CycleGarden_',),'scripts/build_quay_furniture.py'),
             (('Tug_',),'scripts/build_harbour_tug.py'),
             (('Service_','Insulator_','Corner_','SlatX_','SlatY_','Curb_'),'green_city/assets/street_details.py'),
-            (('Ridge_','Town_','Groves_','Wharf','Pile_','Fender_','Gantry_','Cargo_','Coaster_'),
+            (('Ridge_','Groves_','Wharf','Pile_','Fender_','Gantry_','Cargo_','Coaster_'),
              'green_city/assets/harbour.py'),
+            (('Town_',),'green_city/assets/headland.py'),
             (('Sea','WharfFoam'),'green_city/assets/sea.py')):
             if name.startswith(prefixes):
                 source = generator

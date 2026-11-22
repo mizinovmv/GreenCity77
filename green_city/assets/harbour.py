@@ -3,6 +3,8 @@ from math import cos, sin
 
 from .coastal_materials import coastal_surface
 from .geometry import PALETTE
+from .dockyard import COATINGS, jib
+from .headland import ground, neighbourhood
 
 
 def crane(a, x, y, n):
@@ -32,10 +34,6 @@ def crane(a, x, y, n):
     a.box(path+'/Spreader',(x+11,y,5.9),(1.3,3.1,.4),'paint')
 
 
-def ridge(x, tier):
-    return 6+tier*8+4*sin(x*.057+tier)+2.3*cos(x*.11-tier)+2.4*sin(x*.094+2*tier)
-
-
 def dress_port(a, rng, *, with_tugs=False):
     PALETTE.update(dock_steel=((.21,.27,.26),.57,.42),
                    oxidized=((.17,.066,.042),.77,.15),
@@ -47,9 +45,8 @@ def dress_port(a, rng, *, with_tugs=False):
             for i in range(221):
                 x=-260+i*2.4
                 y=89+27*tier+j*30/28
-                phase=j*3.14159/28
-                height = (ridge(x,tier)+1.47*sin(x*.39+phase*2.3))*sin(phase)
-                points.append((x,y,height-.6+.32*sin(x*.65+y*.48)))
+                height = ground(x,y,tier)
+                points.append((x,y,height))
                 coords.append((x*.077,(y+.51*height)*.077))
                 k=len(points)-1
                 if i and j:
@@ -59,35 +56,7 @@ def dress_port(a, rng, *, with_tugs=False):
         ridge_mesh=a.mesh(f'/Asset/Ridge_{tier}',points,faces,key)
         coastal_surface(a,ridge_mesh,key,'rocky_terrain_02.jpg',coords,'vertex',
                         (.43+tier*.028,.47+tier*.036,.45+tier*.052))
-        for i in range(55):
-            x=-116+i*4.2+rng.uniform(-1.3,1.3)
-            y=99+27*tier
-            z=ridge(x,tier)*.82-1
-            w,h=rng.uniform(2,4),rng.uniform(1.5,3.6)
-            p=f'/Asset/Town_{tier}_{i}'
-            a.box(p+'/House',(x,y,z+h/2),(w,4,h),('dock_steel','concrete','mist')[(tier+i)%3])
-            roof=[(x+dx,y+dy,z+h+dz) for dy in (-2.2,2.2)
-                  for dx,dz in ((-w*.56,0),(0,1.1),(w*.56,0))]
-            a.mesh(p+'/Roof',roof,[(0,2,1),(5,3,4),(0,1,4,3),(1,2,5,4)],'oxidized')
-            for j in range(2):
-                a.box(p+f'/Pane_{j}',(x+(j-.5)*w*.48,y-2.03,z+h-.84),
-                      (.56,.07,.85),'amber_light' if rng.random()<.22 else 'glass')
-        # Batch clustered umbrella pines into a crown mesh for each ridge.
-        points, faces = [], []
-        for grove in range(115):
-            x=rng.uniform(-140,140)
-            y=rng.uniform(91,112)+tier*27
-            z=ridge(x,tier)*sin((y-89-27*tier)*3.14159/30)-1.35
-            for tree in range(rng.randint(3,8)):
-                xx=x+rng.uniform(-2.6,2.6)
-                h=rng.uniform(1.2,3.5)
-                k=len(points)
-                points.append((xx,y,z+h))
-                for j in range(7):
-                    angle=.8976*j
-                    points.append((xx+h*.55*cos(angle),y+h*.55*sin(angle),z+.38*h))
-                faces.extend((k,k+1+j,k+1+(j+1)%7) for j in range(7))
-        a.mesh(f'/Asset/Groves_{tier}',points,faces,'scrub' if tier<2 else 'mist')
+        neighbourhood(a,rng,tier)
     a.box('/Asset/Wharf',(-30,58,.55),(64,12,1.15),'concrete')
     for j in range(28):
         x=-60+j*2.22
@@ -95,17 +64,20 @@ def dress_port(a, rng, *, with_tugs=False):
         if j%3==0:
             a.cylinder(f'/Asset/Fender_{j}',(x,51.93,.51),.50,.28,'rubber',axis='Y')
     for i in range(3):
-        crane(a,-54+i*18,54+i%2*2,i)
+        build = crane if i==1 else jib
+        build(a,-54+i*18,54+i%2*2,i)
+    for word in COATINGS:
+        PALETTE[word]=((.3,.2,.16),.68,.16)
     for j in range(2):
         for i in range(10):
             x,y=-59+i*6.25,57+j*2.65
             for k in range(rng.randint(1,3)):
                 p=f'/Asset/Cargo_{j}_{i}_{k}'
-                shade=rng.choice(('oxidized','dock_steel','graphite','mist'))
+                shade=rng.choice(tuple(COATINGS))
                 a.box(p+'/Shell',(x,y,2.33+2.4*k),(6,2.42,2.4),shade)
-                for rib in range(14):
-                    a.box(p+f'/Rib_{rib}',(x-2.8+rib*.43,y-1.23,2.33+2.4*k),
-                          (.09,.085,2.26),shade)
+                for side in (-1,1):
+                    a.box(p+f'/Frame_{side+1}',(x,y-1.22,2.33+2.4*k+side*1.14),
+                          (6.04,.094,.10),'oxidized')
     for i,(x,y,s) in enumerate(((-32,48,1.),(-9,43,.64),(-58,45,.83))):
         if with_tugs and i<2:
             continue
