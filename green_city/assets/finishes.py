@@ -56,13 +56,23 @@ def make_maps(root):
             filename=f'{key}_{channel}.png'
             save_map(folder/filename,array)
             manifest[filename] = dict(purpose=f'{key} {channel}', recipe='green_city/assets/finishes.py#make_maps',seed=271+i)
+    arcade = root.parent/'originals/arcade.png'
+    if arcade.is_file():
+        photo = np.array(Image.open(arcade).convert('RGB'),dtype=float)/255.
+        h,w = photo.shape[:2]
+        y,x = np.mgrid[:h,:w]
+        inside = (abs((x*4/w)%1-.5)<.29) & (abs((2*y/h)%1-.52)<.35)
+        warm = np.clip((photo[:,:,0]-.54)*3,0,1)*np.clip((photo[:,:,1]-photo[:,:,2])*5,0,1)
+        save_map(folder/'lamplight.png', photo*(inside*warm)[:,:,None])
+        manifest['lamplight.png'] = dict(purpose='lit interior behind glazing',recipe='masked arcade.png')
     for word in WORDS:
         sign = Image.new('RGB',(256,64),(16,35,45))
         draw = ImageDraw.Draw(sign)
         draw.rounded_rectangle((2,2,253,61),radius=9,outline=(255,165,83),width=2)
-        label = Image.new('L',(42,12))
+        label = Image.new('L',(90,22))
         ImageDraw.Draw(label).text((1,0),word,fill=255)
-        sign.paste((248,193,115),(21,8,235,58),label.resize((214,50),Image.Resampling.BICUBIC))
+        label = label.crop(label.getbbox())
+        sign.paste((248,193,115),(21,12,235,52),label.resize((214,40),Image.Resampling.BICUBIC))
         sign.save(folder/(word+'.png'))
         manifest[word+'.png'] = dict(purpose='shopfront lettering', recipe='original word '+word)
     (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
@@ -98,6 +108,11 @@ def finish(root):
         materials = stage.GetPrimAtPath('/Asset/Materials')
         if not materials:
             continue
+        for prim in list(stage.Traverse()):
+            if prim.IsA(UsdGeom.Cube):
+                bindings = prim.GetRelationship('material:binding')
+                if bindings and any(p.name in (*FINISHES,*WORDS) for p in bindings.GetTargets()):
+                    box_uvs(stage,prim)
         for material in materials.GetChildren():
             key = material.GetName()
             if key not in (*FINISHES,*WORDS):
@@ -115,3 +130,15 @@ def finish(root):
                 for channel,target in [('color','diffuseColor'),('normal','normal'),('roughness','roughness')]:
                     connect_texture(stage,shader,uv,key,channel,target,repeats)
         stage.GetRootLayer().Save()
+
+
+def box_uvs(stage, prim):
+    """Kit does not guarantee generated UVs on implicit cubes. Author all six faces."""
+    mesh = UsdGeom.Mesh.Define(stage,prim.GetPath())
+    points = [(x,y,z) for z in (-.5,.5) for y in (-.5,.5) for x in (-.5,.5)]
+    mesh.CreatePointsAttr(points)
+    mesh.CreateFaceVertexCountsAttr([4]*6)
+    mesh.CreateFaceVertexIndicesAttr([0,1,5,4, 3,2,6,7, 2,0,4,6, 1,3,7,5, 4,5,7,6, 2,3,1,0])
+    mesh.CreateSubdivisionSchemeAttr('none')
+    uv = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar('st',Sdf.ValueTypeNames.TexCoord2fArray,'faceVarying')
+    uv.Set([(0,0),(1,0),(1,1),(0,1)]*6)

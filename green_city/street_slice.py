@@ -125,7 +125,10 @@ def scene_inventory(layout):
 
 def scene_digest(layout_path=LAYOUT_PATH, assets_path=ASSETS_PATH):
     digest = hashlib.sha256()
-    for path in (layout_path, assets_path):
+    module = Path(__file__).parent
+    paths = (layout_path, assets_path, LAYOUT_PATH.with_name('green_city_textures.json'),
+             module/'lighting.py', module/'view_city.py', *sorted((module/'assets').glob('*.py')))
+    for path in paths:
         digest.update(Path(path).read_bytes())
     return digest.hexdigest()
 

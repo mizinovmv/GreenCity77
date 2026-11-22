@@ -9,7 +9,7 @@ PRESETS = {
     'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),225,330),
 }
 CAMERAS = {
-    'arcade': ((1.4,-4.3,1.52),(11.6,-1.3,1.64),29),
+    'arcade': ((.4,-5.4,1.52),(12.1,-1.05,1.62),26),
     'quayside': ((9.5,-5.1,1.48),(3.2,-.4,1.56),27),
     'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
 }
@@ -26,6 +26,12 @@ def sky_maps(root):
         rgb = np.array(zenith)*(1-blend)+np.array(horizon)*blend
         vapor = np.maximum(cloud/4,0)*np.exp(-abs(lat-.20)*2)
         rgb += vapor[:,:,None]*np.array(horizon)*.26
+        panorama = root.parent/'originals/horizon.png'
+        if panorama.is_file():
+            from PIL import Image
+            photo = np.asarray(Image.open(panorama).convert('RGB'),dtype=float)/255
+            grade = {'sunset':(1,.89,.79),'twilight':(.54,.64,.84),'rain_night':(.19,.28,.47)}
+            rgb = photo*np.array(grade[name])
         save_map(root/(name+'.jpg'),rgb)
 
 
@@ -42,6 +48,21 @@ def lights(stage, root, preset):
     sun.CreateAngleAttr(2.4)
     if not sun.GetOrderedXformOps():
         sun.AddRotateXYZOp().Set((59,-24,54))
+    for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
+        wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')
+        wallwash.CreateRadiusAttr(.24)
+        wallwash.CreateIntensityAttr(10500 if preset=='rain_night' else 5900)
+        wallwash.CreateColorAttr((.12,.69,.73) if i%3==0 else (1.,.42,.16))
+        if not wallwash.GetOrderedXformOps():
+            wallwash.AddTranslateOp().Set((19.9,y,2.6))
+    bounce = UsdLux.SphereLight.Define(stage,'/World/ArcadeBounce')
+    bounce.CreateRadiusAttr(1.3)
+    bounce.CreateIntensityAttr(3400 if preset=='rain_night' else 5600)
+    bounce.CreateColorAttr((1,.81,.65))
+    bounce.CreateDiffuseAttr(1.)
+    bounce.CreateSpecularAttr(.32)
+    if not bounce.GetOrderedXformOps():
+        bounce.AddTranslateOp().Set((2,-6,5))
     for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
         light = UsdLux.SphereLight.Define(stage,f'/World/Lamp_{i}')
         light.CreateRadiusAttr(.15)

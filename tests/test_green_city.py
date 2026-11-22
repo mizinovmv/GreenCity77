@@ -100,9 +100,31 @@ def test_surroundings_have_no_physics_and_route_is_supported(tmp_path):
     write_city_assets(tmp_path, layout)
     write_surroundings(tmp_path, layout)
     stage = Usd.Stage.Open(str(tmp_path / 'surroundings.usda'))
+    assert stage.GetPrimAtPath('/Asset/Palm_0/Trunk')
+    assert stage.GetPrimAtPath('/Asset/EntryWing/Bay_0_0/Glass')
+    import json
+    inventory = json.loads((tmp_path/'scene_inventory.json').read_text())
+    checks = lr.check_scene(inventory, {}, 'internal-simulation')
+    assert checks.pop('visual_review') == ['visual_review_missing']
+    assert {'material/asphalt','scenery/Cafe_0','map/tile_normal.png'} <= checks.keys()
+    assert not any(checks.values())
     for prim in Usd.PrimRange.Stage(stage, Usd.TraverseInstanceProxies()):
         assert not any('Physics' in api or 'Physx' in api for api in prim.GetAppliedSchemas()), prim
         assert not prim.IsA(UsdPhysics.Joint), prim
+    from green_city.assets.pack import placements
+    scene = Usd.Stage.CreateInMemory()
+    for name,model,_ in placements(layout):
+        scene.DefinePrim('/City/'+name).GetReferences().AddReference(str(tmp_path/(model+'.usda')))
+
+    def counts():
+        prims = list(Usd.PrimRange.Stage(scene, Usd.TraverseInstanceProxies()))
+        return tuple(sum(p.HasAPI(schema) for p in prims)
+                     for schema in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI))
+
+    before = counts()
+    assert min(before) > 0
+    scene.DefinePrim('/Surroundings').GetReferences().AddReference(str(tmp_path/'surroundings.usda'))
+    assert counts() == before
     for name in ('road', 'sidewalk', 'curb', 'plaza', 'stairs'):
         stage = Usd.Stage.Open(str(tmp_path / (name + '.usda')))
         paths = {p.GetName() for p in stage.Traverse() if p.HasAPI(UsdPhysics.CollisionAPI)}

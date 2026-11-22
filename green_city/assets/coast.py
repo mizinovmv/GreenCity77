@@ -4,6 +4,9 @@ import random
 
 from pxr import Gf, Usd, UsdGeom
 
+from .terrace import terrace
+from .inventory import write_inventory
+from .frontage import window, entrance_windows
 from .geometry import Asset, PALETTE
 from .finishes import WORDS, finish
 from .pack import placements
@@ -24,6 +27,7 @@ def building(root, style, floors, detailed):
     box = asset.box
     wall = ('coral', 'concrete', 'terrazzo')[style]
     box('/Asset/Core', (0, .3, floors*1.5), (10, 8.4, floors*3), wall)
+    atlas = (root.parent/"originals/arcade.png").is_file()
     for floor in range(floors):
         z = floor*3 + 1.5
         for bay in range(4):
@@ -31,6 +35,9 @@ def building(root, style, floors, detailed):
             path = f'/Asset/Bay_{floor}_{bay}'
             glass = 'amber_glass' if (floor*7+bay*11+style)%5 < 2 else 'glass'
             box(path+'/Glass', (x,-3.94,z), (1.92,.1,1.98), glass)
+            if atlas:
+                window(asset,path+'/Interior',[(x-1,-4.005,z-1),(x+1,-4.005,z-1),
+                                               (x+1,-4.005,z+1),(x-1,-4.005,z+1)],bay+style+floor,floor>0)
             if detailed:
                 box(path+'/Lintel',(x,-4.15,z+1.08),(2.25,.62,.18),wall)
                 box(path+'/Mullion',(x+.18,-4.03,z),(.07,.12,2.02),'graphite')
@@ -45,7 +52,7 @@ def building(root, style, floors, detailed):
     if detailed:
         word = WORDS[style]
         PALETTE[word] = ((.07,.05,.04),.33,.1)
-        sign = asset.box('/Asset/Marquee',(0,-4.91,2.64),(4.2,.22,.91),word)
+        asset.box('/Asset/Marquee',(0,-4.91,2.64),(4.2,.22,.91),word)
         from pxr import Sdf, UsdShade
         shader = UsdShade.Shader(asset.stage.GetPrimAtPath('/Asset/Materials/'+word+'/Surface'))
         shader.CreateInput('emissiveColor',Sdf.ValueTypeNames.Color3f).Set((1,.55,.22))
@@ -94,7 +101,8 @@ def write_surroundings(root, layout):
     coast = Asset(root/'surroundings.usda',(320,240,45),'coast',0)
     for name, model, center in placements(layout, distant=True):
         filename = model + '_scenery'
-        stage = Usd.Stage.Open(str(root/(model+'.usda')))
+        source = Usd.Stage.Open(str(root/(model+'.usda')))
+        stage = Usd.Stage.Open(source.Flatten())
         stage.RemovePrim('/Asset/Collision')
         stage.GetRootLayer().Export(str(root/(filename+'.usda')))
         instance(coast.stage,'/Asset/'+name, filename, center)
@@ -111,27 +119,36 @@ def write_surroundings(root, layout):
             if key not in templates:
                 templates[key] = building(root,*key)
             instance(coast.stage,f'/Asset/Block_{row}_{i+7}',templates[key],(x,y,-.18),180)
-    instance(coast.stage,'/Asset/EntryWing', building(root,1,3,True),(26,0,-.18),-90)
+    entry_wing = building(root,1,3,True)
+    instance(coast.stage,'/Asset/EntryWing', entry_wing,(27.6,0,-.18),-90)
     for i in range(1,5):
         instance(coast.stage,f'/Asset/EntryArcade_{i}',building(root,i%3,3+i%2,True),
                  (26+(i%2)*.65, -i*10.25,-.18),-90)
+    terrace(root)
+    for i,y in enumerate((-7.9,-13.4,-19.6)):
+        instance(coast.stage,f'/Asset/Cafe_{i}','terrace',(19.6,y,-.14),90)
+    for i,y in enumerate((7.8,12.7)):
+        instance(coast.stage,f'/Asset/NorthArcade_{i}',entry_wing,(27.5+i*4,y,-.18),-90)
     palm(root)
     for i in range(24):
         x = -65 + (i//2)*12.2
         y = (10.7 if i%2 else -11.6) + rng.uniform(-.45,.45)
         scale = rng.uniform(.75,1.21)
         instance(coast.stage,f'/Asset/Palm_{i}','palm',(x,y,-.16),rng.uniform(0,360),(scale,)*3)
+    if (root.parent/'originals/arcade.png').is_file():
+        entrance_windows(coast,layout)
+    PALETTE['distant_hill'] = ((.085,.15,.19),.94,0.)
     for ridge in range(3):
         points,faces=[],[]
         for i in range(100):
             x = -260+i*5.2
             h = 9+ridge*4 + 6*math.sin(i*.16+ridge)+4*math.cos(i*.29)+rng.uniform(-1,1)
             for j,z in enumerate((-.5,h*.55,h,h*.72,-.5)):
-                points.append((x,81+ridge*30+j*6+3*math.cos(i*.12),z))
+                points.append((x,112+ridge*30+j*6+3*math.cos(i*.12),z*.32))
                 k=i*5+j
                 if i and j:
                     faces.append((k-6,k-1,k,k-5))
-        coast.mesh(f'/Asset/Ridge_{ridge}',points,faces,'leaf' if ridge==0 else 'shadow')
+        coast.mesh(f'/Asset/Ridge_{ridge}',points,faces,'distant_hill')
     for i in range(3):
         x,y= -48+i*13,58+i*2
         coast.box(f'/Asset/Wharf_{i}',(x,y,.3),(13,9,.8),'concrete')
@@ -141,3 +158,4 @@ def write_surroundings(root, layout):
         coast.beam(f'/Asset/Cable_{i}',(x+9,y,14.6),(x+9,y,7),.025,'graphite')
     coast.save()
     finish(root)
+    write_inventory(root,layout)

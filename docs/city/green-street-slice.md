@@ -33,3 +33,30 @@ GREEN_RUN_ROOT=<новый каталог> bash scripts/run_green_city.sh <пр�
 ## Просмотр внешнего вида
 
 Владелец проекта просмотрел сцену на мониторе mlrig 2026-11-22 и принял планировку и вид. Запись в `configs/green_city_reviews.json` привязана к хешу конфигурации, поэтому любое изменение сцены требует нового просмотра.
+
+## Порт Лазурный v3
+
+Сцена `port-lazurny-v3` сохраняет размеры маршрута v2. Ступени, площадка, бордюр, дверь и тележка находятся в физической части. Причал, ограда набережной, дальний фонарь, кварталы, террасы, холмы, море и пальмы входят в отдельный слой `surroundings.usda`. Дома используют общие USD-прототипы. У дальних домов меньше деталей окон и ограждений. Детализация назначена при сборке по расстоянию от маршрута.
+
+Для сборки на mlrig в venv проекта:
+
+```bash
+version=/home/mmv/isaac_lab_arena/city-assets/port-lazurny-v3
+python -m green_city.assets.pack "$version/view" --visuals
+```
+
+Промпты, назначение и SHA-256 двух оригинальных изображений из `$version/originals` указаны в `configs/green_city_textures.json`. Сборка без этих файлов использует процедурное небо и базовые окна. Рецепты воспроизводимых PBR-карт записываются в `maps/manifest.json`, состав готовой сцены — в `scene_inventory.json`. Каждой версии нужен отдельный просмотр владельцем.
+
+Для физического прогона укажите новый `GREEN_RUN_ROOT`. Флаг `--visuals` подключает декорации. Аргумент `--asset-root` задаёт каталог USD и карт, для параллельных запусков нужны разные каталоги. В `result.json` поле `physics_counts` содержит число USD-примитивов со схемами тел и коллизии во всей запущенной среде, включая робота.
+
+Просмотр на мониторе mlrig использует GPU1 и три ракурса. Каждые 15 секунд окно переключает камеру и свет. После каждого интервала оно пишет среднюю частоту обновлений в лог. При активном полноэкранном окне скрипт захватывает физический экран в его текущем разрешении.
+
+```bash
+export DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority
+export CUDA_VISIBLE_DEVICES=$(nvidia-smi -i 1 --query-gpu=uuid --format=csv,noheader)
+python -m green_city.view_city "$version/view" \
+  /home/mmv/isaac_lab_arena/issue14/audited-v6/green_arena/green_arena.usda \
+  --portable-root /home/mmv/isaac_lab_arena/issue37/viewer/kit-portable
+# В другом терминале
+bash scripts/capture_green_city.sh /tmp/port-lazurny-screen.jpg
+```
