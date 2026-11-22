@@ -51,9 +51,9 @@ def add(name, source, start, end, rate, title, detail):
     target = parts / f"{name}.mp4"
     caption = "fontfile=/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
     filters = ",".join((
-        "crop=1696:924:70:58", "scale=2560:-2", "pad=2560:1440:0:0:color=0x132323",
+        "crop=1696:892:70:90", "scale=2304:-2", "pad=2560:1440:128:104:color=0x132323",
         f"setpts=PTS/{rate}", "fps=30",
-        "drawbox=x=0:y=0:w=iw:h=110:color=0x132323:t=fill",
+        "drawbox=x=0:y=0:w=iw:h=104:color=0x132323:t=fill",
         f"drawtext={caption}:textfile={title_file}:fontsize=44:fontcolor=white:x=60:y=24",
         "drawbox=x=0:y=1314:w=iw:h=126:color=0x132323:t=fill",
         f"drawtext={caption}:textfile={detail_file}:fontsize=34:fontcolor=0xc3ead8:x=60:y=1348",
