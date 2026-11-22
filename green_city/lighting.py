@@ -4,7 +4,7 @@ from pxr import Gf, Sdf, UsdGeom, UsdLux
 from .assets.finishes import save_map
 
 PRESETS = {
-    'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),1750,890),
+    'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),2550,790),
     'twilight': ((.026,.063,.21),(.54,.29,.39),(.63,.49,.74),630,680),
     'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),650,490),
 }
@@ -47,9 +47,9 @@ def lights(stage, root, preset):
     sun = UsdLux.DistantLight.Define(stage,'/World/Sun')
     sun.CreateColorAttr(sun_color)
     sun.CreateIntensityAttr(power)
-    sun.CreateAngleAttr(2.4)
+    sun.CreateAngleAttr(1.1)
     if not sun.GetOrderedXformOps():
-        sun.AddRotateXYZOp().Set((74,-14,76))
+        sun.AddRotateXYZOp().Set((78,-6,85))
     for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
         wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')
         wallwash.CreateRadiusAttr(.24)
@@ -74,6 +74,16 @@ def lights(stage, root, preset):
         softbox.CreateSpecularAttr(.48)
         if not softbox.GetOrderedXformOps():
             softbox.AddTranslateOp().Set(pos)
+    rim=UsdLux.RectLight.Define(stage,'/World/QuayRim')
+    rim.CreateWidthAttr(.58)
+    rim.CreateHeightAttr(2.4)
+    rim.CreateIntensityAttr(5500 if preset=='rain_night' else 3900)
+    rim.CreateColorAttr((.59,.76,1) if preset!='sunset' else (1,.69,.42))
+    rim.CreateSpecularAttr(.95)
+    rim.CreateDiffuseAttr(.45)
+    if not rim.GetOrderedXformOps():
+        eye=Gf.Vec3d(6.95,-1.45,2.2)
+        rim.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(eye,Gf.Vec3d(5.5,-2.65,1.25),Gf.Vec3d.ZAxis()).GetInverse())
     for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
         light = UsdLux.SphereLight.Define(stage,f'/World/Lamp_{i}')
         light.CreateRadiusAttr(.15)
@@ -89,4 +99,4 @@ def cameras(stage):
         cam.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*look),Gf.Vec3d.ZAxis()).GetInverse())
         cam.CreateFocalLengthAttr(focal)
         cam.CreateHorizontalApertureAttr(36)
-        cam.CreateClippingRangeAttr((.05,600))
+        cam.CreateClippingRangeAttr((.05,14000))

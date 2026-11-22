@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
 from .geometry import PALETTE
+from .dockyard import COATINGS, coating_maps
 
 FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood')
 WORDS = ('ORIVA', 'VELUNI', 'LUMERA', 'NEVARO', 'ILORA', 'OSMERA', 'LIRAVI')
@@ -79,6 +80,7 @@ def make_maps(root):
         draw.text((512,112),word,anchor='mm',font=font,fill=(251,208,153),stroke_width=1)
         sign.save(folder/(word+'.png'))
         manifest[word+'.png'] = dict(purpose='shopfront lettering', recipe='original word '+word)
+    coating_maps(folder,manifest)
     (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 
 
@@ -115,11 +117,11 @@ def finish(root):
         for prim in list(stage.Traverse()):
             if prim.IsA(UsdGeom.Cube):
                 bindings = prim.GetRelationship('material:binding')
-                if bindings and any(p.name in (*FINISHES,*WORDS) for p in bindings.GetTargets()):
+                if bindings and any(p.name in (*FINISHES,*WORDS,*COATINGS) for p in bindings.GetTargets()):
                     box_uvs(stage,prim)
         for material in materials.GetChildren():
             key = material.GetName()
-            if key not in (*FINISHES,*WORDS):
+            if key not in (*FINISHES,*WORDS,*COATINGS):
                 continue
             shader = UsdShade.Shader(material.GetChild('Surface'))
             reader = UsdShade.Shader.Define(stage,material.GetPath().AppendChild('UV'))
@@ -127,7 +129,9 @@ def finish(root):
             reader.CreateInput('varname',Sdf.ValueTypeNames.Token).Set('st')
             uv = reader.CreateOutput('result',Sdf.ValueTypeNames.Float2)
             repeats = {'road':(14,14),'surroundings':(80,55)}.get(path.stem,(1,1))
-            if key in WORDS:
+            if key in COATINGS:
+                connect_texture(stage,shader,uv,key,'color','diffuseColor',(1,1))
+            elif key in WORDS:
                 connect_texture(stage,shader,uv,key,'color','emissiveColor',(1,1))
             else:
                 shader.CreateInput('normal',Sdf.ValueTypeNames.Normal3f)

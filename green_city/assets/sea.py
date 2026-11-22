@@ -18,8 +18,12 @@ def sea(asset):
         y=12.59+j*.58+j*j*.006
         for i in range(275):
             x=(i-137)*1.68
-            z=swell(x,y)
-            points.append((x,y,z))
+            # Stretch only the peripheral rings to the optical horizon.
+            x += (1 if x>0 else -1)*max(0,abs(i-137)-120)**3*1.8
+            far = max(0,j-117)
+            yy = y+far**3*1.8
+            z=swell(x,yy)
+            points.append((x,yy,z))
             dx=(swell(x-.04,y)-swell(x+.04,y))/.08
             dy=(swell(x,y-.04)-swell(x,y+.04))/.08
             length=sqrt(1+dx*dx+dy*dy)
