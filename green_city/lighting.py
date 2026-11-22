@@ -1,0 +1,60 @@
+"""Sky, practical lighting and lenses for the original harbour."""
+import numpy as np
+from pxr import Gf, Sdf, UsdGeom, UsdLux
+from .assets.finishes import save_map
+
+PRESETS = {
+    'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),1250,1100),
+    'twilight': ((.026,.063,.21),(.54,.29,.39),(.63,.49,.74),630,680),
+    'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),225,330),
+}
+CAMERAS = {
+    'arcade': ((1.4,-4.3,1.52),(11.6,-1.3,1.64),29),
+    'quayside': ((9.5,-5.1,1.48),(3.2,-.4,1.56),27),
+    'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
+}
+
+
+def sky_maps(root):
+    y,x = np.mgrid[:512,:1024]
+    lat = (.5-y/511)*np.pi
+    lon = x/1024*2*np.pi
+    cloud = sum(np.sin(lon*a+np.sin(lat*b)*2+np.sin(lon*c+lat*d))
+                for a,b,c,d in ((2,11,3,9),(5,23,4,17),(11,41,7,31),(27,89,13,65)))
+    for name,(zenith,horizon,_,_,_) in PRESETS.items():
+        blend = np.exp(-np.maximum(lat,0)*2.7)[:,:,None]
+        rgb = np.array(zenith)*(1-blend)+np.array(horizon)*blend
+        vapor = np.maximum(cloud/4,0)*np.exp(-abs(lat-.20)*2)
+        rgb += vapor[:,:,None]*np.array(horizon)*.26
+        save_map(root/(name+'.jpg'),rgb)
+
+
+def lights(stage, root, preset):
+    _,_,sun_color,power,fill = PRESETS[preset]
+    dome = UsdLux.DomeLight.Define(stage,'/World/Sky')
+    dome.CreateTextureFileAttr(Sdf.AssetPath(str(root/(preset+'.jpg'))))
+    dome.CreateTextureFormatAttr('latlong')
+    dome.CreateIntensityAttr(fill)
+    dome.CreateVisibilityAttr('inherited')
+    sun = UsdLux.DistantLight.Define(stage,'/World/Sun')
+    sun.CreateColorAttr(sun_color)
+    sun.CreateIntensityAttr(power)
+    sun.CreateAngleAttr(2.4)
+    if not sun.GetOrderedXformOps():
+        sun.AddRotateXYZOp().Set((59,-24,54))
+    for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
+        light = UsdLux.SphereLight.Define(stage,f'/World/Lamp_{i}')
+        light.CreateRadiusAttr(.15)
+        light.CreateIntensityAttr(6800 if preset=='rain_night' else 3300)
+        light.CreateColorAttr((1,.52,.22))
+        if not light.GetOrderedXformOps():
+            light.AddTranslateOp().Set(pos)
+
+
+def cameras(stage):
+    for name,(eye,look,focal) in CAMERAS.items():
+        cam=UsdGeom.Camera.Define(stage,'/World/Cameras/'+name)
+        cam.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye),Gf.Vec3d(*look),Gf.Vec3d.ZAxis()).GetInverse())
+        cam.CreateFocalLengthAttr(focal)
+        cam.CreateHorizontalApertureAttr(36)
+        cam.CreateClippingRangeAttr((.05,600))
