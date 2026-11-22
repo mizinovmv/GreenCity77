@@ -13,7 +13,8 @@ def write_inventory(root, layout):
     finishes = 'green_city/assets/finishes.py'
     stage = Usd.Stage.Open(str(root/'surroundings.usda'))
     for prim in stage.GetDefaultPrim().GetChildren():
-        ids['scenery/'+prim.GetName()] = coast
+        ids['scenery/'+prim.GetName()] = ('scripts/build_quay_furniture.py'
+            if prim.GetName().startswith('CycleGarden_') else coast)
     for path in root.glob('*.usda'):
         layer = Usd.Stage.Open(str(path))
         ids['model/'+path.stem] = coast if path.stem.startswith('house_') else {
@@ -30,15 +31,16 @@ def write_inventory(root, layout):
             if hashlib.sha256(path.read_bytes()).hexdigest() != texture['sha256']:
                 raise ValueError(f'Unexpected original texture: {path.name}')
             ids['original/'+path.name] = 'configs/'+manifest.name
-    concrete = root.parent/'cc0/concrete.jpg'
-    if concrete.is_file():
-        from green_diagnostic.license_registry import REGISTRY_PATH, file_sha256, check_record
-        records = {r['id']:r for r in json.loads(REGISTRY_PATH.read_text())['records']}
-        key = 'brise-concrete-diffuse'
-        if check_record(key,records,'internal-simulation',{key:{'sha256':file_sha256(concrete)}}):
-            raise ValueError('Concrete texture failed admission')
-        inventory['items'].append(dict(id='texture/concrete', origin='registered',
-                                       record=key, path='../cc0/concrete.jpg'))
+    from green_diagnostic.license_registry import REGISTRY_PATH, file_sha256, check_record
+    records = {r['id']:r for r in json.loads(REGISTRY_PATH.read_text())['records']}
+    for key,relative in (('brise-concrete-diffuse','cc0/concrete.jpg'),
+                         ('mistral-asphalt','surfaces/asphalt.jpg')):
+        path = root.parent/relative
+        if path.is_file():
+            if check_record(key,records,'internal-simulation',{key:{'sha256':file_sha256(path)}}):
+                raise ValueError(f'Texture failed admission: {relative}')
+            inventory['items'].append(dict(id='texture/'+path.stem,origin='registered',
+                                           record=key,path='../'+relative))
     for preset in ('sunset','twilight','rain_night'):
         ids['environment/'+preset]='green_city/lighting.py'
     inventory['items'].extend(dict(id=name,path=source+'#'+name,origin='original',

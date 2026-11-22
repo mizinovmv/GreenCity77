@@ -132,9 +132,13 @@ def finish(root):
             else:
                 shader.CreateInput('normal',Sdf.ValueTypeNames.Normal3f)
                 for channel,target in [('color','diffuseColor'),('normal','normal'),('roughness','roughness')]:
-                    if key=='water' and channel=='color':
+                    if key=='water' and channel in ('color','normal'):
                         continue
                     connect_texture(stage,shader,uv,key,channel,target,repeats)
+                if key=='asphalt' and (root.parent/'surfaces/asphalt.jpg').is_file():
+                    color = UsdShade.Shader(material.GetChild('Map_color'))
+                    color.GetInput('file').Set(Sdf.AssetPath('../surfaces/asphalt.jpg'))
+                    color.CreateInput('scale',Sdf.ValueTypeNames.Float4).Set((.52,.55,.58,1))
                 if key in ('tile','concrete') and (root.parent/'cc0/concrete.jpg').is_file():
                     color = UsdShade.Shader(material.GetChild('Map_color'))
                     color.GetInput('file').Set(Sdf.AssetPath('../cc0/concrete.jpg'))

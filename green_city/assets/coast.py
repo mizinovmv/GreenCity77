@@ -1,4 +1,7 @@
 """Original waterfront beyond the robot's contact corridor, in world metres."""
+import os
+import subprocess
+from pathlib import Path
 import math
 import random
 
@@ -163,6 +166,17 @@ def write_surroundings(root, layout):
         instance(coast.stage,f'/Asset/Palm_{i}',f'palm_{i%3}',(x,y,-.16),rng.uniform(0,360),(scale,)*3)
     if (root.parent/'originals/arcade.png').is_file():
         entrance_windows(coast,layout)
+    blender = os.environ.get('GREEN_CITY_BLENDER')
+    if blender:
+        recipe = Path(__file__).resolve().parents[2]/'scripts/build_quay_furniture.py'
+        subprocess.run([blender,'--background','--factory-startup','--threads','2',
+                        '--python-exit-code','1','--python',str(recipe),'--',
+                        str((root/'quay_furniture.usdc').resolve())],check=True)
+        for i,(x,y) in enumerate(((9,8.6),(-8,8.6),(17.4,-6.6))):
+            prop = UsdGeom.Xform.Define(coast.stage,f'/Asset/CycleGarden_{i}')
+            prop.GetPrim().GetReferences().AddReference('./quay_furniture.usdc','/Furnishings')
+            prop.AddTranslateOp().Set((x,y,-.15))
+            prop.GetPrim().SetInstanceable(True)
     dress_port(coast,rng)
     coast.save()
     finish(root)

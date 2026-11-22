@@ -4,15 +4,15 @@ from pxr import Gf, Sdf, UsdGeom, UsdLux
 from .assets.finishes import save_map
 
 PRESETS = {
-    'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),1250,1100),
+    'sunset': ((.085,.19,.39),(.95,.68,.50),(1,.55,.28),1750,890),
     'twilight': ((.026,.063,.21),(.54,.29,.39),(.63,.49,.74),630,680),
-    'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),480,720),
+    'rain_night': ((.009,.022,.074),(.12,.17,.30),(.32,.51,.92),650,490),
 }
 CAMERAS = {
     'arcade': ((1.1,-2.95,1.49),(12.9,-.55,1.18),23),
     'quayside': ((9.5,-5.1,1.48),(3.2,-.4,1.56),27),
-    'portrait': ((8.8,-5.3,1.48),(5.5,-2.65,1.24),34),
-    'harbour': ((6,5.7,3.8),(-30,55,4.1),30),
+    'portrait': ((7.1,-4.3,1.44),(5.5,-2.65,1.36),42),
+    'harbour': ((4,4.4,4.1),(-35,55,4.2),26),
     'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
 }
 
@@ -30,8 +30,8 @@ def sky_maps(root):
         rgb += vapor[:,:,None]*np.array(horizon)*.26
         panorama = root.parent/'originals/horizon.png'
         if panorama.is_file():
-            from PIL import Image
-            photo = np.asarray(Image.open(panorama).convert('RGB'),dtype=float)/255
+            from PIL import Image, ImageFilter
+            photo = np.asarray(Image.open(panorama).convert('RGB').filter(ImageFilter.GaussianBlur(3)),dtype=float)/255
             grade = {'sunset':(1,.89,.79),'twilight':(.54,.64,.84),'rain_night':(.19,.28,.47)}
             rgb = photo*np.array(grade[name])
         save_map(root/(name+'.jpg'),rgb)
@@ -49,7 +49,7 @@ def lights(stage, root, preset):
     sun.CreateIntensityAttr(power)
     sun.CreateAngleAttr(2.4)
     if not sun.GetOrderedXformOps():
-        sun.AddRotateXYZOp().Set((59,-24,54))
+        sun.AddRotateXYZOp().Set((74,-14,76))
     for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
         wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')
         wallwash.CreateRadiusAttr(.24)
@@ -65,13 +65,13 @@ def lights(stage, root, preset):
     bounce.CreateSpecularAttr(.32)
     if not bounce.GetOrderedXformOps():
         bounce.AddTranslateOp().Set((2,-6,5))
-    for i,pos in enumerate(((7.5,-5.4,3.1),(3.8,-3.8,3.8))):
+    for i,pos in enumerate(((7.5,-4.3,2.7),(3.8,-3.8,3.8))):
         softbox = UsdLux.SphereLight.Define(stage,f'/World/PromenadeLight_{i}')
         softbox.CreateRadiusAttr(.82)
-        softbox.CreateIntensityAttr(38000 if i==0 else 22000)
+        softbox.CreateIntensityAttr((51000 if preset=='rain_night' else 34000) if i==0 else 20000)
         softbox.CreateColorAttr((1,.89,.78) if i==0 else (.72,.83,1))
-        softbox.CreateDiffuseAttr(.65)
-        softbox.CreateSpecularAttr(.95)
+        softbox.CreateDiffuseAttr(.48)
+        softbox.CreateSpecularAttr(.48)
         if not softbox.GetOrderedXformOps():
             softbox.AddTranslateOp().Set(pos)
     for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
