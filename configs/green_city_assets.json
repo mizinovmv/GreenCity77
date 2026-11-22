@@ -1,0 +1,36 @@
+{
+  "models": {
+    "bench": {"size": [1.8, 0.65, 0.94], "material": "wood and coated steel", "mass_kg": 42},
+    "lamp": {"size": [0.36, 0.36, 3.1], "material": "coated steel and acrylic", "mass_kg": 36},
+    "planter": {"size": [1.04, 1.04, 1.69], "material": "terrazzo and soil", "mass_kg": 140},
+    "guardrail": {"size": [3.08, 0.21, 1.14], "material": "coated steel", "mass_kg": 72},
+    "sign": {"size": [0.21, 0.69, 0.8], "material": "enamelled aluminium", "mass_kg": 7},
+    "parcel": {"size": [0.5, 0.4, 0.35], "material": "cardboard", "mass_kg": 4},
+    "water": {"size": [30, 3, 0.2], "material": "concrete and visual water", "mass_kg": 8640}
+  },
+  "placements": {
+    "bench_west": ["bench", [-5, 4, 0]],
+    "bench_east": ["bench", [6.8, 3.9, 0.1]],
+    "lamp_west": ["lamp", [-9, 4, 0]],
+    "lamp_east": ["lamp", [8, -3.8, 0.1]],
+    "lamp_harbor": ["lamp", [8, 11.3, -0.15]],
+    "planter_west": ["planter", [-7, -3.9, 0]],
+    "planter_east": ["planter", [7.3, 3.9, 0.1]],
+    "planter_entry_north": ["planter", [12.45, 1.48, 0.1]],
+    "planter_entry_south": ["planter", [12.45, -1.65, 0.1]],
+    "quay": ["water", [0, 13.5, -0.14]],
+    "rail_0": ["guardrail", [-12.32, 12.4, -0.15]],
+    "rail_1": ["guardrail", [-9.24, 12.4, -0.15]],
+    "rail_2": ["guardrail", [-6.16, 12.4, -0.15]],
+    "rail_3": ["guardrail", [-3.08, 12.4, -0.15]],
+    "rail_4": ["guardrail", [0, 12.4, -0.15]],
+    "rail_5": ["guardrail", [3.08, 12.4, -0.15]],
+    "rail_6": ["guardrail", [6.16, 12.4, -0.15]],
+    "rail_7": ["guardrail", [9.24, 12.4, -0.15]],
+    "rail_8": ["guardrail", [12.32, 12.4, -0.15]],
+    "entrance_sign": ["sign", [12.85, -1.55, 1.6]],
+    "cargo_small": ["parcel", [5.1, -4.35, 0.1]],
+    "cargo_large": ["parcel", [5.7, -4.35, 0.1]],
+    "cargo_stacked": ["parcel", [5.7, -4.35, 0.45]]
+  }
+}
