@@ -1,0 +1,67 @@
+import copy
+import unittest
+
+from green_city import street_slice as city
+from green_diagnostic import license_registry as lr
+
+
+
+def evaluate():
+    from green_city.run_slice import evaluate_checks
+    return evaluate_checks
+
+
+GOOD = dict(fallen=False, foot_contact_fraction=1., probe_force_n=49., probe_bottom_z=.1, door_angle_deg=30., cart_moved_m=1.)
+
+
+class LayoutTest(unittest.TestCase):
+    layout = city.load_layout()
+
+    def changed(self, edit):
+        layout = copy.deepcopy(self.layout)
+        edit(layout)
+        return city.validate_layout(layout)
+
+    def test_slice_has_every_required_object_inside_30_by_30(self):
+        self.assertEqual(city.validate_layout(self.layout), [])
+        for name in (*city.REQUIRED_BOXES, *city.REQUIRED_OBJECTS):
+            self.assertTrue(name in self.layout['boxes'] or name in self.layout)
+
+    def test_invalid_geometry_is_refused(self):
+        self.assertIn('route_gap', self.changed(lambda l: l['boxes']['curb'].__setitem__(0, 2.1)))
+        self.assertIn('curb_height', self.changed(lambda l: l['boxes']['curb'].__setitem__(5, .2)))
+        self.assertIn('outside_slice:plaza', self.changed(lambda l: l['boxes']['plaza'].__setitem__(3, 16)))
+        self.assertIn('start_off_sidewalk', self.changed(lambda l: l.__setitem__('start_xy', [5, 0])))
+        self.assertIn('route_blocked:cart', self.changed(lambda l: l['cart']['center'].__setitem__(1, 0.)))
+        self.assertIn('missing:door', self.changed(lambda l: l.pop('door')))
+        self.assertIn('profiles', self.changed(lambda l: l['profiles'].pop('detailed')))
+
+    def test_all_profiles_share_one_placement(self):
+        self.assertEqual(set(self.layout['profiles']), set(city.PROFILES))
+        self.assertEqual({p['sim_profile'] for p in self.layout['profiles'].values()}, {'fast', 'balanced', 'reference'})
+
+    def test_robot_starts_at_world_origin_on_the_sidewalk(self):
+        x, y = self.layout['start_xy']
+        self.assertEqual(city.world_center(self.layout, [x, y, 0.]), (0, 0, 0.))
+        size, center = city.box_pose(self.layout, self.layout['boxes']['sidewalk'])
+        self.assertAlmostEqual(center[2] + size[2] / 2, 0.)
+
+    def test_inventory_is_original_but_needs_a_person_to_review_the_look(self):
+        inventory = city.scene_inventory(self.layout)
+        result = lr.check_scene(inventory, {}, 'internal-simulation')
+        self.assertEqual(result.pop('visual_review'), ['visual_review_missing'])
+        self.assertFalse(any(result.values()))
+
+
+class ChecksTest(unittest.TestCase):
+    def test_control_run_is_fail_closed(self):
+        check = evaluate()
+        self.assertEqual(check(GOOD, .1), [])
+        for change, reason in ((dict(fallen=True), 'robot_fell'), (dict(foot_contact_fraction=.5), 'no_pavement_contact'),
+                               (dict(probe_force_n=0.), 'no_curb_contact'), (dict(probe_bottom_z=.2), 'no_curb_contact'),
+                               (dict(door_angle_deg=1.), 'door_did_not_move'), (dict(cart_moved_m=0.), 'cart_did_not_move')):
+            self.assertIn(reason, check({**GOOD, **change}, .1))
+
+
+if __name__ == '__main__':
+    unittest.main()

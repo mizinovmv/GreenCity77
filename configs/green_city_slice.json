@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "name": "green-street-slice-v1",
+ "author": "isaac-lab-arena project",
+ "size_m": [30, 30],
+ "start_xy": [-8, 0],
+ "route": {"sidewalk": "sidewalk", "curb": "curb", "top": "plaza", "curb_height_m": 0.1},
+ "bin": {"center": [5, 3.5, 0.5], "radius": 0.25, "height": 0.8, "mass_kg": 10, "friction": 0.6},
+ "cart": {"center": [5, -3, 0.56], "size": [0.8, 0.5, 0.9], "mass_kg": 25, "friction": 0.05},
+ "curb_probe": {"center": [2.15, 4.6, 0.22], "size": [0.2, 0.2, 0.2], "mass_kg": 5, "friction": 0.8},
+ "door": {"hinge_xy": [13.15, -0.5], "base_z": 0.1, "width": 1.05, "height": 2.15, "thickness": 0.05, "mass_kg": 30, "damping": 2, "limit_deg": [0, 100]},
+ "profiles": {"simplified": {"sim_profile": "fast", "contact_offset_m": 0.02, "rest_offset_m": 0}, "base": {"sim_profile": "balanced", "contact_offset_m": 0.01, "rest_offset_m": 0}, "detailed": {"sim_profile": "reference", "contact_offset_m": 0.005, "rest_offset_m": 0}},
+ "parameters": {"geometry": "project design, measured from this config", "masses": "assumed", "friction": "assumed", "door_damping": "assumed", "contact_offsets": "assumed simulation setting"},
+ "boxes": {
+  "road": [-15, -15, -0.3, 15, 15, -0.15],
+  "sidewalk": [-15, -5, -0.3, 2, 5, 0],
+  "curb": [2, -5, -0.3, 2.3, 5, 0.1],
+  "plaza": [2.3, -5, -0.3, 15, 5, 0.1],
+  "wall_south": [13, -5, 0.1, 13.3, -0.5, 3.2],
+  "wall_north": [13, 0.6, 0.1, 13.3, 5, 3.2],
+  "wall_lintel": [13, -0.5, 2.3, 13.3, 0.6, 3.2],
+  "stair_1": [9.0, 2, 0.1, 11.4, 5, 0.25],
+  "stair_2": [9.3, 2, 0.1, 11.4, 5, 0.4],
+  "stair_3": [9.6, 2, 0.1, 11.4, 5, 0.55],
+  "stair_4": [9.9, 2, 0.1, 11.4, 5, 0.7]
+ }
+}
