@@ -6,7 +6,8 @@ import platform
 import time
 from pathlib import Path
 
-from .street_slice import PROFILES, apply_city_scene, load_layout, write_door_usd
+from .assets.pack import write_city_assets
+from .street_slice import PROFILES, apply_city_scene, load_layout
 
 WARMUP, MEASURE, CHECK = 150, 500, 200
 DOOR_FORCE_N, CART_FORCE_N = 80., 60.
@@ -34,6 +35,7 @@ def main():
     parser.add_argument('--profile', choices=PROFILES, required=True)
     parser.add_argument('--checks', action='store_true', help='Apply door and cart forces after the speed window')
     parser.add_argument('--seed', type=int, default=17)
+    parser.add_argument('--asset-root', type=Path, default=Path('city-assets'))
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
@@ -54,10 +56,10 @@ def main():
     report = {'profile': args.profile, 'sim_profile': sim_name, 'seed': args.seed, 'layout': layout['name'], 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'parameters': layout['parameters'], 'windows': dict(warmup=WARMUP, measure=MEASURE),
               'command': ' '.join(os.sys.argv), 'host': platform.node()}
-    with launch_simulation(cfg, args) as _:
-        door_usd = Path('door.usda').resolve()
-        write_door_usd(door_usd, layout)
-        apply_city_scene(cfg, layout, args.profile, door_usd)
+    with launch_simulation(cfg, args):
+        asset_root = args.asset_root.resolve()
+        write_city_assets(asset_root, layout)
+        apply_city_scene(cfg, layout, args.profile, asset_root)
         env = wbc_task.make_env(cfg)
         try:
             robot = env.scene['robot']
@@ -89,13 +91,16 @@ def main():
                               foot_contact_fraction=sum(contacts) / len(contacts), fallen=bool(row['fallen']))
                 if args.checks:
                     door, cart, probe = env.scene['city_door'], env.scene['city_cart'], env.scene['city_probe']
-                    leaf, start = door.body_names.index('leaf'), cart.data.root_pos_w.torch[0, :2].clone()
+                    leaf = door.body_names.index('leaf')
+                    chassis = cart.body_names.index('chassis')
+                    start = cart.data.root_pos_w.torch[0, :2].clone()
+                    wheel_start = cart.data.joint_pos.torch[0].clone()
                     door.permanent_wrench_composer.set_forces_and_torques_index(
                         forces=torch.tensor([[[-DOOR_FORCE_N, 0., 0.]]], device=env.device), torques=torch.zeros((1, 1, 3), device=env.device),
                         body_ids=[leaf], env_ids=ids, is_global=True)
                     cart.permanent_wrench_composer.set_forces_and_torques_index(
                         forces=torch.tensor([[[CART_FORCE_N, 0., 0.]]], device=env.device), torques=torch.zeros((1, 1, 3), device=env.device),
-                        body_ids=[0], env_ids=ids, is_global=True)
+                        body_ids=[chassis], env_ids=ids, is_global=True)
                     advance(CHECK)
                     force = env.scene.sensors['city_probe_contact'].data.net_normal_forces_w_history.torch[0].norm(dim=-1).amax()
                     bottom = float(probe.data.root_pos_w.torch[0, 2]) - layout['curb_probe']['size'][2] / 2
@@ -106,6 +111,7 @@ def main():
                         root=door.data.root_pos_w.torch[0].tolist(), leaf=door.data.body_pos_w.torch[0, leaf].tolist(),
                         angle_rad=door.data.joint_pos.torch[0].tolist(), velocity=door.data.joint_vel.torch[0].tolist(),
                         limits=door.data.joint_pos_limits.torch[0].tolist())
+                    report['cart_wheel_rotation_rad'] = (cart.data.joint_pos.torch[0] - wheel_start).abs().tolist()
                     reasons = evaluate_checks(checks, layout['boxes']['curb'][5])
                     report.update(checks=checks, check_reasons=reasons, checks_passed=not reasons)
         except Exception as error:
@@ -113,7 +119,10 @@ def main():
         finally:
             Path('result.json').write_text(json.dumps(report, indent=1) + '\n')
             env.close()
+    if report['execution_error'] or (args.checks and not report.get('checks_passed')):
+        return 1
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
