@@ -4,7 +4,7 @@ from itertools import combinations, groupby
 from math import atan2, cos, dist, hypot, isfinite, pi, sin
 from random import Random
 
-from green_locomotion.phase_gait import RUN_SPEED
+from green_locomotion.phase_gait import RUN_SPEED, SPRING_RUN_SPEED
 
 X_MIN, X_MAX = -64., 3.
 Y_MIN, Y_MAX = -13.45, 12.75
@@ -40,6 +40,9 @@ class Route:
         return x*c + y*s, y*c - x*s
 
 
+QUAY_RUN = Route('run_quay', 'quay_run', (-59., 9.35), 0., (22.2,))
+
+
 def district_routes():
     for index, (center, opens_at) in enumerate(CROSSINGS):
         for lane, offset in enumerate((-2.1, -.7, .7, 2.1)):
@@ -73,7 +76,7 @@ class Assignment:
         return self.route.point(self.start_offset)
 
 
-def assign(seed, count=None, *, phase_gait=False, runners=0):
+def assign(seed, count=None, *, phase_gait=False, runners=0, spring_run=False):
     if not 0 <= runners <= 3 or (runners and not phase_gait):
         raise ValueError('Choose up to three runners with phase gait enabled')
     rng = Random(seed)
@@ -104,9 +107,13 @@ def assign(seed, count=None, *, phase_gait=False, runners=0):
         selector = Random(seed ^ 0x77)
         running_ids = set(selector.sample(crossing, min(runners, 1)))
         running_ids.update(selector.sample(market, max(0, runners - 1)))
-        assignments = [replace(a, speed=RUN_SPEED if i in running_ids else .72 + (a.speed - .43),
+        run_speed = SPRING_RUN_SPEED if spring_run else RUN_SPEED
+        assignments = [replace(a, speed=run_speed if i in running_ids else .72 + (a.speed - .43),
                                running=i in running_ids)
                        if a.route.duty != 'football' else a for i, a in enumerate(assignments)]
+        if spring_run:
+            for i in running_ids.intersection(crossing):
+                assignments[i] = replace(assignments[i], route=QUAY_RUN)
     if any(dist(a.start_xy, b.start_xy) < MIN_START_SPACING_M for a, b in combinations(assignments, 2)):
         raise ValueError(f'green_city_77_ starts must be at least {MIN_START_SPACING_M} m apart')
     return assignments

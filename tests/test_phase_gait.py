@@ -35,24 +35,29 @@ def test_propulsion_changes_only_the_running_bodies():
     plain = PhaseGait(controller, .02)
     propelled = PhaseGait(controller, .02, propulsion=True)
     airborne = PhaseGait(controller, .02, propulsion=True, airborne=True)
-    heights, ankle = [], []
+    spring = PhaseGait(controller, .02, propulsion=True, spring_run=True)
+    heights, ankle, spring_ankle = [], [], []
     flight, extended_flight = 0, 0
     for _ in range(50):
         speed, running = np.array([.78, 1.8]), np.array([False, True])
         original, _, _, _ = plain.advance(speed, running)
         refs, stance, _, _ = propelled.advance(speed, running)
         extended, extended_stance, _, _ = airborne.advance(speed, running)
+        spring_refs, _, _, _ = spring.advance(speed, running)
         assert all(original[name][0] == refs[name][0] for name in original)
         assert all(extended[name][0] == refs[name][0] for name in refs)
+        assert all(spring_refs[name][0] == refs[name][0] for name in refs)
         flight += not stance[1].any()
         extended_flight += not extended_stance[1].any()
         assert refs['root_height'][0] == .9
         assert refs['left_ankle_u_crank_joint'][0] == 0.
         heights.append(refs['root_height'][1])
         ankle.append(refs['left_ankle_u_crank_joint'][1])
+        spring_ankle.append(spring_refs['left_ankle_u_crank_joint'][1])
     assert min(heights) < .88 < .92 < max(heights)
     assert min(ankle) < -.05 < .10 < max(ankle)
     assert extended_flight > flight
+    assert max(spring_ankle) > max(ankle) + .1
 
 
 def test_walking_rhythm_keeps_runner_references_and_adds_walk_weight_transfer():
@@ -72,3 +77,23 @@ def test_walking_rhythm_keeps_runner_references_and_adds_walk_weight_transfer():
         roll.append(after['roll'][0])
     assert max(hip_difference) > .1
     assert min(roll) < -.03 < .03 < max(roll)
+
+
+def test_spring_run_syncs_only_the_runner_with_an_observed_touchdown():
+    names = [f'{side}_{joint}' for side in ('left', 'right') for joint in
+             (*HIP_KNEE, 'ankle_u_crank_joint', 'ankle_b_crank_joint')]
+    names.append('root_height')
+    controller = SimpleNamespace(num_envs=2, command_names=names, commands=np.zeros((2, len(names))))
+    observed = PhaseGait(controller, .02, propulsion=True, spring_run=True)
+    clock = PhaseGait(controller, .02, propulsion=True, spring_run=True)
+    speed, running = np.array([2.42, .76]), np.array([True, False])
+    for gait in (observed, clock):
+        gait.phase[:] = .19
+        gait.blend[:] = 1.
+    observed.advance(speed, running, contact_time=np.array([[.016, 0.], [.016, 0.]]))
+    clock.advance(speed, running)
+    assert .0 < clock.phase[0] - observed.phase[0] <= .066
+    assert observed.phase[1] == clock.phase[1]
+    observed.reset([0])
+    assert not observed.previous_contact[0].any()
+    assert observed.previous_contact[1, 0]

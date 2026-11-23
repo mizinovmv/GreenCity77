@@ -38,6 +38,15 @@ def test_conversation_holds_the_pair_until_both_turns_and_preserves_final_checkp
     assert first[ARMS[0][0]][pair[0]] < -.4 and not first[ARMS[1][0]].any()
     assert second[ARMS[1][0]][pair[1]] < -.4 and not second[ARMS[0][0]].any()
     assert dialogue.hold(10. + 2 * TURN_S + SETTLE_S, duties) == []
+    resume_at = 9. + 2 * TURN_S + SETTLE_S
+    forward = np.full(count, .44)
+    assert dialogue.resume(resume_at - .04, forward) == ()
+    assert (forward == .44).all()
+    assert dialogue.resume(resume_at + .325, forward) == pair
+    assert forward[list(pair)] == pytest.approx([.265, .265])
+    forward[list(pair)] = [0., .4]
+    assert dialogue.resume(resume_at + .7, forward) == ()
+    assert forward[list(pair)] == pytest.approx([0., .53])
     assert not dialogue.report()['success']
     dialogue.samples[0] = [(0., 0., True)] * 40 + [(-.4, -.5, True)] * 20
     dialogue.samples[1] = [(0., 0., True)] * 40 + [(-.4, -.5, False)] * 20

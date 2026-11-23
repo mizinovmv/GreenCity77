@@ -5,6 +5,8 @@ import numpy as np
 
 WALK_COMMAND = (.55, .95)
 RUN_SPEED = 1.80
+RUN_PERIOD_S = .73
+SPRING_RUN_SPEED = 2.42
 AIRBORNE_STANCE = .38
 AIRBORNE_APEX_PHASE = .21
 AIRBORNE_HEIGHT_M = .042
@@ -19,14 +21,17 @@ def human_step_period(speed):
 class PhaseGait:
     """Command joint references and an alternating contact schedule per robot."""
 
-    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False, airborne=False):
+    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False, airborne=False, spring_run=False):
         self.dt = dt
         self.propulsion = propulsion
         self.walk_rhythm = walk_rhythm
         self.airborne = airborne
+        self.spring_run = spring_run
         self.root_height = controller.commands[:, controller.command_names.index('root_height')].copy() if propulsion else None
         self.phase = np.zeros(controller.num_envs)
         self.blend = np.zeros_like(self.phase)
+        if spring_run:
+            self.previous_contact = np.zeros((controller.num_envs, 2), dtype=bool)
         self.names = tuple(f'{side}_{joint}' for side in ('left', 'right') for joint in HIP_KNEE)
         indices = [controller.command_names.index(name) for name in self.names]
         self.neutral = controller.commands[:, indices].copy()
@@ -38,18 +43,33 @@ class PhaseGait:
     def reset(self, ids):
         self.phase[ids] = 0.
         self.blend[ids] = 0.
+        if self.spring_run:
+            self.previous_contact[ids] = False
 
-    def advance(self, forward, running):
+    def _synchronize_touchdown(self, contact_time, run, period):
+        contact = contact_time > 0.
+        touchdown = contact & ~self.previous_contact
+        self.previous_contact[:] = contact
+        expected_phase = (contact_time + self.dt) / period[:, None]
+        phase_error = (expected_phase - self.phase[:, None] - [0., .5] + .5) % 1. - .5
+        correction = np.clip(np.where(touchdown, phase_error, 0.).sum(axis=1), -.065, .065)
+        stable_stride = (run > .85) & (self.blend > .9) & (touchdown.sum(axis=1) == 1)
+        self.phase = (self.phase + correction * stable_stride) % 1.
+
+    def advance(self, forward, running, *, contact_time=None):
         moving = forward >= .24
         self.blend += np.clip(moving - self.blend, -self.dt / .24, self.dt / .35)
         run = np.clip((forward - .90) / .62, 0., 1.) * running
         # Walking cadence follows the slow human speed-to-step-period fit.
         # The jogging period and swing clearance are controller tuning assumptions.
         step_s = human_step_period(forward)
-        period = 2. * step_s * (1. - run) + .73 * run
+        run_period = .66 if self.spring_run else RUN_PERIOD_S
+        period = 2. * step_s * (1. - run) + run_period * run
         self.phase = (self.phase + self.dt / period * moving) % 1.
+        if self.spring_run and contact_time is not None:
+            self._synchronize_touchdown(contact_time, run, period)
         phase = (self.phase[:, None] + [0., .5]) % 1.
-        run_stance = AIRBORNE_STANCE if self.airborne else .42
+        run_stance = AIRBORNE_STANCE if self.airborne or self.spring_run else .42
         duty = (.64 * (1. - run) + run_stance * run)[:, None]
         swing = phase >= duty
         # Ease the knee upward through swing and smoothly straighten for landing.
@@ -65,11 +85,13 @@ class PhaseGait:
             knee += .13 * walk_strength * lift
         if self.propulsion:
             stance_progress = np.minimum(phase / duty, 1.)
-            compress = np.sin(np.pi * np.clip(stance_progress / .64, 0., 1.)) ** 2
+            onset, span = (.10, .70) if self.spring_run else (0., .64)
+            compress = np.sin(np.pi * np.clip((stance_progress - onset) / span, 0., 1.)) ** 2
             toe_off = np.sin(np.pi * np.clip((stance_progress - .50) / .52, 0., 1.)) ** 2
             run_strength = strength * run[:, None]
-            knee += run_strength * (.16 * compress - .085 * toe_off)
-            crank_pitch = .957 * run_strength * (.26 * toe_off - .12 * lift)
+            compression, extension, plantarflexion = (.30, .185, .42) if self.spring_run else (.16, .085, .26)
+            knee += run_strength * (compression * compress - extension * toe_off)
+            crank_pitch = .957 * run_strength * (plantarflexion * toe_off - .12 * lift)
             cranks = np.repeat(crank_pitch, 2, axis=1)
         offsets = np.stack((hip, knee), axis=-1).reshape(-1, 4)
         refs = dict(zip(self.names, (self.neutral + offsets).T))
@@ -77,6 +99,9 @@ class PhaseGait:
             refs['roll'] = -.065 * self.blend * (~running) * np.sin(2. * np.pi * (self.phase - .065))
         if self.propulsion:
             refs.update(zip(self.ankles, (self.ankle_neutral + cranks).T))
-            amplitude, phase_offset = (AIRBORNE_HEIGHT_M, AIRBORNE_APEX_PHASE) if self.airborne else (.033, .16)
+            if self.spring_run:
+                amplitude, phase_offset = .06, AIRBORNE_APEX_PHASE
+            else:
+                amplitude, phase_offset = (AIRBORNE_HEIGHT_M, AIRBORNE_APEX_PHASE) if self.airborne else (.033, .16)
             refs['root_height'] = self.root_height - amplitude * self.blend * run * np.cos(4. * np.pi * (self.phase - phase_offset))
         return refs, ~swing, self.blend.copy(), run

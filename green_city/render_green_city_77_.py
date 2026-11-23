@@ -389,6 +389,7 @@ def main():
     parser.add_argument('--benchmark', action='store_true', help='Time all three DLSS modes per shot before capturing')
     parser.add_argument('--shot', action='append', help='Render selected shot names for review')
     parser.add_argument('--head-closeup', action='store_true', help='Include the tracked twilight visor shot')
+    parser.add_argument('--traffic-closeups', action='store_true', help='Include low dolly shots of the parked cars')
     parser.add_argument('--gpu', type=int, default=1)
     parser.add_argument('--dlss', choices=DLSS, default='performance')
     parser.add_argument('--encoder-threads', type=int, default=3)
@@ -397,7 +398,10 @@ def main():
         parser.error('--gpu must be a non-negative physical GPU index')
     args.output = args.output.resolve()
     take = RecordedTake(args.run.resolve())
-    shots = plan_shots(take, head_closeup=args.head_closeup or '08-head' in (args.shot or ()))
+    selected = args.shot or ()
+    traffic = args.traffic_closeups or bool({'10-traffic-sedan', '11-traffic-suv'}.intersection(selected))
+    shots = plan_shots(take, head_closeup=args.head_closeup or '08-head' in selected,
+                       traffic_closeups=traffic)
     if args.shot:
         if set(args.shot) - {shot.name for shot in shots}:
             parser.error('--shot must be a shot name from the green_city_77_ cut')

@@ -70,7 +70,7 @@ class HeadShot(Shot):
         return np.r_[eye, z + .23], np.r_[target, z + .14]
 
 
-def plan_shots(take, *, head_closeup=False):
+def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
     """Locate duties and the strike in the report instead of assuming fleet indices."""
     missions = take.report['missions']
 
@@ -120,10 +120,15 @@ def plan_shots(take, *, head_closeup=False):
     goal = football_row['ball']['goal_s']
     football_start = window(contact, 3.8, 8.)
 
-    quay = actor('quay_patrol', lambda m: np.linalg.norm(
+    quay_runner = next((i for i, m in enumerate(missions) if m['duty'] == 'quay_run'
+                        and m.get('running', {}).get('running_verified')), None)
+    quay = quay_runner if quay_runner is not None else actor('quay_patrol', lambda m: np.linalg.norm(
         np.asarray(m['checkpoint_xy'][-1]) - (-27., 8.15)))
     quay_row = missions[quay]
-    quay_start = window(quay_row['reached_at_s'][-1], 8.2, 10.)
+    if quay_runner is None:
+        quay_start = window(quay_row['reached_at_s'][-1], 8.2, 10.)
+    else:
+        quay_start = window(quay_row['running']['window_s'][0], 1.5, 10.)
     qx, qy = take.smoothed_xy(quay_start, quay)
     qd = np.sign(quay_row['checkpoint_xy'][-1][0] - quay_row['start_xy'][0])
 
@@ -150,6 +155,14 @@ def plan_shots(take, *, head_closeup=False):
         closeup = HeadShot('08-head', 'twilight', window(market_start + 3.8, 0., 4.), 4., 1.7,
                            (), (), (), (), 48., 8., market)
         shots += (closeup,)
+    if traffic_closeups:
+        parked = (
+            Shot('10-traffic-sedan', 'sunset', window(4.8, 0., 4.5), 4.5, 1.8,
+                 (-41.2, -1.03, 1.28), (-1.65, .48, -.10), (-45.6, -4.15, .67), (-.22, .04, .05), 32., 5.6),
+            Shot('11-traffic-suv', 'sunset', window(7.5, 0., 4.5), 4.5, 1.8,
+                 (-27.7, .78, 1.4), (1.55, -.38, -.14), (-23.4, 3.88, .76), (.20, -.04, .02), 32., 5.6),
+        )
+        shots = shots[:1] + parked + shots[1:]
     dialogue = take.report.get('conversation')
     if dialogue:
         turns = dialogue['turns']
