@@ -6,9 +6,7 @@ from math import isfinite
 from .darsena_routes import BALL_RADIUS, BALL_X, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
 
 
-def ball_path(route):
-    return '/World/DarsenaBalls/' + route.name
-
+BALLS_ROOT = '/World/DarsenaBalls/'
 
 def ball_start(route):
     return BALL_X, route.start[1]+.11, BALL_RADIUS+.003
@@ -22,7 +20,7 @@ def spawn_balls(cfg, assignments):
         route = assignment.route
         if route.duty == 'football':
             setattr(cfg.scene, route.name, AssetBaseCfg(
-                prim_path=ball_path(route), collision_group=-1,
+                prim_path=BALLS_ROOT+route.name, collision_group=-1,
                 init_state=AssetBaseCfg.InitialStateCfg(pos=ball_start(route)),
                 spawn=sim.SphereCfg(radius=BALL_RADIUS, activate_contact_sensors=True,
                     rigid_props=sim.RigidBodyPropertiesCfg(linear_damping=.03, angular_damping=.02),
@@ -84,7 +82,7 @@ def observe_balls(env, assignments):
         route = assignment.route
         if route.duty != 'football':
             continue
-        path = ball_path(route)
+        path = BALLS_ROOT+route.name
         prefix = str(env.scene.env_prim_paths[index]) + '/Robot/'
         feet = [str(prim.GetPath()) for prim in env.scene.stage.Traverse()
                 if str(prim.GetPath()).startswith(prefix) and prim.HasAPI(UsdPhysics.RigidBodyAPI)
