@@ -48,10 +48,16 @@ class GamepadTest(unittest.TestCase):
     def test_disconnect_silence_and_circle_stop_the_robot(self):
         silent = state(1.)
         silent.heartbeat_s = 0.
-        for pad, connected, now in ((state(1.), False, 0.), (silent, True, 5.), (state(1., buttons=['circle']), True, 0.)):
+        for pad, connected, now in ((state(1.), False, 0.), (silent, True, 5.), (state(1.), True, 5.),
+                                    (state(1., buttons=['circle']), True, 0.)):
             command = gp.CommandFilter()
             command.speed = .9
             self.assertEqual(self.ramp(command, pad, connected, now)['lin_vel_x'], 0.)
+
+    def test_recent_stick_event_keeps_input_live_without_motion_node(self):
+        command = gp.CommandFilter()
+        row = command.update(state(1., now=4.99), True, 5., .02)
+        self.assertGreater(row['lin_vel_x'], 0.)
 
     def test_stick_held_at_full_travel_keeps_walking(self):
         pad, command = state(1., now=0.), gp.CommandFilter()
