@@ -5,7 +5,7 @@ import pytest
 
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     pytest.importorskip('pxr')
-    from pxr import Usd, UsdGeom, UsdPhysics
+    from pxr import Ar, Usd, UsdGeom, UsdPhysics
     from green_city.assets.green_city_77_ import write_district
 
     stage = Usd.Stage.Open(str(write_district(tmp_path/'green_city_77_.usda')))
@@ -22,11 +22,61 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     textures = [prim.GetAttribute('inputs:file').Get() for prim in stage.Traverse()
                 if prim.HasAttribute('inputs:file')]
     assert len(textures) >= 15
-    assert all(texture.resolvedPath and Path(texture.resolvedPath).is_file() for texture in textures)
+    resolver = Ar.GetResolver()
+    assert all(texture.resolvedPath and resolver.OpenAsset(Ar.ResolvedPath(texture.resolvedPath))
+               for texture in textures)
     maps = {Path(texture.resolvedPath).name for texture in textures}
     assert {'art_marquee_nacre.png', 'art_marquee_marche.png', 'art_stallsign_0.png',
             'art_ferry.png', 'art_marina.png', 'art_quayposter_0.png',
             'art_clubboard.png', 'art_courtposter.png'} <= maps
+
+
+def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdShade
+    from green_city.assets.geometry import Asset
+    from green_city.assets.green_city_77_cars import street_traffic
+    from green_city.green_city_77_routes import ROAD_HALF_WIDTH
+
+    source = tmp_path/'recording'
+    asset = Asset(source/'district.usda', (62., 22., .24), 'district', 0.)
+    street_traffic(asset)
+    asset.save()
+    relocated = source.rename(tmp_path/'relocated')
+    stage = Usd.Stage.Open(str(relocated/'district.usda'))
+    cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render'])
+    guide = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['guide'])
+    transforms = UsdGeom.XformCache(Usd.TimeCode.Default())
+    placements = (
+        ('Lagoon', 'Xiaomi SU7', -45.6, -4.15, 1., True, (4.997, 1.40)),
+        ('Shell', 'BYD Seagull', -5.9, -4.15, 1., True, (3.78, 1.54)),
+        ('Oxblood', 'BYD Song Plus', -23.4, 3.88, -1., True, (4.775, 1.68)),
+        ('MarinaWagon', 'Zeekr 001', -30.35, 3.92, -1., False, (4.95, 1.55)),
+        ('MarketTruck', 'Wuling Rongguang', -51.21, -4.19, 1., False, (4.535, 1.87)),
+    )
+    for name, reference, x, y, forward, collision, (length, height) in placements:
+        root = stage.GetPrimAtPath(f'/Asset/Traffic/{name}')
+        assert root.GetAttribute('userProperties:design_reference').Get() == reference
+        transform = transforms.GetLocalToWorldTransform(root)
+        assert tuple(transform.ExtractTranslation()) == pytest.approx((x, y, 0.))
+        assert tuple(transform.TransformDir(Gf.Vec3d.XAxis())) == pytest.approx((forward, 0., 0.))
+        meshes = [prim for prim in Usd.PrimRange(root) if prim.IsA(UsdGeom.Mesh)]
+        assert len(meshes) > 4
+        assert all(UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()[0] for mesh in meshes)
+        bounds = cache.ComputeWorldBound(root).ComputeAlignedBox()
+        assert bounds.GetMin()[2] == pytest.approx(0., abs=.016)
+        assert bounds.GetSize()[0] == pytest.approx(length, abs=.12)
+        assert bounds.GetSize()[2] == pytest.approx(height, abs=.10)
+        assert bounds.GetMin()[1] > ROAD_HALF_WIDTH or bounds.GetMax()[1] < -ROAD_HALF_WIDTH
+        collider = root.GetChild('Collider')
+        assert bool(collider) == collision
+        if collision:
+            assert collider.HasAPI(UsdPhysics.CollisionAPI)
+            size = guide.ComputeWorldBound(collider).ComputeAlignedBox().GetSize()
+            assert tuple(size) == pytest.approx((4.18, 1.83, .98))
+    su7 = stage.GetPrimAtPath('/Asset/Traffic/Lagoon')
+    assert 's1657270997' in su7.GetAttribute('userProperties:source_credit').Get()
+    assert su7.GetAttribute('userProperties:source_license').Get() == 'https://creativecommons.org/licenses/by/4.0/'
 
 
 def test_head_finish_overrides_only_the_instanced_head_visuals():
