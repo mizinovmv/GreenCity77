@@ -7,7 +7,7 @@ Use the pinned Isaac Lab and Isaac Sim runtime on mlrig. Run each command in a d
 From the repository on mlrig, substitute a new directory for each run. The CPU physics process below selects GPU1 for Kit startup.
 
 ```bash
-export GREEN_RENDER_GPU=1
+export GREEN_RENDER_GPU=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1
 bash scripts/run_green_darsena.sh /path/to/new-run \
   --seed 17 --robots 20 --seconds 30 --profile balanced \
   --coast /home/mmv/isaac_lab_arena/city-assets/port-lazurny-alize/view-9 \
@@ -19,7 +19,7 @@ bash scripts/run_green_darsena.sh /path/to/new-run \
 
 ## Render and check the cut
 
-The launcher defaults to GPU1. A persistent `GREEN_KIT_ROOT` for these renders reuses the shader cache across sequential runs. Start with `--preview` to inspect one still per shot. A later render can reuse that preview's `pose-replay.usdc` via `--scene` if it belongs to the same physics run.
+The launcher defaults to GPU1 and limits this render process's CUDA visibility to the selected device. A persistent `GREEN_KIT_ROOT` for these renders reuses the shader cache across sequential runs. Start with `--preview` to inspect one still per shot. A later render can reuse that preview's `pose-replay.usdc` via `--scene` if it belongs to the same physics run.
 
 ```bash
 bash scripts/render_green_darsena.sh /path/to/new-run /path/to/new-preview \

@@ -355,6 +355,8 @@ def main():
     parser.add_argument('--dlss', choices=DLSS, default='performance')
     parser.add_argument('--encoder-threads', type=int, default=3)
     args = parser.parse_args()
+    if args.gpu < 0:
+        parser.error('--gpu must be a non-negative physical GPU index')
     args.output = args.output.resolve()
     take = RecordedTake(args.run.resolve())
     shots = plan_shots(take)
@@ -365,10 +367,14 @@ def main():
     replay = args.scene.resolve() if args.scene else args.output / 'pose-replay.usdc'
     if args.scene and not replay.is_file():
         parser.error('--scene must be an existing pose-replay.usdc')
+    # Use the same physical device for RTX and CUDA-backed Kit extensions. Kit's
+    # default CUDA ordinal zero now refers to the selected GPU within this process.
+    os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
+    os.environ['CUDA_VISIBLE_DEVICES'] = str(args.gpu)
     from isaacsim import SimulationApp
 
     app = SimulationApp(dict(
-        headless=True, active_gpu=args.gpu, multi_gpu=False, renderer='RayTracedLighting',
+        headless=True, active_cuda_gpus=[0], multi_gpu=False, renderer='RayTracedLighting',
         width=RESOLUTION[0], height=RESOLUTION[1],
         extra_args=['--portable-root', os.environ.get('GREEN_KIT_ROOT', str(args.output / 'kit')),
                     '--/renderer/multiGpu/enabled=false', '--/app/asyncRendering=false'],
