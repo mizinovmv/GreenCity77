@@ -25,6 +25,7 @@ class GreenMeasureTests(unittest.TestCase):
         self.assertAlmostEqual(joints['a']['rms_torque_nm'], math.sqrt((100 + 16) / 2))
         self.assertAlmostEqual(meter.positive_energy.sum(), .02)
         self.assertEqual(meter.total_power, [20., 0.])
+        self.assertEqual(meter.summary(weight=100., distance=1.)['any_joint_torque_saturation_fraction'], 1.)
 
     def test_summary_keeps_short_distance_cost_undefined(self):
         meter = JointMeter(['a'], [10.], [4.], .001)
