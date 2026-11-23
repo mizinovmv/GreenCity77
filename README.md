@@ -1,7 +1,7 @@
 <h1 align="center">green_city_77</h1>
 <p align="center"><strong>Порт Лазурный от заката до сумерек</strong></p>
 
-[![Кадр трейлера с роботом Green, обработанный в ImageGen. Открыть видео](docs/media/green_city_77-trailer-cover.jpg)](https://github.com/mizinovmv/isaac-lab-arena/releases/download/green_city_77-film/green_city_77.mp4)
+[![Кадр трейлера с роботами Green на переходе, обработанный в ImageGen. Открыть видео](docs/media/green_city_77-trailer-cover.jpg)](https://github.com/mizinovmv/isaac-lab-arena/releases/download/green_city_77-film/green_city_77.mp4)
 
 <p align="center"><a href="https://github.com/mizinovmv/isaac-lab-arena/releases/tag/green_city_77-film"><strong>Видеорелиз</strong></a> · <a href="https://github.com/mizinovmv/isaac-lab-arena/releases/download/green_city_77-film/green_city_77.mp4">Трейлер в MP4</a> · 40 с · 1440p · 30 кадров/с</p>
 
