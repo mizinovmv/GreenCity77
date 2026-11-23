@@ -1,5 +1,5 @@
-from green_city.darsena_routes import BALL_RADIUS, BALL_X, COURT_Y, GOAL_X
-from green_city.darsena_sport import BallScore
+from green_city.green_city_77_routes import BALL_RADIUS, BALL_X, COURT_Y, GOAL_X
+from green_city.green_city_77_sport import BallScore
 
 
 def test_goal_needs_prior_foot_contact_and_whole_ball_inside_opening():

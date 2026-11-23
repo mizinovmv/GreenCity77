@@ -5,8 +5,8 @@ from math import cos, dist, sin
 
 import pytest
 
-from green_city import darsena_routes
-from green_city.darsena_routes import (
+from green_city import green_city_77_routes
+from green_city.green_city_77_routes import (
     CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, district_routes,
 )
 
@@ -46,7 +46,7 @@ def test_count_outside_supported_range_is_rejected(count):
 
 def test_assignment_rejects_overlapping_starts(monkeypatch):
     crowded_routes = [replace(route, start=(0., 0.)) for route in district_routes()]
-    monkeypatch.setattr(darsena_routes, 'district_routes', lambda: iter(crowded_routes))
+    monkeypatch.setattr(green_city_77_routes, 'district_routes', lambda: iter(crowded_routes))
     with pytest.raises(ValueError, match='starts must be at least 0.8 m apart'):
         assign(17, 20)
 
@@ -151,3 +151,19 @@ def test_completed_checkpoint_still_requires_support_across_the_episode():
     assert duty.report()['reason'] == 'insufficient_support'
     sample(duty, t+.02, d, height=.40)
     assert duty.report()['reason'] == 'fall'
+
+
+@pytest.mark.parametrize('seed,count', [(17, 20), (43, 12)])
+def test_mixed_fleet_preserves_spawn_task_identity_and_selects_continuous_running_lanes(seed, count):
+    base = assign(seed, count)
+    mixed = assign(seed, count, phase_gait=True, runners=2)
+    assert len([a for a in mixed if a.running]) == 2
+    for original, candidate in zip(base, mixed):
+        assert candidate.start_xy == original.start_xy and candidate.route == original.route
+        if candidate.running:
+            assert candidate.route.duty in ('crosswalk', 'market_checkin')
+            duty = Duty(candidate)
+            assert duty.command(candidate.depart_at, candidate.start_xy, candidate.route.heading)[0] >= 1.5
+            assert duty.command(candidate.depart_at, candidate.route.point(candidate.route.checkpoints[-1] - .72), candidate.route.heading)[0] < 1.
+        elif candidate.route.duty == 'football':
+            assert candidate == original

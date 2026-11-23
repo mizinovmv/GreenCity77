@@ -1,7 +1,7 @@
-"""Kit cameras and practical lights for the ongoing Darsena simulation."""
+"""Kit cameras and practical lights for the ongoing green_city_77_ simulation."""
 from pathlib import Path
 
-from .darsena_routes import CROSSINGS
+from .green_city_77_routes import CROSSINGS
 
 # Cut positions are fractions of the episode. Dolly offsets are metres per shot.
 SHOTS = (
@@ -12,7 +12,7 @@ SHOTS = (
     (.716, 'twilight', (-17.50,5.17,2.62), (-24.85,8.07,1.42), (-2.30,.15,-.12), 30.),
     (.857, 'twilight', (-4.8,5.4,7.8), (-27.9,-4.42,2.5), (-2.16,-.47,-.31), 25.),
 )
-VIDEO_NAME = 'darsena_0000.mp4'
+VIDEO_NAME = 'green_city_77_0000.mp4'
 VIDEO_OFFSET_CONTROLS = 20
 
 
@@ -29,7 +29,7 @@ def configure_video(cfg, args):
     cfg.sim.render_interval = 2 * cfg.decimation
     controls = round(args.seconds / (cfg.sim.dt * cfg.decimation))
     cfg.video_recorders = [VideoRecorderCfg(source='visualizer:kit', output_dir=str(Path.cwd()),
-        output_filename_prefix='darsena', fps=25, frame_stride=2, step_offset=VIDEO_OFFSET_CONTROLS,
+        output_filename_prefix='green_city_77_', fps=25, frame_stride=2, step_offset=VIDEO_OFFSET_CONTROLS,
         video_length=controls-VIDEO_OFFSET_CONTROLS)]
 
 
@@ -47,7 +47,7 @@ def stage_lights(stage, coast, preset):
             ('Window', -9.08, 3.06, .7, (1.,.72,.47), 6900.),
             ('Water', 5.18, 4.15, 1.48, (.66,.82,1.), 8900.),
         ):
-            lamp = UsdLux.SphereLight.Define(stage, f'/World/DarsenaLights/{label}_{i}')
+            lamp = UsdLux.SphereLight.Define(stage, f'/World/green_city_77_lights/{label}_{i}')
             lamp.CreateRadiusAttr(radius)
             lamp.CreateColorAttr(color)
             lamp.CreateIntensityAttr(power*(1.15 if preset == 'twilight' else .7))
@@ -56,7 +56,7 @@ def stage_lights(stage, coast, preset):
                 lamp.AddTranslateOp().Set((x,y,z))
 
 
-class DarsenaCamera:
+class GreenCity77Camera:
     def __init__(self, env, coast, seconds):
         import carb
 
@@ -78,9 +78,10 @@ class DarsenaCamera:
         for i, (_, opens_at) in enumerate(CROSSINGS):
             if t >= opens_at and not self.crosswalk_green[i]:
                 for side in range(2):
-                    path = f'/World/Darsena/Signals/Cross_{i}_{side}'
-                    UsdGeom.Imageable(self.stage.GetPrimAtPath(path+'/Red')).MakeInvisible()
-                    UsdGeom.Imageable(self.stage.GetPrimAtPath(path+'/Green')).MakeVisible()
+                    path = f'/World/green_city_77_/Signals/Cross_{i}_{side}'
+                    for color, visibility in (('Red', UsdGeom.Tokens.invisible), ('Green', UsdGeom.Tokens.inherited)):
+                        for lens in self.stage.GetPrimAtPath(path+'/'+color).GetChildren():
+                            UsdGeom.Imageable(lens).GetVisibilityAttr().Set(visibility)
                 self.crosswalk_green[i] = True
         fraction = t/self.seconds
         index = max(i for i, shot in enumerate(SHOTS) if shot[0] <= fraction)

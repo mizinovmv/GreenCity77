@@ -8,27 +8,41 @@ from pathlib import Path
 from secrets import randbits
 import time
 
-from .darsena_routes import Duty, FLEET_RANGE, MIN_START_SPACING_M, assign
-from .darsena_sport import observe_balls, spawn_balls
+from green_locomotion.phase_gait import PhaseGait
+
+from .green_city_77_gait import ArmSwing, FleetGait
+from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, assign
+from .green_city_77_sport import observe_balls, spawn_balls
 
 
-def attach_fleet_actor(policy, env, checkpoint):
-    """Use the trained actor with its flat-ground scan and native WBC joint mapping."""
+def attach_fleet_actor(policy, env, checkpoints):
+    """Use checkpoint row groups with the same native WBC joint mapping."""
     import torch
 
-    weights = checkpoint.read_bytes()
-    actor = torch.jit.load(BytesIO(weights), map_location=env.device).eval()
+    groups = []
+    metadata = {}
+    for name, checkpoint, ids in checkpoints:
+        weights = checkpoint.read_bytes()
+        actor = torch.jit.load(BytesIO(weights), map_location=env.device).eval()
+        groups.append((actor, torch.as_tensor(ids, device=env.device, dtype=torch.long)))
+        metadata[name] = str(checkpoint)
+        metadata[f'{name}_sha256'] = sha256(weights).hexdigest()
     robot = env.scene['robot']
     pelvis = robot.body_names.index('pelvis_link')
+    actions = len(policy.controller.joint_names)
 
     def infer(observations):
         proprioception = torch.as_tensor(observations, device=env.device)
         # The collision deck is at z=0, so all 153 scan points have the same height.
         height = (robot.data.body_link_pos_w.torch[:, pelvis, 2:3] - .9).clamp(-.5, .5)
-        return actor(torch.cat((proprioception, height.expand(-1, 153)), dim=1)).clamp(-10., 10.).cpu().numpy()
+        inputs = torch.cat((proprioception, height.expand(-1, 153)), dim=1)
+        output = inputs.new_empty((len(inputs), actions))
+        for actor, ids in groups:
+            output[ids] = actor(inputs[ids])
+        return output.clamp(-10., 10.).cpu().numpy()
 
     policy.controller.inference = infer
-    return sha256(weights).hexdigest()
+    return metadata
 
 
 def reset_fleet(env, env_ids, starts):
@@ -50,14 +64,14 @@ def world_geometry(cfg, district, coast):
     import isaaclab.sim as sim
     from isaaclab.assets import AssetBaseCfg
 
-    cfg.scene.ground = AssetBaseCfg(prim_path='/World/Darsena', collision_group=-1,
+    cfg.scene.ground = AssetBaseCfg(prim_path='/World/green_city_77_', collision_group=-1,
                                     spawn=sim.UsdFileCfg(usd_path=str(district)))
     if coast:
         cfg.scene.coast = AssetBaseCfg(prim_path='/World/Coast',
                                       spawn=sim.UsdFileCfg(usd_path=str(coast / 'surroundings.usda')))
 
 
-def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, record_poses=False):
+def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None, run_checkpoint=None, walk_rhythm=False, record_poses=False):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -69,16 +83,29 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     robot = env.scene['robot']
     if robot.num_instances != len(duties) or env.scene.cfg.filter_collisions:
         raise RuntimeError('Expected all assigned robots in the same physical city')
-    if not env.scene.stage.GetPrimAtPath('/World/Darsena/Collision/Deck').HasAPI(UsdPhysics.CollisionAPI):
+    if not env.scene.stage.GetPrimAtPath('/World/green_city_77_/Collision/Deck').HasAPI(UsdPhysics.CollisionAPI):
         raise RuntimeError('The shared district deck has no collision')
     sensor = env.scene.sensors['contact_forces']
-    feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
+    ankle_names = ['left_ankle_roll_link', 'right_ankle_roll_link']
+    feet, _ = sensor.find_bodies(ankle_names, preserve_order=True)
+    ankles, _ = robot.find_bodies(ankle_names, preserve_order=True)
+    pitch_names = ('left_shoulder_pitch_joint', 'right_shoulder_pitch_joint')
+    shoulders = [robot.joint_names.index(name) for name in pitch_names]
     env.reset(seed=seed)
     policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
     checkpoint_metadata = {}
+    phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
+    running = np.array([a.running for a in assignments])
     if checkpoint is not None:
-        checkpoint_metadata = {'checkpoint': str(checkpoint),
-                               'checkpoint_sha256': attach_fleet_actor(policy, env, checkpoint)}
+        groups = [('checkpoint', checkpoint, np.flatnonzero(~phased))]
+        if phase_checkpoint:
+            walking_rows = phased & ~running if run_checkpoint else phased
+            groups.append(('phase_checkpoint', phase_checkpoint, np.flatnonzero(walking_rows)))
+        if run_checkpoint:
+            groups.append(('run_checkpoint', run_checkpoint, np.flatnonzero(running)))
+        checkpoint_metadata = attach_fleet_actor(policy, env, groups)
+    phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=run_checkpoint is not None, walk_rhythm=walk_rhythm)
+                  if phase_checkpoint else None)
     guard_root(robot)
     pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
     starts = [a.start_xy for a in assignments]
@@ -94,9 +121,18 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         raise RuntimeError(f'Closest spawned robots are {start_gap:.3f} m apart')
     dt = env.step_dt
     steps = round(seconds / dt)
+    gait = FleetGait(assignments, steps, dt, env.cfg.decimation)
+    arm_swing = ArmSwing(len(duties), dt)
+    mass_weights = None
+    if running.any():
+        masses = robot.data.body_mass.torch.clone()
+        mass_weights = masses / masses.sum(dim=1, keepdim=True)
+    pitch_indices = [policy.controller.command_names.index(name) for name in pitch_names]
+    neutral_pitch = policy.controller.commands[:, pitch_indices].copy()
+    feet_xyz = robot.data.body_link_pos_w.torch[:, ankles].cpu().numpy()
     recording = None
     if record_poses:
-        from .darsena_recording import PoseRecorder
+        from .green_city_77_recording import PoseRecorder
 
         recording = PoseRecorder(robot, assignments, steps, dt)
     now = time.monotonic()
@@ -108,14 +144,31 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             _, _, yaw = euler_xyz_from_quat(robot.data.root_quat_w.torch)
             yaw = yaw.cpu().numpy()
             vx, wz = np.array([duty.command(step*dt, p, y) for duty, p, y in zip(duties, pose, yaw)]).T
-            policy.command({'lin_vel_x': vx, 'ang_vel_z': wz})
+            shoulder_pitch = neutral_pitch + arm_swing.advance(feet_xyz[:, :, :2], yaw, vx)
+            command = {'lin_vel_x': vx, 'ang_vel_z': wz, **dict(zip(pitch_names, shoulder_pitch.T))}
+            if phase_gait is not None:
+                refs, _, blend, run = phase_gait.advance(np.where(phased, vx, 0.), running)
+                command.update(refs, pitch=(.03 + .06 * run) * blend)
+            policy.command(command)
             _, _, terminated, truncated, _ = env.step(policy.action(env))
             if bool((terminated | truncated).any()):
                 raise RuntimeError('Unexpected episode reset')
             pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
             gravity = robot.data.projected_gravity_b.torch[:, 2].cpu().numpy()
             speeds = robot.data.root_lin_vel_w.torch[:, :2].norm(dim=-1).cpu().numpy()
-            force = sensor.data.net_normal_forces_w_history.torch[:, :, feet].norm(dim=-1).amax(1).cpu().numpy()
+            foot_forces = sensor.data.net_normal_forces_w_history.torch[:, :, feet]
+            force_history = foot_forces.norm(dim=-1)
+            force = force_history.amax(1).cpu().numpy()
+            contact = (force_history[:, 0] > CONTACT_N).cpu().numpy()
+            flight = ~(force_history.flip(1) > CONTACT_N).any(dim=-1).cpu().numpy()
+            feet_xyz = robot.data.body_link_pos_w.torch[:, ankles].cpu().numpy()
+            shoulder_actual = robot.data.joint_pos.torch[:, shoulders].cpu().numpy()
+            dynamics = None
+            if mass_weights is not None:
+                com_z = (robot.data.body_com_pos_w.torch[..., 2] * mass_weights).sum(dim=1)
+                fz = foot_forces[:, 0, :, 2].sum(dim=1)
+                dynamics = torch.stack((com_z, fz), dim=1).cpu().numpy()
+            gait.record(step, vx, speeds, pose, gravity, contact, feet_xyz, shoulder_actual, flight, dynamics)
             minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
@@ -129,7 +182,13 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     rows = [dict(duty.report(), start_xy=start, final_xyz=p[:3].tolist(), depart_at_s=a.depart_at,
                  speed_command_m_s=a.speed, checkpoint_xy=[a.route.point(d) for d in a.route.checkpoints])
             for duty, a, start, p in zip(duties, assignments, starts, pose)]
-    for row in rows:
+    for row, walk in zip(rows, gait.reports()):
+        if row['requested_gait'] == 'run':
+            row['running'] = walk
+            if row['success'] and not walk.get('running_verified'):
+                row.update(success=False, reason='running_unverified')
+        else:
+            row['walking'] = walk
         if row['route'] in balls:
             row['ball'] = balls[row['route']].report()
             if row['success'] and not row['ball']['success']:
@@ -155,6 +214,12 @@ def main():
     parser.add_argument('--record-poses', action='store_true',
                         help='Save native body and ball observations for an offline cinematic')
     parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
+    parser.add_argument('--phase-checkpoint', type=Path,
+                        help='Phase-conditioned actor for pedestrians, trained with --phase-gait')
+    parser.add_argument('--runners', type=int, choices=range(4), default=0,
+                        help='Number of experimental runners (default: zero)')
+    parser.add_argument('--run-checkpoint', type=Path, help='Optional actor trained with --run-propulsion for runners')
+    parser.add_argument('--walk-rhythm', action='store_true', help='Use an actor trained for longer walking steps')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
@@ -165,6 +230,17 @@ def main():
     checkpoint = args.checkpoint.resolve() if args.checkpoint else None
     if checkpoint is not None and not checkpoint.is_file():
         parser.error('--checkpoint must be a file')
+    phase_checkpoint = args.phase_checkpoint.resolve() if args.phase_checkpoint else None
+    if phase_checkpoint is not None and (not phase_checkpoint.is_file() or checkpoint is None):
+        parser.error('--phase-checkpoint requires a valid actor file and a --checkpoint for football')
+    runners = args.runners
+    if runners and phase_checkpoint is None:
+        parser.error('--runners requires --phase-checkpoint')
+    run_checkpoint = args.run_checkpoint.resolve() if args.run_checkpoint else None
+    if run_checkpoint is not None and (not runners or not run_checkpoint.is_file()):
+        parser.error('--run-checkpoint requires a valid actor file and at least one runner')
+    if args.walk_rhythm and (phase_checkpoint is None or (runners and run_checkpoint is None)):
+        parser.error('--walk-rhythm requires a walking checkpoint and a separate actor for any runners')
     coast = args.coast.resolve() if args.coast else None
     if coast and not (coast / 'surroundings.usda').is_file():
         parser.error('--coast must contain surroundings.usda')
@@ -179,8 +255,8 @@ def main():
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
     seed = randbits(32) if args.seed is None else args.seed
-    assignments = assign(seed, args.robots)
-    print(f'Darsena: seed {seed}, {len(assignments)} Green', flush=True)
+    assignments = assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners)
+    print(f'green_city_77_: seed {seed}, {len(assignments)} Green', flush=True)
     cfg = wbc_task.GreenWBCCfg()
     apply_sim_profile(cfg, args.profile)
     enable_profile(wbc_task, 'real-v1', load_sim_profile(args.profile)['dt'])
@@ -192,29 +268,30 @@ def main():
     cfg.events.reset.func = reset_fleet
     cfg.events.reset.params = {'starts': [(*a.start_xy, a.route.heading) for a in assignments]}
     if args.record:
-        from .darsena_camera import configure_video
+        from .green_city_77_camera import configure_video
         configure_video(cfg, args)
     with launch_simulation(cfg, args):
-        from .assets.darsena import write_district
-        district = write_district(Path('darsena.usda').resolve(), coast)
+        from .assets.green_city_77_ import write_district
+        district = write_district(Path('green_city_77_.usda').resolve(), coast)
         world_geometry(cfg, district, coast)
         spawn_balls(cfg, assignments)
         env = wbc_task.make_env(cfg, shared_world=True)
         try:
             view = None
             if args.record or (coast and env.sim.has_gui):
-                from .darsena_camera import DarsenaCamera
-                view = DarsenaCamera(env, coast, args.seconds)
+                from .green_city_77_camera import GreenCity77Camera
+                view = GreenCity77Camera(env, coast, args.seconds)
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
+                                 phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  record_poses=args.record_poses)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)')
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')
-            print(f'Darsena: {result["successful"]}/{result["robots"]} successful', flush=True)
+            print(f'green_city_77_: {result["successful"]}/{result["robots"]} successful', flush=True)
         finally:
             env.close()
         if args.record:
-            from .darsena_camera import VIDEO_NAME
+            from .green_city_77_camera import VIDEO_NAME
             video = Path(VIDEO_NAME)
             if not video.is_file() or not video.stat().st_size:
                 raise RuntimeError('Kit did not write the requested video')

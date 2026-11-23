@@ -1,11 +1,11 @@
-"""Read native Darsena poses at the end of every control step."""
+"""Read native green_city_77_ poses at the end of every control step."""
 
 from hashlib import sha256
 import json
 
 import numpy as np
 
-from .darsena_routes import CROSSINGS
+from .green_city_77_routes import CROSSINGS
 
 
 def file_sha256(path):
@@ -52,6 +52,11 @@ class RecordedTake:
             raise ValueError('The cinematic needs a successful shared-world fleet result')
         if not self.report.get('checkpoint_sha256'):
             raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
+        if any(m.get('requested_gait') == 'run' for m in missions):
+            if not self.report.get('phase_checkpoint_sha256') or any(
+                    not m.get('running', {}).get('running_verified')
+                    for m in missions if m.get('requested_gait') == 'run'):
+                raise ValueError('The fleet result lacks verified running or the phase checkpoint SHA-256')
 
         path = directory / 'physics-observations.npz'
         self.observations_sha256 = file_sha256(path)

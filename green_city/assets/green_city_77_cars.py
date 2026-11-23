@@ -3,7 +3,7 @@ from math import cos, sin, tau
 
 from pxr import UsdGeom
 
-from .darsena_details import Details
+from .green_city_77_details import Details
 from .geometry import PALETTE
 
 

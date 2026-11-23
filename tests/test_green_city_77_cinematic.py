@@ -3,8 +3,8 @@ import json
 import numpy as np
 import pytest
 
-from green_city.darsena_cinematography import FPS, plan_shots
-from green_city.darsena_recording import RecordedTake, file_sha256
+from green_city.green_city_77_cinematography import FPS, plan_shots
+from green_city.green_city_77_recording import RecordedTake, file_sha256
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def test_every_shot_moves_the_camera(take_directory):
 
 
 def test_timeline_uses_the_stage_time_code_rate():
-    from green_city.render_darsena import sync_timeline_rate
+    from green_city.render_green_city_77_ import sync_timeline_rate
 
     class Stage:
         @staticmethod
@@ -96,3 +96,17 @@ def test_render_rejects_an_unverified_take(take_directory):
         observations.write(b'changed')
     with pytest.raises(ValueError, match='do not match the fleet result'):
         RecordedTake(take_directory)
+
+
+def test_cinematic_rejects_fast_walk_labeled_as_run(take_directory):
+    report_path = take_directory / 'fleet-result.json'
+    report = json.loads(report_path.read_text())
+    report['missions'][3]['requested_gait'] = 'run'
+    report['phase_checkpoint_sha256'] = 'b' * 64
+    report['missions'][3]['running'] = {'running_verified': False}
+    report_path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match='verified running'):
+        RecordedTake(take_directory)
+    report['missions'][3]['running']['running_verified'] = True
+    report_path.write_text(json.dumps(report))
+    assert RecordedTake(take_directory).report['missions'][3]['running']['running_verified']

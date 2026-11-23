@@ -1,18 +1,18 @@
-"""Original Darsena street geometry in the Sirocco coastal coordinate system."""
+"""Original green_city_77_ street geometry in the Sirocco coastal coordinate system."""
 from math import cos, sin
 from random import Random
 
 from pxr import Sdf, UsdGeom, UsdShade
 
-from .darsena_cars import street_traffic
-from .darsena_court import football_court
-from .darsena_details import Details
-from .darsena_dressing import waterfront_dressing
-from .darsena_frontage import lettered_panel, markets, slab
+from .green_city_77_cars import street_traffic
+from .green_city_77_court import football_court
+from .green_city_77_details import Details
+from .green_city_77_dressing import waterfront_dressing
+from .green_city_77_frontage import lettered_panel, markets, slab
 from .finishes import connect_texture, make_maps
 from .geometry import Asset, PALETTE
-from ..darsena_routes import CROSSINGS, X_MAX, X_MIN, Y_MAX, Y_MIN, ROAD_HALF_WIDTH, district_routes
-from ..lighting import write_darsena_skies
+from ..green_city_77_routes import CROSSINGS, X_MAX, X_MIN, Y_MAX, Y_MIN, ROAD_HALF_WIDTH, district_routes
+from ..lighting import write_green_city_77_skies
 
 
 def paving(asset, name, low, high, material, repeat_m, photo=None):
@@ -98,8 +98,8 @@ def signals(asset):
             asset.box(path+'/Visor',(xx,y,2.503),(.39,.35,.054),'graphite')
             for k, face in enumerate((-1,1)):
                 asset.cylinder(path+f'/Red/Lens_{k}',(xx,y+face*.117,2.34),.085,.023,'stop_light',axis='Y')
-                asset.cylinder(path+f'/Green/Lens_{k}',(xx,y+face*.117,2.19),.085,.023,'walk_light',axis='Y')
-            UsdGeom.Imageable(asset.stage.GetPrimAtPath(path+'/Green')).MakeInvisible()
+                lens = asset.cylinder(path+f'/Green/Lens_{k}',(xx,y+face*.117,2.19),.085,.023,'walk_light',axis='Y')
+                UsdGeom.Imageable(lens).MakeInvisible()
 
 
 def quay(asset):
@@ -131,13 +131,14 @@ def quay(asset):
         lantern.tube((xx,yy,z-.087),(xx,yy,z+.016),.217,'marine_frame',sides=12,end_radius=.119)
         lantern.tube((xx,yy,z-.143),(xx,yy,z-.088),.156,'amber_light',sides=12,end_radius=.178)
         lantern.write(asset, path+'/Lantern')
-    for i, (x,name) in enumerate(((-51.,'FERRY'),(-21.75,'MARINA'))):
+    for i, (x, name, title) in enumerate(((-51., 'FERRY', 'МОРСКИЕ РЕЙСЫ'),
+                                           (-21.75, 'MARINA', 'ЯХТЕННЫЙ ПРИЧАЛ'))):
         path, y = f'/Asset/Quay/Kiosk_{i}', 11.03
         slab(asset,path+'/Stone',(x,y,.50),(3.15,1.24,1.0),.23,'stucco_shell')
         slab(asset,path+'/Glazing',(x,y,1.67),(2.88,1.15,1.34),.19,'blue_window')
         slab(asset,path+'/Canopy',(x,y,2.44),(3.85,1.74,.27),.35,'teal')
         asset.box(path+'/Collision',(x,y,1.24),(3.18,1.30,2.48))
-        lettered_panel(asset,path+'/'+name,name,(x,y-.875,2.46),(2.38,.27),reverse=True,
+        lettered_panel(asset,path+'/'+name,title,(x,y-.875,2.46),(2.38,.27),reverse=True,
                        style='enamel' if i else 'ceramic')
         window = Details()
         for xx in (x-.92,x,x+.92):
@@ -182,5 +183,5 @@ def write_district(path, coast=None):
     street_traffic(asset)
     football_court(asset)
     if coast:
-        write_darsena_skies(asset, coast)
+        write_green_city_77_skies(asset, coast)
     return asset.save()

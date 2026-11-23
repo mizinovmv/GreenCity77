@@ -69,7 +69,7 @@ def sky_maps(root):
         save_map(root/(name+'.jpg'),rgb)
 
 
-def write_darsena_skies(asset, coast):
+def write_green_city_77_skies(asset, coast):
     """Grade the pack's original horizon into district-local light maps."""
     from PIL import Image
 
@@ -86,18 +86,18 @@ def write_darsena_skies(asset, coast):
         rows = np.linspace(0., 1., pixels.shape[0])
         veil = (strength*np.exp(-((rows-.54)/.106)**2))[:, None, None]
         rgb = pixels*np.array(grade)*(1-veil) + np.asarray(horizon)*veil
-        target = f'darsena_maps/sky_{preset}.jpg'
+        target = f'green_city_77_maps/sky_{preset}.jpg'
         Image.fromarray((np.clip(rgb,0,1)*255).astype(np.uint8)).save(asset.path.parent/target,
                                                                     quality=94, subsampling=0)
         asset.stage.GetDefaultPrim().CreateAttribute(
-            f'darsena:sky:{preset}', Sdf.ValueTypeNames.Asset, custom=True).Set(Sdf.AssetPath('./'+target))
+            f'green_city_77_:sky:{preset}', Sdf.ValueTypeNames.Asset, custom=True).Set(Sdf.AssetPath('./'+target))
 
 
-def darsena_practicals(stage, preset):
-    from .assets.darsena_dressing import STALLS, STREET_LAMPS
+def green_city_77_practicals(stage, preset):
+    from .assets.green_city_77_dressing import STALLS, STREET_LAMPS
 
     twilight = preset != 'sunset'
-    path = '/World/DarsenaPractical'
+    path = '/World/green_city_77_Practical'
     lamps = [
         ((x,y+.34,2.28), (1.,.63,.36), 430. if twilight else 260., (1.95,.45))
         for x,y,*_ in STALLS
@@ -119,7 +119,7 @@ def darsena_practicals(stage, preset):
             light.AddTranslateOp().Set(position)
 
 
-def darsena_haze(preset):
+def green_city_77_haze(preset):
     import carb.settings
 
     settings = carb.settings.get_settings()
@@ -135,8 +135,8 @@ def darsena_haze(preset):
 
 def lights(stage, root, preset):
     _,_,sun_color,power,fill = PRESETS[preset]
-    district = stage.GetPrimAtPath('/World/Darsena')
-    authored_sky = district.GetAttribute(f'darsena:sky:{preset}').Get() if district else None
+    district = stage.GetPrimAtPath('/World/green_city_77_')
+    authored_sky = district.GetAttribute(f'green_city_77_:sky:{preset}').Get() if district else None
     sky = authored_sky.resolvedPath if authored_sky and authored_sky.resolvedPath else str(root/(preset+'.jpg'))
     dome = UsdLux.DomeLight.Define(stage,'/World/Sky')
     dome.CreateTextureFileAttr(Sdf.AssetPath(sky)).Set(Sdf.AssetPath(sky))
@@ -151,8 +151,8 @@ def lights(stage, root, preset):
     if not sun.GetOrderedXformOps():
         sun.AddRotateXYZOp().Set((80,-7,-46))
     if district:
-        darsena_practicals(stage, preset)
-        darsena_haze(preset)
+        green_city_77_practicals(stage, preset)
+        green_city_77_haze(preset)
         return
     for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
         wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')

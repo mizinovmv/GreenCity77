@@ -3,14 +3,30 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
 from .geometry import PALETTE
+from .sign_lettering import draw_centered, fit
 from .dockyard import COATINGS, coating_maps
 
 FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood', 'steel')
-WORDS = ('ORIVA', 'VELUNI', 'LUMERA', 'NEVARO', 'ILORA', 'OSMERA', 'LIRAVI')
+COAST_SHOP_NAMES = {
+    'ORIVA': 'Сопка', 'VELUNI': 'Рейд', 'LUMERA': 'Маячная',
+    'NEVARO': 'Миллионный двор', 'ILORA': 'Светланская булочная',
+    'OSMERA': 'Морская лавка', 'LIRAVI': 'Чай у бухты',
+}
+WORDS = tuple(COAST_SHOP_NAMES)
+
+
+def write_coast_signs(folder):
+    for key, title in COAST_SHOP_NAMES.items():
+        sign = Image.new('RGB', (1024, 224), (12, 22, 24))
+        draw = ImageDraw.Draw(sign)
+        draw.rounded_rectangle((13, 13, 1010, 210), radius=19, outline=(56, 123, 117), width=4)
+        draw_centered(draw, (512, 112), title, font=fit(title, 900, 148, 144),
+                      fill=(251, 208, 153), stroke_width=1)
+        sign.save(folder / (key + '.png'))
 
 
 def fields(seed, size=512):
@@ -91,13 +107,9 @@ def make_maps(root):
     salt = np.exp(-((x%128-68)/3.8)**2)*np.exp(-(y%64)/21)
     save_map(folder/'quay_trim.png',bands*glaze[:,:,None]+.16*salt[:,:,None])
     manifest['quay_trim.png'] = dict(purpose='ceramic frieze bands with salt trails',recipe='green_city/assets/finishes.py')
-    for word in WORDS:
-        sign = Image.new('RGB',(1024,224),(12,22,24))
-        draw = ImageDraw.Draw(sign)
-        font = ImageFont.load_default(size=144)
-        draw.text((512,112),word,anchor='mm',font=font,fill=(251,208,153),stroke_width=1)
-        sign.save(folder/(word+'.png'))
-        manifest[word+'.png'] = dict(purpose='shopfront lettering', recipe='original word '+word)
+    write_coast_signs(folder)
+    for key, title in COAST_SHOP_NAMES.items():
+        manifest[key+'.png'] = dict(purpose='shopfront lettering', recipe='original name '+title)
     coating_maps(folder,manifest)
     (folder/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 

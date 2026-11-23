@@ -1,4 +1,4 @@
-"""Render a Darsena cinematic from a verified physics recording using Kit RTX."""
+"""Render a green_city_77_ cinematic from a verified physics recording using Kit RTX."""
 
 import argparse
 from contextlib import contextmanager, nullcontext
@@ -10,8 +10,8 @@ from time import perf_counter
 
 import numpy as np
 
-from .darsena_cinematography import FPS, RESOLUTION, plan_shots
-from .darsena_recording import RecordedTake, file_sha256
+from .green_city_77_cinematography import FPS, RESOLUTION, plan_shots
+from .green_city_77_recording import RecordedTake, file_sha256
 
 
 CAMERA = '/World/CinematicCamera'
@@ -22,7 +22,7 @@ def open_replay(path, take):
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
     from green_arena.inputs import USD
-    from .darsena_routes import BALL_RADIUS
+    from .green_city_77_routes import BALL_RADIUS
 
     identity = {'observations_sha256': take.observations_sha256, 'fleet_result_sha256': take.report_sha256,
                 'replay_schema': 1}
@@ -30,9 +30,16 @@ def open_replay(path, take):
         stage = Usd.Stage.Open(str(path))
         if stage is None or stage.GetRootLayer().customLayerData != identity:
             raise ValueError('The cached replay belongs to a different fleet recording')
+        if not stage.GetPrimAtPath('/World/green_city_77_'):
+            raise ValueError('Build a new pose replay for the renamed district by omitting --scene')
         return
     coast = Path(take.report['coast'])
-    district = take.directory / 'darsena.usda'
+    district = take.directory / 'green_city_77_.usda'
+    if not district.is_file():
+        # Earlier recordings save the district as the only USD layer in the run directory.
+        exported_layers = list(take.directory.glob('*.usda'))
+        if len(exported_layers) == 1:
+            district, = exported_layers
     surrounds = coast / 'surroundings.usda'
     if not all(source.is_file() for source in (district, surrounds, USD)):
         raise FileNotFoundError('The recorded district, coast and audited Green assets are required')
@@ -51,7 +58,7 @@ def open_replay(path, take):
     stage.SetEndTimeCode(len(take.times))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.)
-    stage.DefinePrim('/World/Darsena', 'Xform').GetReferences().AddReference(str(district))
+    stage.DefinePrim('/World/green_city_77_', 'Xform').GetReferences().AddReference(str(district))
     stage.DefinePrim('/World/Coast', 'Xform').GetReferences().AddReference(str(surrounds))
     layer = stage.GetRootLayer()
 
@@ -98,7 +105,7 @@ def open_replay(path, take):
 
     for signal, opens_at in enumerate(take.signal_times):
         for side in range(2):
-            pole = f'/World/Darsena/Signals/Cross_{signal}_{side}'
+            pole = f'/World/green_city_77_/Signals/Cross_{signal}_{side}'
             for color, before, after in (('Red', 'inherited', 'invisible'), ('Green', 'invisible', 'inherited')):
                 # The color groups are untyped USD prims; only their physical lenses are imageable.
                 for lens in stage.GetPrimAtPath(f'{pole}/{color}').GetChildren():
@@ -132,7 +139,7 @@ def configure_rtx(settings, dlss):
 def set_shot(stage, camera, shot, take):
     from pxr import UsdGeom
 
-    from .darsena_camera import stage_lights
+    from .green_city_77_camera import stage_lights
 
     stage_lights(stage, Path(take.report['coast']), shot.light)
     # USD sensor dimensions and focal lengths use tenths of a scene unit.
@@ -282,7 +289,7 @@ def render(app, args, take, replay, shots):
     camera.CreateVerticalApertureAttr(sensor_width * RESOLUTION[1] / RESOLUTION[0])
     camera.CreateClippingRangeAttr((.045, 5000.))
     transform = camera.AddTransformOp().GetAttr()
-    product = rep.create.render_product(CAMERA, RESOLUTION, name='DarsenaCinematic')
+    product = rep.create.render_product(CAMERA, RESOLUTION, name='green_city_77_cinematic')
     rgb = rep.AnnotatorRegistry.get_annotator('rgb', device='cpu')
     rep.orchestrator.set_capture_on_play(False)
     timeline = omni.timeline.get_timeline_interface()
@@ -293,7 +300,7 @@ def render(app, args, take, replay, shots):
     rows = []
     stills = args.output / 'stills'
     stills.mkdir()
-    output = args.output / 'darsena.mp4'
+    output = args.output / 'green_city_77_.mp4'
     frames = sum(shot.frames for shot in shots)
     reel_frame = 0
     stream = nullcontext() if args.preview else encode_video(output, args.encoder_threads)
@@ -359,6 +366,9 @@ def render(app, args, take, replay, shots):
                     fleet_result_sha256=take.report_sha256, observations_sha256=take.observations_sha256,
                     replay=str(replay), replay_sha256=file_sha256(replay), resolution=RESOLUTION, fps=FPS,
                     dlss=args.dlss, gpu=args.gpu, shots=rows)
+    for key in ('phase_checkpoint_sha256', 'run_checkpoint_sha256'):
+        if take.report.get(key):
+            evidence[key] = take.report[key]
     if not args.preview:
         probe = probe_video(output, frames)
         (args.output / 'ffprobe.json').write_text(json.dumps(probe, indent=2) + '\n')
@@ -386,7 +396,7 @@ def main():
     shots = plan_shots(take)
     if args.shot:
         if set(args.shot) - {shot.name for shot in shots}:
-            parser.error('--shot must be a shot name from the Darsena cut')
+            parser.error('--shot must be a shot name from the green_city_77_ cut')
         shots = tuple(shot for shot in shots if shot.name in args.shot)
     replay = args.scene.resolve() if args.scene else args.output / 'pose-replay.usdc'
     if args.scene and not replay.is_file():

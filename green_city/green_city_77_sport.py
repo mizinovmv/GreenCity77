@@ -3,10 +3,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from math import isfinite
 
-from .darsena_routes import BALL_RADIUS, BALL_X, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
+from .green_city_77_routes import BALL_RADIUS, BALL_X, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
 
 
-BALLS_ROOT = '/World/DarsenaBalls/'
+BALLS_ROOT = '/World/green_city_77_Balls/'
 
 def ball_start(route):
     return BALL_X, route.start[1]+.11, BALL_RADIUS+.003

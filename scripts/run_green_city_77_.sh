@@ -22,7 +22,7 @@ export PYTHONPATH="$repo:$runtime" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_
 export OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
 cp -- "$runtime/SOURCE_REVISIONS" runtime-revisions.txt
 kit_args="--portable-root ${GREEN_KIT_ROOT:-$PWD/kit} --/persistent/physics/numThreads=4 --/renderer/multiGpu/enabled=false --/renderer/activeGpu=${GREEN_RENDER_GPU:-0}"
-cmd=("$runtime/.venv/bin/python" -u -m green_city.run_darsena --visualizer none --device cpu "--kit_args=$kit_args" "${checkpoint_args[@]}" "$@")
+cmd=("$runtime/.venv/bin/python" -u -m green_city.run_green_city_77_ --visualizer none --device cpu "--kit_args=$kit_args" "${checkpoint_args[@]}" "$@")
 printf '%q ' "${cmd[@]}" > command.txt
 printf '\n' >> command.txt
 timeout --signal=TERM --kill-after=20s 1800s "${cmd[@]}" > run.log 2>&1

@@ -1,4 +1,4 @@
-"""Frame the seven Darsena shots on the observed episode clock."""
+"""Frame the seven green_city_77_ shots on the observed episode clock."""
 
 from dataclasses import dataclass
 from math import ceil, floor
@@ -46,7 +46,7 @@ class Shot:
             eye[:2] += offset
             target[:2] += offset
         if self.ball is not None:
-            # Pan from the runner toward the observed ball as it travels to goal.
+            # Pan toward the observed ball as it travels to goal.
             target[:2] = .48 * target[:2] + .52 * take.smoothed_xy(t, self.ball, ball=True)
         return eye, target
 
@@ -66,14 +66,14 @@ def plan_shots(take):
             raise ValueError(f'The recorded episode is too short for a {length:g}s shot')
         return min(max(round((anchor - lead) * FPS), earliest), latest) / FPS
 
-    crossing = actor('crosswalk', lambda m: (abs(m['start_xy'][0] + 37.5),
+    crossing = actor('crosswalk', lambda m: (m.get('requested_gait') != 'run', abs(m['start_xy'][0] + 37.5),
                                              m['start_xy'][1] > 0))
     cross_x, _ = missions[crossing]['start_xy']
     cross_at = missions[crossing]['reached_at_s'][0]
     cross_start = window(cross_at, 11.8, 10.)
 
-    market = actor('market_checkin', lambda m: np.linalg.norm(
-        np.asarray(m['checkpoint_xy'][0]) - (-47.5, -8.15)))
+    market = actor('market_checkin', lambda m: (m.get('requested_gait') == 'run', np.linalg.norm(
+        np.asarray(m['checkpoint_xy'][0]) - (-47.5, -8.15))))
     market_row = missions[market]
     market_start = window(market_row['reached_at_s'][0], 7.2, 9.)
     mx, my = take.smoothed_xy(market_start, market)
@@ -105,9 +105,9 @@ def plan_shots(take):
              (mx + md * 4.2, my + 4.65, 2.02), (-md * .60, -.24, -.13),
              (mx + .10 * md, my - .54, .84), (md * .55, -.04, -.02), 26., 3.2, market),
         Shot('04-football', 'sunset', football_start, 8., goal + .82 - football_start,
-             (fx + 1.05, fy + court_side * 1.72, 2.70), (2.48, -court_side * .08, -.25),
-             (fx + 1.03, fy - court_side * .43, .74), (1.32, 0., -.13),
-             23., 4., football, ball, (.24, .1)),
+             (fx - .78, fy + court_side * 1.35, 1.32), (1.34, -court_side * .17, -.13),
+             (fx + .85, fy - court_side * .22, .75), (1.32, 0., -.13),
+             24., 4.5, football, ball, (.24, .1)),
         Shot('05-quay', 'sunset', quay_start, 10., 5.5,
              (qx + 5.4 * qd, qy - 4.6, 2.76), (-.96 * qd, .42, -.37),
              (qx - .2 * qd, qy + .20, .92), (.45 * qd, .18, .02), 25., 3.5, quay),

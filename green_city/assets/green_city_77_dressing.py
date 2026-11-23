@@ -4,17 +4,17 @@ from random import Random
 
 from pxr import UsdGeom
 
-from .darsena_details import Details
-from .darsena_frontage import lettered_panel, poster
+from .green_city_77_details import Details
+from .green_city_77_frontage import lettered_panel, poster
 from .geometry import PALETTE
 from .sea import swell
 
 
 STALLS = (
-    (-51.45, -10.08, 'NACRE', 'POISSON DU JOUR', 'teal_cloth', 'fish'),
-    (-47.72, -10.06, 'AGRUMES', 'DU VERGER AU QUAI', 'saffron_cloth', 'citrus'),
-    (-43.92, -10.10, 'OLIVETTE', 'MARAICHERS DU PORT', 'rust_cloth', 'produce'),
-    (-23.28, -10.08, 'DU JARDIN', 'FLEURS DE SAISON', 'olive_cloth', 'flowers'),
+    (-51.45, -10.08, 'Токаревский улов', 'РЫБА СЕГОДНЯ', 'teal_cloth', 'fish'),
+    (-47.72, -10.06, 'Мандарины с рейса', 'ФРУКТЫ И ЦИТРУСЫ', 'saffron_cloth', 'citrus'),
+    (-43.92, -10.10, 'Грядки у моря', 'ОВОЩИ И ЗЕЛЕНЬ', 'rust_cloth', 'produce'),
+    (-23.28, -10.08, 'Букеты на Фокина', 'СЕЗОННЫЕ ЦВЕТЫ', 'olive_cloth', 'flowers'),
 )
 STREET_LAMPS = (-54.25, -41.38, -26.78, -13.48, .78)
 
@@ -186,7 +186,8 @@ def quay_gear(asset):
         detail.box((x,-10.69,1.48),(.67,.075,.98),'marine_frame')
         detail.write(asset,path+'/Frame')
         poster(asset, path+f'/QuayPoster_{i}', (x,-10.644,1.48),
-               ('LA RADE','DARSENA','FETE DU QUAI')[i], ('NAVETTES DU PORT','HALLE AUX POISSONS','VENDREDI · 19H')[i])
+               ('Вдоль бухты', 'Тихоокеанский ряд', 'Огни причала')[i],
+               ('ПРОГУЛКИ НА КАТЕРЕ', 'РЫБНЫЙ РЫНОК', 'ПЯТНИЦА · 19:00')[i])
 
 
 def boat(asset, index, x, y, heading, length, accent):

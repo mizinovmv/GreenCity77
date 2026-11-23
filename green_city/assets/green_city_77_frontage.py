@@ -2,12 +2,13 @@
 from math import cos, pi, sin, tau
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from pxr import Sdf, UsdGeom, UsdShade
 
-from .darsena_details import Details
+from .green_city_77_details import Details
 from .finishes import connect_texture, fields, save_map
 from .geometry import PALETTE
+from .sign_lettering import draw_centered, fit
 
 
 SIGN_STYLES = {
@@ -17,14 +18,14 @@ SIGN_STYLES = {
     'neon': ((29, 12, 32), (255, 168, 202), (249, 95, 138), 1.18),
 }
 SHOP_SIGNS = {
-    'NACRE': ('POISSONNERIE', 'ceramic', 'teal_cloth'),
-    'MARCHE': ('HALLE DU PORT', 'enamel', 'saffron_cloth'),
-    'DARSENA': ('HOTEL DU QUAI', 'ceramic', 'rust_cloth'),
-    'SOLANA': ('BAR DE L’HOTEL', 'neon', 'wine_cloth'),
-    'VERRE': ('ATELIER & CAFE', 'painted', 'olive_cloth'),
-    'CANTINE': ('CUISINE DU PORT', 'ceramic', 'teal_cloth'),
-    'POSTE': ('COURRIER MARITIME', 'enamel', 'navy_cloth'),
-    'AURORA': ('CAFE & GLACES', 'neon', 'rust_cloth'),
+    'NACRE': ('Токаревский улов', 'РЫБА И МОРЕПРОДУКТЫ', 'ceramic', 'teal_cloth'),
+    'MARCHE': ('Тихоокеанский ряд', 'ПРИМОРСКИЙ РЫНОК', 'enamel', 'saffron_cloth'),
+    'green_city_77_': ('Бухта у маяка', 'ГОСТИНИЦА', 'ceramic', 'rust_cloth'),
+    'SOLANA': ('Соль и туман', 'БАР У ПРИЧАЛА', 'neon', 'wine_cloth'),
+    'VERRE': ('Стекляшка', 'КЕРАМИКА И КОФЕ', 'painted', 'olive_cloth'),
+    'CANTINE': ('Камбуз № 7', 'ПОРТОВАЯ СТОЛОВАЯ', 'ceramic', 'teal_cloth'),
+    'POSTE': ('Почта у сопки', 'ПОСЫЛКИ И ОТКРЫТКИ', 'enamel', 'navy_cloth'),
+    'AURORA': ('Тёплый рейд', 'КОФЕ И МОРОЖЕНОЕ', 'neon', 'rust_cloth'),
 }
 
 
@@ -68,9 +69,9 @@ def stucco_maps(asset, walls):
     normals = np.stack((dx, dy, np.ones_like(relief)), axis=-1)
     normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
     tone = np.clip(.91 + .045*cloud + .032*(grain-.5) - .064*np.maximum(stains, 0.), .69, .99)
-    save_map(root/'darsena_stucco_color.png', np.repeat(tone[:, :, None], 3, axis=2))
-    save_map(root/'darsena_stucco_roughness.png', .76 + .08*grain + .039*cloud)
-    save_map(root/'darsena_stucco_normal.png', .5 + .5*normals)
+    save_map(root/'green_city_77_stucco_color.png', np.repeat(tone[:, :, None], 3, axis=2))
+    save_map(root/'green_city_77_stucco_roughness.png', .76 + .08*grain + .039*cloud)
+    save_map(root/'green_city_77_stucco_normal.png', .5 + .5*normals)
     for wall in walls:
         shader = UsdShade.Shader.Get(asset.stage, f'/Asset/Materials/{wall}/Surface')
         reader = UsdShade.Shader.Define(asset.stage, shader.GetPath().GetParentPath().AppendChild('UV'))
@@ -79,7 +80,7 @@ def stucco_maps(asset, walls):
         uv = reader.CreateOutput('result', Sdf.ValueTypeNames.Float2)
         shader.CreateInput('normal', Sdf.ValueTypeNames.Normal3f)
         for channel, target in (('color', 'diffuseColor'), ('roughness', 'roughness'), ('normal', 'normal')):
-            connect_texture(asset.stage, shader, uv, 'darsena_stucco', channel, target, (1., 1.))
+            connect_texture(asset.stage, shader, uv, 'green_city_77_stucco', channel, target, (1., 1.))
         texture = UsdShade.Shader.Get(asset.stage, shader.GetPath().GetParentPath().AppendChild('Map_color'))
         texture.CreateInput('scale', Sdf.ValueTypeNames.Float4).Set((*PALETTE[wall][0], 1.))
 
@@ -88,7 +89,7 @@ def graphic_panel(asset, path, image, center, size, *, emission, reverse=False):
     x, y, z = center
     w, h = size
     key = 'art_' + path.rsplit('/', 1)[-1].lower()
-    folder = asset.path.parent/'darsena_maps'
+    folder = asset.path.parent/'green_city_77_maps'
     folder.mkdir(exist_ok=True)
     image.save(folder/(key+'.png'))
     PALETTE[key] = ((.025, .039, .048), .48, .05)
@@ -108,7 +109,7 @@ def graphic_panel(asset, path, image, center, size, *, emission, reverse=False):
             continue
         texture = UsdShade.Shader.Define(asset.stage, f'{material_path}/{label}')
         texture.CreateIdAttr('UsdUVTexture')
-        texture.CreateInput('file', values.Asset).Set(Sdf.AssetPath(f'./darsena_maps/{key}.png'))
+        texture.CreateInput('file', values.Asset).Set(Sdf.AssetPath(f'./green_city_77_maps/{key}.png'))
         texture.CreateInput('st', values.Float2).ConnectToSource(reader.CreateOutput('result', values.Float2))
         texture.CreateInput('sourceColorSpace', values.Token).Set('sRGB')
         for axis in ('wrapS', 'wrapT'):
@@ -133,12 +134,11 @@ def lettered_panel(asset, path, text, center, size, *, style='enamel', subtitle=
         draw.rounded_rectangle((16, 16, 1007, 239), 25, outline=accent, width=5)
         for x in (52, 972):
             draw.ellipse((x-9, 115, x+9, 133), fill=accent)
-    font = ImageFont.load_default(size=min(159, 1400//len(text)))
-    draw.text((512, 104 if subtitle else 128), text, font=font, fill=ink, anchor='mm',
-              stroke_width=1 if style in ('ceramic', 'neon') else 0)
+    font = fit(text, 816, 114 if subtitle else 148, 146, serif=style in ('ceramic', 'painted'))
+    draw_centered(draw, (512, 99 if subtitle else 128), text, font=font, fill=ink,
+                  stroke_width=1 if style in ('ceramic', 'neon') else 0)
     if subtitle:
-        sub = ' '.join(subtitle)
-        draw.text((512, 197), sub, font=ImageFont.load_default(size=31), fill=accent, anchor='mm')
+        draw_centered(draw, (512, 185), subtitle, font=fit(subtitle, 790, 37, 40), fill=accent)
     graphic_panel(asset, path, image, center, size, emission=emission, reverse=reverse)
 
 
@@ -159,8 +159,8 @@ def poster(asset, name, center, title, subtitle, *, sport=False):
         draw.polygon(((43, 340), (336, 340), (264, 386), (93, 386)), fill=navy)
         for y in (392, 405):
             draw.line((38, y, 342, y), fill=(189, 217, 186), width=3)
-    draw.text((192, 71), title, fill=navy, anchor='mm', font=ImageFont.load_default(size=min(58, 690//len(title))))
-    draw.text((192, 482), subtitle, fill=terracotta, anchor='mm', font=ImageFont.load_default(size=30))
+    draw_centered(draw, (192, 71), title, font=fit(title, 322, 69, 57, serif=True), fill=navy)
+    draw_centered(draw, (192, 482), subtitle, font=fit(subtitle, 322, 39, 34), fill=terracotta)
     draw.line((52, 532, 332, 532), fill=navy, width=3)
     graphic_panel(asset, name, image, center, (.58, .87), emission=.02)
 
@@ -187,7 +187,7 @@ def awning(asset, path, x, width, facade, z, main):
 
 
 def storefront(asset, path, x, width, y, name, index):
-    subtitle, sign_style, cloth = SHOP_SIGNS[name]
+    title, subtitle, sign_style, cloth = SHOP_SIGNS[name]
     frame = ('marine_frame', 'bronze_frame', 'marine_frame', 'wine_frame')[index%4]
     detail = Details()
     detail.box((x, y-.62, 1.67), (width-.18, .14, 2.68), 'shop_wood')
@@ -221,7 +221,7 @@ def storefront(asset, path, x, width, y, name, index):
     detail.box((x, y+.34, 3.54), (width*.85, .23, .78), frame)
     detail.write(asset, path+'/Joinery')
     awning(asset, path+'/Awning', x, width*.91, y+.10, 3.00, cloth)
-    lettered_panel(asset, path+'/Marquee_'+name, name, (x, y+.464, 3.54), (width*.81, .68),
+    lettered_panel(asset, path+'/Marquee_'+name, title, (x, y+.464, 3.54), (width*.81, .68),
                    subtitle=subtitle, style=sign_style)
 
 
@@ -331,7 +331,7 @@ def markets(asset):
         'pottery_blue': ((.041, .26, .32), .33, .05), 'market_olive': ((.28, .38, .085), .74, 0.),
     })
     building(asset, 'FishMarket', -47.5, 12.1, (2,), 'stucco_jade', 'teal', ('NACRE', 'MARCHE'), 0)
-    building(asset, 'Hotel', -33.65, 13.2, (2, 2, 1), 'stucco_shell', 'coral', ('DARSENA', 'SOLANA'), 1)
+    building(asset, 'Hotel', -33.65, 13.2, (2, 2, 1), 'stucco_shell', 'coral', ('green_city_77_', 'SOLANA'), 1)
     building(asset, 'Bistro', -20.2, 11.95, (2, 1), 'stucco_rose', 'teal', ('VERRE', 'CANTINE'), 2)
     building(asset, 'Station', -5.1, 12.8, (1, 1), 'stucco_blue', 'teal', ('POSTE', 'AURORA'), 3)
     stucco_maps(asset, ('stucco_rose', 'stucco_shell', 'stucco_jade', 'stucco_blue'))

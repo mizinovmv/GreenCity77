@@ -1,10 +1,10 @@
 """Painted harbour football court with its existing physical enclosure."""
 from math import cos, pi, sin, tau
 
-from .darsena_details import Details
-from .darsena_frontage import lettered_panel, poster
+from .green_city_77_details import Details
+from .green_city_77_frontage import lettered_panel, poster
 from .geometry import PALETTE
-from ..darsena_routes import COURT_Y, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
+from ..green_city_77_routes import COURT_Y, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
 
 
 def arc(detail, x, y, radius, start, span):
@@ -32,9 +32,9 @@ def court_dressing(asset, mid):
     detail.box((mid,-3.255,1.02),(3.04,.068,.53),'marine_frame')
     detail.box((-55.5,3.27,.76),(.68,.069,1.02),'bronze_frame')
     detail.write(asset, '/Asset/Court/Sideline')
-    lettered_panel(asset, '/Asset/Court/ClubBoard', 'QUAI DARSENA', (mid,-3.213,1.02), (2.94,.44),
-                   style='enamel', subtitle='TERRAIN DU PORT')
-    poster(asset, '/Asset/Court/CourtPoster', (-55.5,3.309,.76), 'DU PORT', 'FOOT · 5 CONTRE 5', sport=True)
+    lettered_panel(asset, '/Asset/Court/ClubBoard', 'ФК «Прибой»', (mid,-3.213,1.02), (2.94,.44),
+                   style='enamel', subtitle='СПОРТИВНАЯ ГАВАНЬ')
+    poster(asset, '/Asset/Court/CourtPoster', (-55.5,3.309,.76), 'Кубок причала', 'МИНИ-ФУТБОЛ · 5×5', sport=True)
 
 
 def football_court(asset):

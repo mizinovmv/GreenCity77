@@ -1,8 +1,10 @@
-"""Metre-scale assignments for Green in the shared Darsena district."""
-from dataclasses import dataclass, field
+"""Metre-scale assignments for Green in the shared green_city_77_ district."""
+from dataclasses import dataclass, field, replace
 from itertools import combinations, groupby
 from math import atan2, cos, dist, hypot, isfinite, pi, sin
 from random import Random
+
+from green_locomotion.phase_gait import RUN_SPEED
 
 X_MIN, X_MAX = -64., 3.
 Y_MIN, Y_MAX = -13.45, 12.75
@@ -64,13 +66,16 @@ class Assignment:
     depart_at: float
     speed: float
     start_offset: float
+    running: bool = False
 
     @property
     def start_xy(self):
         return self.route.point(self.start_offset)
 
 
-def assign(seed, count=None):
+def assign(seed, count=None, *, phase_gait=False, runners=0):
+    if not 0 <= runners <= 3 or (runners and not phase_gait):
+        raise ValueError('Choose up to three runners with phase gait enabled')
     rng = Random(seed)
     low, high = FLEET_RANGE
     if count is not None and not low <= count <= high:
@@ -92,8 +97,18 @@ def assign(seed, count=None):
         else:
             assignments.append(Assignment(route, route.opens_at + rng.uniform(.1, 1.0),
                                           rng.uniform(.43, .56), rng.uniform(-.27, .05)))
+    if phase_gait:
+        # Use continuous lanes with room to build speed and brake for the supported stop.
+        crossing = [i for i, a in enumerate(assignments) if a.route.duty == 'crosswalk']
+        market = [i for i, a in enumerate(assignments) if a.route.duty == 'market_checkin']
+        selector = Random(seed ^ 0x77)
+        running_ids = set(selector.sample(crossing, min(runners, 1)))
+        running_ids.update(selector.sample(market, max(0, runners - 1)))
+        assignments = [replace(a, speed=RUN_SPEED if i in running_ids else .72 + (a.speed - .43),
+                               running=i in running_ids)
+                       if a.route.duty != 'football' else a for i, a in enumerate(assignments)]
     if any(dist(a.start_xy, b.start_xy) < MIN_START_SPACING_M for a, b in combinations(assignments, 2)):
-        raise ValueError(f'Darsena starts must be at least {MIN_START_SPACING_M} m apart')
+        raise ValueError(f'green_city_77_ starts must be at least {MIN_START_SPACING_M} m apart')
     return assignments
 
 
@@ -105,6 +120,7 @@ class Duty:
     previous: tuple[float, float] = field(init=False)
     held_s: float = 0.
     support_controls: int = 0
+    valid_support_controls: int = 0
     controls: int = 0
     progress_m: float = 0.
 
@@ -125,7 +141,11 @@ class Duty:
             return 0., 0.
         desired_yaw = task.route.heading - atan2(lateral, 1.5)
         error = (desired_yaw - yaw + pi) % (2*pi) - pi
-        speed = max(.28, min(task.speed, remaining*.63)) * max(.28, cos(error))
+        approach = remaining * .63
+        if task.running and remaining > GOAL_M:
+            # Brake before the checkpoint, with a slow final approach and stand.
+            approach = max(approach, (2. * 1.15 * max(remaining - .85, 0.)) ** .5)
+        speed = max(.28, min(task.speed, approach)) * max(.28, cos(error))
         return speed, max(-.45, min(.45, 1.8*error))
 
     def observe(self, t, dt, xy, gravity_z, height, feet_n, speed):
@@ -150,6 +170,7 @@ class Duty:
         supported = bool(max(feet_n) > CONTACT_N)
         self.controls += 1
         self.support_controls += supported
+        self.valid_support_controls += (supported or (self.assignment.running and speed >= 1.10))
         if route.duty == 'crosswalk' and t < route.opens_at and progress >= 3.35 - ROAD_HALF_WIDTH:
             self.failure = 'entered_on_red'
             return
@@ -171,7 +192,8 @@ class Duty:
             if not self.complete:
                 reason = 'timeout'
             else:
-                reason = 'success' if fraction >= .95 else 'insufficient_support'
+                reason = 'success' if self.valid_support_controls >= .95 * self.controls else 'insufficient_support'
         return dict(route=self.assignment.route.name, duty=self.assignment.route.duty,
                     success=reason == 'success', reason=reason, reached_at_s=self.reached,
-                    progress_m=round(self.progress_m, 3), support_fraction=round(fraction, 4))
+                    progress_m=round(self.progress_m, 3), support_fraction=round(fraction, 4),
+                    requested_gait='run' if self.assignment.running else 'walk')
