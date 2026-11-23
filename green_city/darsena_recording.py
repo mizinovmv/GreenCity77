@@ -1,0 +1,97 @@
+"""Read native Darsena poses at the end of every control step."""
+
+from hashlib import sha256
+import json
+
+import numpy as np
+
+from .darsena_routes import CROSSINGS
+
+
+def file_sha256(path):
+    digest = sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class PoseRecorder:
+    def __init__(self, robot, assignments, steps, period):
+        self.route_names = [assignment.route.name for assignment in assignments]
+        self.body_names = list(robot.body_names)
+        self.ball_names = [a.route.name for a in assignments if a.route.duty == 'football']
+        self.body_poses = np.empty((steps, len(assignments), len(self.body_names), 7), dtype=np.float32)
+        self.ball_positions = np.empty((steps, len(self.ball_names), 3), dtype=np.float32)
+        self.period = period
+
+    def capture(self, step, robot, balls):
+        # Isaac Lab body_link_pose_w is world position followed by an XYZW quaternion.
+        self.body_poses[step] = robot.data.body_link_pose_w.torch.cpu().numpy()
+        for index, name in enumerate(self.ball_names):
+            self.ball_positions[step, index] = balls[name].xyz
+
+    def save(self, path):
+        np.savez_compressed(path, body_poses=self.body_poses, body_names=self.body_names,
+                            route_names=self.route_names, ball_positions=self.ball_positions,
+                            ball_names=self.ball_names, frame_period_s=self.period,
+                            first_sample_s=self.period, signal_times_s=[t for _, t in CROSSINGS])
+        return file_sha256(path)
+
+
+class RecordedTake:
+    def __init__(self, directory):
+        self.directory = directory
+        report_path = directory / 'fleet-result.json'
+        self.report = json.loads(report_path.read_text())
+        self.report_sha256 = file_sha256(report_path)
+        missions = self.report['missions']
+        robots = self.report['robots']
+        if not (self.report['shared_world'] and robots == self.report['successful'] == len(missions)
+                and all(mission['success'] for mission in missions)):
+            raise ValueError('The cinematic needs a successful shared-world fleet result')
+        if not self.report.get('checkpoint_sha256'):
+            raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
+
+        path = directory / 'physics-observations.npz'
+        self.observations_sha256 = file_sha256(path)
+        if self.observations_sha256 != self.report.get('observations_sha256'):
+            raise ValueError('Pose observations do not match the fleet result')
+        with np.load(path, allow_pickle=False) as recording:
+            self.body_poses = recording['body_poses']
+            self.body_names = recording['body_names'].tolist()
+            self.ball_positions = recording['ball_positions']
+            self.ball_names = recording['ball_names'].tolist()
+            self.period = float(recording['frame_period_s'])
+            self.first_s = float(recording['first_sample_s'])
+            self.signal_times = recording['signal_times_s'].tolist()
+            routes = recording['route_names'].tolist()
+
+        if not np.isclose(self.period, self.report['control_dt_s']) or self.period <= 0:
+            raise ValueError('Recording interval does not match the physics control interval')
+        frames = round(self.report['sim_seconds'] / self.period)
+        expected_routes = [mission['route'] for mission in missions]
+        expected_balls = [mission['route'] for mission in missions if mission['duty'] == 'football']
+        if (routes != expected_routes or self.ball_names != expected_balls
+                or self.body_poses.shape != (frames, robots, len(self.body_names), 7)
+                or self.ball_positions.shape != (frames, len(self.ball_names), 3)
+                or not np.isclose(self.first_s, self.period)
+                or not np.isfinite(self.body_poses).all() or not np.isfinite(self.ball_positions).all()):
+            raise ValueError('Invalid native pose samples or fleet ordering')
+        self.root = self.body_names.index('root')
+        self.times = self.first_s + np.arange(frames) * self.period
+        self.last_s = float(self.times[-1])
+        if not np.allclose(self.body_poses[-1, :, self.root, :3],
+                           [mission['final_xyz'] for mission in missions], atol=1e-4, rtol=0.):
+            raise ValueError('The last recorded root poses disagree with the fleet result')
+
+    def smoothed_xy(self, t, index, *, ball=False):
+        if ball:
+            points = self.ball_positions[:, index]
+        else:
+            points = self.body_poses[:, index, self.root, :3]
+        # Smoothing changes the camera aim only. The replay uses the original samples.
+        window = t + np.array([-.36, -.18, 0., .18, .36])
+        weights = (.08, .24, .36, .24, .08)
+        return np.asarray([np.dot(np.interp(window, self.times, points[:, axis]), weights)
+                           for axis in (0, 1)])

@@ -1,0 +1,118 @@
+"""Frame the seven Darsena shots on the observed episode clock."""
+
+from dataclasses import dataclass
+from math import ceil, floor
+
+import numpy as np
+
+
+FPS = 30
+RESOLUTION = (2560, 1440)
+
+
+@dataclass(frozen=True)
+class Shot:
+    name: str
+    light: str
+    start_s: float
+    duration_s: float
+    still_s: float
+    eye: tuple
+    dolly: tuple
+    target: tuple
+    pan: tuple
+    lens_mm: float
+    f_stop: float
+    actor: int | None = None
+    ball: int | None = None
+    tracking: tuple = (1., 1.)
+
+    @property
+    def frames(self):
+        return round(self.duration_s * FPS)
+
+    def time(self, frame):
+        return self.start_s + frame / FPS
+
+    def framing(self, elapsed, take):
+        u = np.clip(elapsed / self.duration_s, 0., 1.)
+        eased = u * u * (3. - 2. * u)
+        eye = np.asarray(self.eye) + np.asarray(self.dolly) * eased
+        target = np.asarray(self.target) + np.asarray(self.pan) * eased
+        if self.actor is not None:
+            t = self.start_s + elapsed
+            origin = take.smoothed_xy(t, self.actor)
+            offset = (origin - take.smoothed_xy(self.start_s, self.actor)) * self.tracking
+            eye[:2] += offset
+            target[:2] += offset
+        if self.ball is not None:
+            # Pan from the runner toward the observed ball as it travels to goal.
+            target[:2] = .48 * target[:2] + .52 * take.smoothed_xy(t, self.ball, ball=True)
+        return eye, target
+
+
+def plan_shots(take):
+    """Locate duties and the strike in the report instead of assuming fleet indices."""
+    missions = take.report['missions']
+
+    def actor(duty, key):
+        return min((i for i, mission in enumerate(missions) if mission['duty'] == duty),
+                   key=lambda i: key(missions[i]))
+
+    def window(anchor, lead, length):
+        earliest = ceil(max(take.first_s, .1) * FPS)
+        latest = floor((take.last_s - length) * FPS + 1 + 1e-6)
+        if latest < earliest:
+            raise ValueError(f'The recorded episode is too short for a {length:g}s shot')
+        return min(max(round((anchor - lead) * FPS), earliest), latest) / FPS
+
+    crossing = actor('crosswalk', lambda m: (abs(m['start_xy'][0] + 37.5),
+                                             m['start_xy'][1] > 0))
+    cross_x, _ = missions[crossing]['start_xy']
+    cross_at = missions[crossing]['reached_at_s'][0]
+    cross_start = window(cross_at, 11.8, 10.)
+
+    market = actor('market_checkin', lambda m: np.linalg.norm(
+        np.asarray(m['checkpoint_xy'][0]) - (-47.5, -8.15)))
+    market_row = missions[market]
+    market_start = window(market_row['reached_at_s'][0], 7.2, 9.)
+    mx, my = take.smoothed_xy(market_start, market)
+    md = np.sign(market_row['checkpoint_xy'][0][0] - market_row['start_xy'][0])
+
+    football = actor('football', lambda m: m['start_xy'][1])
+    football_row = missions[football]
+    fx, fy = football_row['start_xy']
+    court_side = np.sign(fy)
+    ball = take.ball_names.index(football_row['route'])
+    contact = football_row['ball']['first_contact_s']
+    goal = football_row['ball']['goal_s']
+    football_start = window(contact, 3.8, 8.)
+
+    quay = actor('quay_patrol', lambda m: np.linalg.norm(
+        np.asarray(m['checkpoint_xy'][-1]) - (-27., 8.15)))
+    quay_row = missions[quay]
+    quay_start = window(quay_row['reached_at_s'][-1], 8.2, 10.)
+    qx, qy = take.smoothed_xy(quay_start, quay)
+    qd = np.sign(quay_row['checkpoint_xy'][-1][0] - quay_row['start_xy'][0])
+
+    return (
+        Shot('01-district', 'sunset', window(1.1, 0., 9.), 9., 6.,
+             (-62.5, 11.7, 11.7), (6.6, -.8, -2.6), (-35., -1.7, 2.7), (4., 1., -.4), 24., 9.),
+        Shot('02-crosswalk', 'sunset', cross_start, 10., 5.,
+             (cross_x - 5.2, 5.2, 2.65), (1.18, -.52, -.26),
+             (cross_x + .45, -.32, 1.2), (.45, .85, -.08), 28., 6.3),
+        Shot('03-market', 'sunset', market_start, 9., 5.8,
+             (mx + md * 4.2, my + 4.65, 2.02), (-md * .60, -.24, -.13),
+             (mx + .10 * md, my - .54, .84), (md * .55, -.04, -.02), 26., 3.2, market),
+        Shot('04-football', 'sunset', football_start, 8., goal + .82 - football_start,
+             (fx + 1.05, fy + court_side * 1.72, 2.70), (2.48, -court_side * .08, -.25),
+             (fx + 1.03, fy - court_side * .43, .74), (1.32, 0., -.13),
+             23., 4., football, ball, (.24, .1)),
+        Shot('05-quay', 'sunset', quay_start, 10., 5.5,
+             (qx + 5.4 * qd, qy - 4.6, 2.76), (-.96 * qd, .42, -.37),
+             (qx - .2 * qd, qy + .20, .92), (.45 * qd, .18, .02), 25., 3.5, quay),
+        Shot('06-marina', 'twilight', window(11., 0., 8.), 8., 4.2,
+             (-14.4, 28.3, 6.9), (4.1, -3.6, -.45), (-25.7, 7.3, 1.8), (2.6, .40, .10), 27., 8.),
+        Shot('07-combined', 'twilight', window(13.4, 0., 9.), 9., 4.,
+             (-34.5, 43.7, 17.2), (4.8, -1.4, 2.6), (-31.9, .65, 2.2), (-1.5, -1.35, .24), 21., 8.),
+    )
