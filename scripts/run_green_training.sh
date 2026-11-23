@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Train the unified Green policy (#94) on mlrig GPU0, starting from the original Green network.
+# Train the unified Green policy (#94) on mlrig, starting from the original Green network.
 # Check running jobs first, then start it in a unique remote tmux session:
 #   tmux new-session -d -s green-train-NEW \
 #     'GREEN_RUN_ROOT=/home/mmv/isaac_lab_arena/issue94/train-NEW bash <repo>/scripts/run_green_training.sh --iterations 50'
 # Trainer options: --iterations N or --evaluate CONTROLS (no learning), --num_envs 100|512|1024|2048, --seed S, --resume <checkpoint.pt>.
-# Optional environment: GREEN_TRAIN_WALL_SECONDS (time limit), GREEN_TRAIN_GPU_MIB (expected GPU memory, default 16000),
+# Optional environment: GREEN_TRAIN_GPU_INDEX (default 0), GREEN_TRAIN_WALL_SECONDS (time limit), GREEN_TRAIN_GPU_MIB (expected GPU memory, default 16000),
 # GREEN_TRAIN_MIN_DISK_GB (default 20), GREEN_PHYSICS_HANDOFF, GREEN_WBC_FREEZE.
 # The run directory receives command.txt, source.sha256, start.utc, pid, train.log, end.utc and exit.status.
 set -uo pipefail
@@ -33,11 +33,13 @@ export GREEN_WBC_FREEZE=${GREEN_WBC_FREEZE:-/home/mmv/isaac_lab_arena/issue5/mod
 [ -f "$GREEN_PHYSICS_HANDOFF" ] || fail 66 "physics handoff not found: $GREEN_PHYSICS_HANDOFF"
 [ -f "$GREEN_WBC_FREEZE/body_latest.onnx" ] || fail 66 "original Green network not found in $GREEN_WBC_FREEZE"
 
-# GPU0 must have room for this job; other jobs are never stopped by the launcher.
-read -r gpu_uuid gpu_used gpu_total < <(nvidia-smi --id=0 --query-gpu=uuid,memory.used,memory.total \
+# Check that the selected GPU has room for this job.
+gpu_index=${GREEN_TRAIN_GPU_INDEX:-0}
+[[ $gpu_index =~ ^[0-9]+$ ]] || fail 64 'GREEN_TRAIN_GPU_INDEX must be a GPU index'
+read -r gpu_uuid gpu_used gpu_total < <(nvidia-smi --id="$gpu_index" --query-gpu=uuid,memory.used,memory.total \
   --format=csv,noheader,nounits | tr -d ',') || fail 69 'nvidia-smi failed'
 need=${GREEN_TRAIN_GPU_MIB:-16000}
-[ $((gpu_used + need)) -le "$gpu_total" ] || fail 75 "GPU0 busy: ${gpu_used}/${gpu_total} MiB used, ${need} MiB needed"
+[ $((gpu_used + need)) -le "$gpu_total" ] || fail 75 "GPU$gpu_index busy: ${gpu_used}/${gpu_total} MiB used, ${need} MiB needed"
 parent=$(dirname -- "$GREEN_RUN_ROOT")
 mkdir -p "$parent"
 free_gb=$(df -P -BG "$parent" | awk 'NR==2 {sub("G", "", $4); print $4}')

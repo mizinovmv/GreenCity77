@@ -87,19 +87,20 @@ def reset_on_terrain(env, env_ids):
     robot.write_root_pose_to_sim_index(root_pose=pose, env_ids=env_ids)
 
 
-def apply_terrain_scene(cfg):
+def apply_terrain_scene(cfg, *, flat_only=False):
     """Flat columns for most skills and up and down stairs for the step skill."""
     from isaaclab.managers import EventTermCfg
     from isaaclab.sensors import RayCasterCfg, patterns
     from isaaclab.terrains import (MeshInvertedPyramidStairsTerrainCfg, MeshPlaneTerrainCfg, MeshPyramidStairsTerrainCfg,
                                    TerrainGeneratorCfg, TerrainImporterCfg)
     stairs = dict(step_height_range=STEP_HEIGHTS_M, step_width=.8, platform_width=2.2, border_width=.4)
-    flat_share = FLAT_COLUMNS / TERRAIN_COLUMNS
+    flat_share = 1. if flat_only else FLAT_COLUMNS / TERRAIN_COLUMNS
+    levels = {'flat': MeshPlaneTerrainCfg(proportion=flat_share)}
+    if not flat_only:
+        levels.update(up=MeshInvertedPyramidStairsTerrainCfg(proportion=(1. - flat_share) / 2, **stairs),
+                      down=MeshPyramidStairsTerrainCfg(proportion=(1. - flat_share) / 2, **stairs))
     generator = TerrainGeneratorCfg(size=(8., 8.), border_width=8., num_rows=TERRAIN_ROWS, num_cols=TERRAIN_COLUMNS, curriculum=True, seed=17,
-        horizontal_scale=.1, vertical_scale=.005, slope_threshold=.75, use_cache=False, sub_terrains={
-            'flat': MeshPlaneTerrainCfg(proportion=flat_share),
-            'up': MeshInvertedPyramidStairsTerrainCfg(proportion=(1. - flat_share) / 2, **stairs),
-            'down': MeshPyramidStairsTerrainCfg(proportion=(1. - flat_share) / 2, **stairs)})
+        horizontal_scale=.1, vertical_scale=.005, slope_threshold=.75, use_cache=False, sub_terrains=levels)
     cfg.scene.ground = None
     cfg.scene.terrain = TerrainImporterCfg(prim_path='/World/ground', terrain_type='generator', terrain_generator=generator,
                                            max_init_terrain_level=1, collision_group=-1)

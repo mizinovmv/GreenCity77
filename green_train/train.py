@@ -8,9 +8,11 @@ from pathlib import Path
 
 import numpy as np
 
+from green_locomotion.phase_gait import PhaseGait, RUN_SPEED, WALK_COMMAND
+
 from .policy import HIDDEN_DIMS, WBC_ACTIONS, WBC_OBS, build_actor, extract_mlp, widen_input
 from .metrics import SkillMetrics, foot_clearance, per_step, readiness
-from .rewards import MOVING_COMMAND, reward_terms
+from .rewards import MOVING_COMMAND, reward_terms, slow_swing_timing
 from .skills import SKILL_NAMES, SKILLS, AdaptiveSkillSampler, sample_commands
 from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan, stair_height
 
@@ -18,6 +20,7 @@ ACTOR_OBS = WBC_OBS + SCAN_POINTS
 PUSH_SPEED_M_S = .9
 ARM_JOINTS = (('shoulder_pitch', .8, 1.), ('elbow_pitch', .5, 1.), ('shoulder_roll', .3, -1.))
 STEPS_SKILL = SKILL_NAMES.index('steps')
+WALK_SKILL, STAND_SKILL = SKILL_NAMES.index('walk'), SKILL_NAMES.index('stand')
 LEG_JOINTS = ('hip', 'knee', 'ankle')
 METRICS_EVERY_CONTROLS = 240
 
@@ -45,7 +48,8 @@ def arm_references(names, defaults, blend):
     return output
 
 
-def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24):
+def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24,
+                  *, slow_gait=False, phase_gait=False, run_propulsion=False, walk_rhythm=False):
     import isaaclab.envs.mdp as mdp
     import torch
     from green_locomotion.actuator_profile import resample_delay
@@ -66,8 +70,14 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             self.upper = [i for i, n in enumerate(self.controller.joint_names) if any(k in n for k in ('shoulder', 'elbow'))]
             self.ids = torch.as_tensor(policy.joint_ids, device=self.device, dtype=torch.long)
             self.skill = np.zeros(self.num_envs, int)
+            self.running = np.zeros(self.num_envs, bool)
+            self.phase_gait = (PhaseGait(self.controller, env.step_dt, propulsion=run_propulsion, walk_rhythm=walk_rhythm)
+                               if phase_gait else None)
+            if walk_rhythm:
+                self.rhythm_joints = [self.controller.joint_names.index(name) for name in self.phase_gait.names]
             self.timer, self.push_timer = np.zeros(self.num_envs, int), np.zeros(self.num_envs, int)
             self.previous = torch.zeros((self.num_envs, WBC_ACTIONS), device=self.device)
+            self.previous_air = torch.zeros((self.num_envs, 2), device=self.device) if slow_gait else None
             self.defaults = self.controller.cfg['commands']['defaults']
             legs = [any(key in name for key in LEG_JOINTS) for name in self.controller.joint_names]
             self.upper_weight = torch.as_tensor([0. if leg else 1. for leg in legs], device=self.device)
@@ -88,12 +98,19 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             self.env.episode_length_buf = value
 
         def _assign(self, ids):
-            columns = self.env.scene.terrain.terrain_types[torch.as_tensor(ids, device=self.device)].cpu().numpy()
-            chosen = self.sampler.sample(self.rng, len(ids))
-            steps = is_step_column(columns)
-            chosen[steps] = STEPS_SKILL
-            chosen[(~steps) & (chosen == STEPS_SKILL)] = SKILL_NAMES.index('walk')
+            if slow_gait or phase_gait:
+                chosen = self.rng.choice((WALK_SKILL, STAND_SKILL), len(ids), p=(.88, .12))
+            else:
+                columns = self.env.scene.terrain.terrain_types[torch.as_tensor(ids, device=self.device)].cpu().numpy()
+                chosen = self.sampler.sample(self.rng, len(ids))
+                steps = is_step_column(columns)
+                chosen[steps] = STEPS_SKILL
+                chosen[(~steps) & (chosen == STEPS_SKILL)] = WALK_SKILL
             self.skill[ids] = chosen
+            if phase_gait:
+                run_share = 0. if walk_rhythm else (.70 if run_propulsion else .32)
+                self.running[ids] = (chosen == WALK_SKILL) & (self.rng.random(len(ids)) < run_share)
+                self.phase_gait.reset(ids)
             self.start_level[ids] = self.env.scene.terrain.terrain_levels[torch.as_tensor(ids, device=self.device)].cpu().numpy()
             self._command(ids)
             self._payload(ids)
@@ -102,6 +119,14 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             for index in np.unique(self.skill[ids]):
                 group = ids[self.skill[ids] == index]
                 values = sample_commands(SKILLS[index], self.rng, len(group))
+                if slow_gait and index == WALK_SKILL:
+                    values['lin_vel_x'] = self.rng.uniform(.40, .65, len(group)).astype(np.float32)
+                if phase_gait and index == WALK_SKILL:
+                    walks = self.rng.uniform(*WALK_COMMAND, len(group))
+                    runs = self.rng.uniform(RUN_SPEED - .15, RUN_SPEED + .12, len(group))
+                    values['lin_vel_x'] = np.where(self.running[group], runs, walks).astype(np.float32)
+                    values['pitch'] = np.where(self.running[group], .09, .03).astype(np.float32)
+                    values['ang_vel_z'] = self.rng.uniform(-.18, .18, len(group)).astype(np.float32)
                 blend = values.pop('arm_blend')
                 joints = {name: float(self.defaults[name]) for name in self.controller.command_names if name in self.defaults and any(k in name for k in ('shoulder', 'elbow'))}
                 refs = {name: np.full(len(group), start, np.float32) for name, start in joints.items()}
@@ -125,6 +150,11 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             return self.sensor.data.net_normal_forces_w_history.torch[:, :, self.sensor_feet].norm(dim=-1).amax(1) > 5.
 
         def _measure(self):
+            if phase_gait:
+                vx = self.controller.commands[:, self.controller.command_names.index('lin_vel_x')]
+                refs, stance, blend, run = self.phase_gait.advance(vx, self.running)
+                self.phase_target = stance, blend, run
+                self.controller.command(refs)
             data = self.robot.data
             measured = {'dof_pos': data.joint_pos.torch[:, self.ids].cpu().numpy(), 'dof_vel': data.joint_vel.torch[:, self.ids].cpu().numpy(),
                         'projected_gravity': data.projected_gravity_b.torch.cpu().numpy(), 'base_ang_vel': data.root_ang_vel_b.torch.cpu().numpy()}
@@ -192,6 +222,30 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             _, _, terminated, truncated, _ = self.env.step(torch.as_tensor(targets, device=self.device, dtype=torch.float32))
             state = self._state(raw, original)
             terms = reward_terms(torch, state)
+            if phase_gait:
+                stance, blend, run = (torch.as_tensor(x, device=self.device) for x in self.phase_target)
+                contact = state['contact_time'] > 0.
+                match = (contact == stance).float().mean(dim=1)
+                terms['phase_contact'] = 3. * blend.float() * (2. * match - 1.)
+                terms['run_flight'] = (8. if run_propulsion else 2.) * (blend * run).float() * (~stance.any(dim=1) & ~contact.any(dim=1))
+                if walk_rhythm:
+                    indices = self.rhythm_joints
+                    target = self.controller.reference()[:, indices] + self.controller.act_default[indices]
+                    actual = self.robot.data.joint_pos.torch[:, self.ids[indices]]
+                    error = (actual - torch.as_tensor(target, device=self.device)) ** 2
+                    terms['phase_contact'] *= 2.
+                    terms['rhythm_tracking'] = 2. * blend.float() * torch.exp(-12. * error.mean(dim=1))
+                terms['track_linear'] *= 1.7
+                terms['single_stance'] *= 1. - run.float()
+                if run_propulsion:
+                    phase = torch.as_tensor(self.phase_gait.phase, device=self.device, dtype=torch.float32)
+                    vz = .52 * torch.sin(4. * torch.pi * (phase - .16))
+                    terms['vertical_speed'] *= 1. - run.float()
+                    terms['run_push_off'] = (blend * run).float() * torch.exp(-4. * (state['velocity_z'] - vz) ** 2)
+            if slow_gait:
+                terms['slow_swing_timing'] = slow_swing_timing(
+                    torch, state['contact_time'], state['air_time'], self.previous_air, state['command_xy'][:, 0])
+                self.previous_air.copy_(state['air_time'])
             reward = sum(terms.values()) - 50. * terminated.float()
             self.previous = raw.detach().clone()
             dones = terminated | truncated
@@ -215,6 +269,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 self.policy.reset(done)
                 resample_delay(self.drive, ids)
                 self.previous[ids] = 0.
+                if slow_gait:
+                    self.previous_air[ids] = 0.
                 self._assign(done)
             for index, name in enumerate(SKILL_NAMES):
                 log[f'Skill/fail_{name}'] = torch.tensor(float(self.sampler.failure[index]))
@@ -287,10 +343,26 @@ def main():
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--output', required=True)
     parser.add_argument('--resume')
+    parser.add_argument('--slow-gait', action='store_true',
+                        help='Fine-tune on flat ground for longer slow-walking swing phases')
+    parser.add_argument('--phase-gait', action='store_true',
+                        help='Fine-tune a phase-conditioned walk and jog on flat ground')
+    parser.add_argument('--run-propulsion', action='store_true',
+                        help='Emphasize a physical toe-off and airborne running phase')
+    parser.add_argument('--walk-rhythm', action='store_true',
+                        help='Emphasize longer steps and lateral balance in walking-only training')
     add_launcher_args(parser)
     args = parser.parse_args()
     if (args.iterations is None) == (args.evaluate is None):
         parser.error('give exactly one of --iterations or --evaluate')
+    if args.walk_rhythm and (not args.phase_gait or args.run_propulsion):
+        parser.error('--walk-rhythm needs --phase-gait and a walking-only training run')
+    if args.run_propulsion and not args.phase_gait:
+        parser.error('--run-propulsion requires --phase-gait')
+    if args.slow_gait and args.phase_gait:
+        parser.error('choose one gait-training mode')
+    if (args.slow_gait or args.phase_gait) and not args.resume and args.evaluate is None:
+        parser.error('gait fine-tuning requires --resume')
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
     import green_locomotion.wbc_task as wbc_task
@@ -319,7 +391,7 @@ def main():
         'asset_cfg': SceneEntityCfg('robot', body_names='.*'), 'mass_distribution_params': (.9, 1.1), 'operation': 'scale'})
     cfg.events.com = EventTermCfg(func=mdp.randomize_rigid_body_com, mode='startup', params={
         'asset_cfg': SceneEntityCfg('robot', body_names='torso'), 'com_range': {'x': (-.03, .03), 'y': (-.03, .03), 'z': (-.03, .03)}})
-    apply_terrain_scene(cfg)
+    apply_terrain_scene(cfg, flat_only=args.slow_gait or args.phase_gait)
 
     @configclass
     class UnifiedPPOCfg(GreenPPOCfg):
@@ -342,7 +414,9 @@ def main():
             mean, std = (torch.as_tensor(item, device=env.device, dtype=torch.float32) for item in (raw_mean, raw_std))
             frozen = build_actor(graph, SCAN_POINTS).to(env.device).eval()
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
-            vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed, output / 'metrics.json', agent.num_steps_per_env)
+            vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed, output / 'metrics.json',
+                                    agent.num_steps_per_env, slow_gait=args.slow_gait, phase_gait=args.phase_gait,
+                                    run_propulsion=args.run_propulsion, walk_rhythm=args.walk_rhythm)
             runner = create_rsl_rl_runner(vec_env, agent, str(output))
             load_original_weights(runner.alg.actor, layers)
             if args.resume:
@@ -356,7 +430,9 @@ def main():
             write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, agent.num_steps_per_env)
             (output / 'training.json').write_text(json.dumps({'iterations': args.iterations, 'num_envs': args.num_envs, 'seed': args.seed,
                 'actor_obs': ACTOR_OBS, 'skills': list(SKILL_NAMES), 'skill_failure': vec_env.sampler.failure.tolist(),
-                'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40], 'resume': args.resume}, indent=1))
+                'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40],
+                'slow_gait': args.slow_gait, 'phase_gait': args.phase_gait, 'run_propulsion': args.run_propulsion,
+                'walk_rhythm': args.walk_rhythm, 'resume': args.resume}, indent=1))
         finally:
             env.close()
 

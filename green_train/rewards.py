@@ -16,6 +16,22 @@ def single_stance(xp, contact_time, air_time, command_xy):
     return phase * (command_xy.norm(dim=-1) > MOVING_COMMAND).to(phase.dtype)
 
 
+SLOW_SWING_TARGET_S = .48
+
+
+def slow_swing_timing(xp, contact_time, air_time, previous_air, forward_command):
+    """Reward sustained single stance and give feedback at each physical landing."""
+    in_contact = contact_time > 0.
+    single = in_contact.sum(dim=-1) == 1
+    duration = air_time.amax(dim=-1)
+    ratio = duration / SLOW_SWING_TARGET_S
+    hold = ratio.clamp(max=1.) - 3. * (ratio - 1.1).clamp(min=0., max=1.)
+    landed = in_contact & (previous_air >= .08)
+    error = (previous_air - SLOW_SWING_TARGET_S) / .13
+    landing_score = (landed * (2. * xp.exp(-.5 * error ** 2) - 1.)).sum(dim=-1)
+    return (1.2 * hold * single + 1.5 * landing_score) * (forward_command > .30)
+
+
 def swing_deficit(xp, clearance, contact_time, command_xy):
     """Squared shortfall of each swinging foot below the swing target, only while walking."""
     swinging = (contact_time <= 0.) & (command_xy.norm(dim=-1) > MOVING_COMMAND).unsqueeze(-1)

@@ -2,6 +2,7 @@ import os
 import unittest
 
 import numpy as np
+import pytest
 
 from green_locomotion.old_wbc import GreenWBC
 from green_train import policy, skills
@@ -83,3 +84,17 @@ class ControllerSplitTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_slow_swing_reward_prefers_supported_walking_and_a_later_landing():
+    torch = pytest.importorskip('torch')
+    from green_train.rewards import slow_swing_timing
+
+    contact = torch.tensor([[.48, 0.], [.18, 0.], [.4, .02], [.4, .02], [.4, .02]])
+    air = torch.tensor([[0., .48], [0., .18], [0., 0.], [0., 0.], [0., 0.]])
+    previous = torch.tensor([[0., .46], [0., .16], [0., .48], [0., .18], [0., .48]])
+    commands = torch.tensor([.50, .50, .50, .50, 0.])
+    reward = slow_swing_timing(torch, contact, air, previous, commands)
+    assert reward[0] > reward[1] > 0.
+    assert reward[2] > 0. > reward[3]
+    assert reward[4] == 0.
