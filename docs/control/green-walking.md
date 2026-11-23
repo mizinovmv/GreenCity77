@@ -17,7 +17,7 @@ not measured hardware ratings. Retune only with retained torque/contact evidence
 Articulation root starts .905m; fixed root→pelvis offset is (.006,.00005,.149122)m. Actual contacts are measured; IK includes this fixed joint. Finger action scale=.02, others=.25; all41 leader channels remain.
 
 Inspect tmux/PIDs/GPU first. Set GREEN_PHYSICS_HANDOFF, GREEN_CODE_ROOT and a new
-external GREEN_RUN_ROOT. In a unique remote tmux run `bash scripts/run_green_training.sh
+external GREEN_RUN_ROOT. In a unique remote tmux run `bash scripts/run_green_walk_fresh.sh
 train --num_envs 64 --max_iterations 5000 --seed 17 --visualizer none --device cuda:0
 --rl_library rsl_rl --kit_args=--/renderer/multiGpu/enabled=false`.
 The launcher saves source hashes, handoff, command, run.log and exit.status.
