@@ -1,13 +1,34 @@
 """Run randomized Green assignments with live physics in one coastal district."""
 import argparse
+from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 from secrets import randbits
 import time
 
-from .darsena_routes import Duty, FLEET_RANGE, assign
+from .darsena_routes import Duty, FLEET_RANGE, MIN_START_SPACING_M, assign
 from .darsena_sport import observe_balls, spawn_balls
+
+
+def attach_fleet_actor(policy, env, checkpoint):
+    """Use the trained actor with its flat-ground scan and native WBC joint mapping."""
+    import torch
+
+    weights = checkpoint.read_bytes()
+    actor = torch.jit.load(BytesIO(weights), map_location=env.device).eval()
+    robot = env.scene['robot']
+    pelvis = robot.body_names.index('pelvis_link')
+
+    def infer(observations):
+        proprioception = torch.as_tensor(observations, device=env.device)
+        # The collision deck is at z=0, so all 153 scan points have the same height.
+        height = (robot.data.body_link_pos_w.torch[:, pelvis, 2:3] - .9).clamp(-.5, .5)
+        return actor(torch.cat((proprioception, height.expand(-1, 153)), dim=1)).clamp(-10., 10.).cpu().numpy()
+
+    policy.controller.inference = infer
+    return sha256(weights).hexdigest()
 
 
 def reset_fleet(env, env_ids, starts):
@@ -36,7 +57,7 @@ def world_geometry(cfg, district, coast):
                                       spawn=sim.UsdFileCfg(usd_path=str(coast / 'surroundings.usda')))
 
 
-def run_episode(env, assignments, seconds, seed, view=None):
+def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -54,15 +75,27 @@ def run_episode(env, assignments, seconds, seed, view=None):
     feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
     env.reset(seed=seed)
     policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+    checkpoint_metadata = {}
+    if checkpoint is not None:
+        checkpoint_metadata = {'checkpoint': str(checkpoint),
+                               'checkpoint_sha256': attach_fleet_actor(policy, env, checkpoint)}
     guard_root(robot)
     pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
-    starts = [a.route.point(a.start_offset) for a in assignments]
-    if not np.allclose(pose[:, :2], starts, atol=1e-4):
+    starts = [a.start_xy for a in assignments]
+    if not np.allclose(pose[:, :2], starts, atol=1e-4, rtol=0.):
         raise RuntimeError('Robot indices do not match their assigned spawn locations')
+    first, second = np.triu_indices(len(starts), k=1)
+
+    def minimum_spacing(xy):
+        return float(np.linalg.norm(xy[first] - xy[second], axis=1).min())
+
+    start_gap = minimum_spacing(pose[:, :2])
+    if start_gap < MIN_START_SPACING_M:
+        raise RuntimeError(f'Closest spawned robots are {start_gap:.3f} m apart')
     dt = env.step_dt
     steps = round(seconds / dt)
     now = time.monotonic()
-    minimum_gap = float('inf')
+    minimum_gap = start_gap
     with torch.inference_mode(), observe_balls(env, assignments) as balls:
         for step in range(steps):
             if view:
@@ -78,9 +111,7 @@ def run_episode(env, assignments, seconds, seed, view=None):
             gravity = robot.data.projected_gravity_b.torch[:, 2].cpu().numpy()
             speeds = robot.data.root_lin_vel_w.torch[:, :2].norm(dim=-1).cpu().numpy()
             force = sensor.data.net_normal_forces_w_history.torch[:, :, feet].norm(dim=-1).amax(1).cpu().numpy()
-            distances = np.linalg.norm(pose[:, None, :2] - pose[None, :, :2], axis=2)
-            np.fill_diagonal(distances, np.inf)
-            minimum_gap = min(minimum_gap, float(distances.min()))
+            minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
             if (step+1) % 250 == 0:
@@ -97,8 +128,9 @@ def run_episode(env, assignments, seconds, seed, view=None):
     return dict(seed=seed, robots=robot.num_instances, joints_per_robot=robot.num_joints,
                 shared_world=True, physics_dt_s=env.cfg.sim.dt, control_dt_s=dt,
                 physics_steps=steps*env.cfg.decimation, sim_seconds=steps*dt, wall_seconds=elapsed,
-                minimum_robot_spacing_m=round(minimum_gap, 3), successful=sum(row['success'] for row in rows),
-                missions=rows)
+                minimum_start_spacing_m=round(start_gap, 3), minimum_robot_spacing_m=round(minimum_gap, 3),
+                successful=sum(row['success'] for row in rows),
+                missions=rows, **checkpoint_metadata)
 
 
 def main():
@@ -111,6 +143,7 @@ def main():
     parser.add_argument('--profile', choices=('fast', 'balanced', 'reference'), default='balanced')
     parser.add_argument('--coast', type=Path, help='Built Sirocco city pack')
     parser.add_argument('--record', action='store_true')
+    parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
@@ -118,6 +151,9 @@ def main():
         parser.error('--seconds must be between 1 and 120')
     if args.seed is not None and not 0 <= args.seed < 2**32:
         parser.error('--seed must be an unsigned 32-bit integer')
+    checkpoint = args.checkpoint.resolve() if args.checkpoint else None
+    if checkpoint is not None and not checkpoint.is_file():
+        parser.error('--checkpoint must be a file')
     coast = args.coast.resolve() if args.coast else None
     if coast and not (coast / 'surroundings.usda').is_file():
         parser.error('--coast must contain surroundings.usda')
@@ -142,7 +178,7 @@ def main():
     cfg.terminations.fall = None
     cfg.episode_length_s, cfg.seed = args.seconds + 2, seed
     cfg.events.reset.func = reset_fleet
-    cfg.events.reset.params = {'starts': [(*a.route.point(a.start_offset), a.route.heading) for a in assignments]}
+    cfg.events.reset.params = {'starts': [(*a.start_xy, a.route.heading) for a in assignments]}
     if args.record:
         from .darsena_camera import configure_video
         configure_video(cfg, args)
@@ -157,7 +193,7 @@ def main():
             if args.record or (coast and env.sim.has_gui):
                 from .darsena_camera import DarsenaCamera
                 view = DarsenaCamera(env, coast, args.seconds)
-            result = run_episode(env, assignments, args.seconds, seed, view)
+            result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)')
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')
