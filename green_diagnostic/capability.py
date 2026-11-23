@@ -139,6 +139,7 @@ def main():
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--residual', help='Exported residual policy applied over the frozen WBC')
     parser.add_argument('--terrain-residual', help='Exported height-map residual applied over the frozen WBC')
+    parser.add_argument('--unified-policy', type=Path, help='Use one exported whole-body actor for this case')
     parser.add_argument('--residual-gate', type=float, help='Angular-rate threshold that enables the residual')
     parser.add_argument('--enforce-bus-power', action='store_true', help='Apply the real-v1 power budget to drive torque')
     parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
@@ -147,6 +148,11 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.unified_policy:
+        if args.residual or args.terrain_residual or args.reference:
+            parser.error('--unified-policy runs without residuals or generated reference corrections')
+        if not args.unified_policy.is_file():
+            parser.error('--unified-policy must point to an exported checkpoint')
     case = all_cases()[args.case]
     from .run import diagnostic_kit_args
     args.kit_args = diagnostic_kit_args(1, args.kit_args)
@@ -204,12 +210,20 @@ def main():
             if args.residual:
                 from green_locomotion.residual import attach_residual
                 attach_residual(env, policy, args.residual, args.residual_gate)
-            if args.terrain_residual:
-                from green_locomotion.terrain_residual import attach_terrain_residual
+            if args.terrain_residual or args.unified_policy:
                 end = curb_end if curb_case else float('inf')
                 height = case.get('height', 0.) if case['group'] in ('curb', 'step') else 0.
-                attach_terrain_residual(env, policy, args.terrain_residual,
-                                        lambda x, y: height * ((x >= STEP_FRONT_X) & (x <= end)).float())
+
+                def ground_height(x, y):
+                    return height * ((x >= STEP_FRONT_X) & (x <= end)).float()
+
+                if args.unified_policy:
+                    from green_train.policy import attach_unified_actor
+                    report['unified_policy'] = str(args.unified_policy)
+                    report['unified_policy_sha256'] = attach_unified_actor(policy, env, args.unified_policy, ground_height)
+                else:
+                    from green_locomotion.terrain_residual import attach_terrain_residual
+                    attach_terrain_residual(env, policy, args.terrain_residual, ground_height)
             gait, whole_body = None, None
             if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop', 'pitch', 'roll'):
                 from green_locomotion.old_wbc import NATIVE_JOINT_MAP

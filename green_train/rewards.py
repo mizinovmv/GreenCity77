@@ -32,10 +32,10 @@ def slow_swing_timing(xp, contact_time, air_time, previous_air, forward_command)
     return (1.2 * hold * single + 1.5 * landing_score) * (forward_command > .30)
 
 
-def swing_deficit(xp, clearance, contact_time, command_xy):
+def swing_deficit(xp, clearance, contact_time, command_xy, target=SWING_HEIGHT_M):
     """Squared shortfall of each swinging foot below the swing target, only while walking."""
     swinging = (contact_time <= 0.) & (command_xy.norm(dim=-1) > MOVING_COMMAND).unsqueeze(-1)
-    shortfall = (SWING_HEIGHT_M - clearance).clamp(min=0.) * swinging
+    shortfall = (target - clearance).clamp(min=0.) * swinging
     return (shortfall ** 2).sum(dim=-1)
 
 
@@ -57,7 +57,8 @@ def reward_terms(xp, s):
             'track_joints': xp.exp(-2. * xp.mean((s['upper_joints'] - s['upper_targets']) ** 2, dim=-1)),
             'alive': .25 + 0. * linear,
             'single_stance': 1. * single_stance(xp, s['contact_time'], s['air_time'], s['command_xy']),
-            'swing_height': -20. * swing_deficit(xp, s['foot_clearance'], s['contact_time'], s['command_xy']),
+            'swing_height': -20. * swing_deficit(xp, s['foot_clearance'], s['contact_time'], s['command_xy'],
+                                                  s.get('swing_height_target', SWING_HEIGHT_M)),
             'vertical_speed': -.5 * s['velocity_z'] ** 2,
             'body_rock': -.05 * xp.sum(s['angular_xy'] ** 2, dim=-1),
             'action_rate': -.01 * xp.sum((s['action'] - s['previous_action']) ** 2, dim=-1),

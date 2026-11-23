@@ -27,6 +27,17 @@ def normalized_scan(sensor):
     return heights.nan_to_num(0., posinf=0., neginf=0.).clamp(-.5, .5)
 
 
+def relief_ahead(heights):
+    """Positive ground rise along the center row, 0.3 to 0.7 m ahead of the pelvis."""
+    import torch
+    center = SCAN_POINTS // 2
+    surface = heights[:, center:center + 1]
+    forward = heights[:, center + 3:center + 8]
+    forward = torch.where(torch.isfinite(forward), forward, surface)
+    rise = forward.amax(dim=1, keepdim=True) - surface
+    return rise.nan_to_num(0., posinf=0., neginf=0.).clamp(0., STEP_HEIGHTS_M[1])
+
+
 def height_above_ground(root_z, hit_z, origin_z):
     import torch
     return root_z - torch.where(torch.isfinite(hit_z), hit_z, origin_z)

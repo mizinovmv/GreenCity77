@@ -1,4 +1,7 @@
 """Start one trainable policy from the exact weights of the original Green network."""
+from hashlib import sha256
+from io import BytesIO
+
 import numpy as np
 
 HIDDEN_DIMS = (2048, 1024, 1024, 512, 256)
@@ -65,3 +68,26 @@ def build_actor(graph, extra_obs=0):
             return self.mlp(torch.cat((wbc, obs[..., WBC_OBS:]), dim=-1))
 
     return UnifiedActor()
+
+
+def attach_unified_actor(policy, env, checkpoint, ground_height):
+    """Drive Green's native joint interface with one exported actor and a terrain height scan."""
+    import torch
+    from isaaclab.utils.math import euler_xyz_from_quat
+    from .terrain import known_ground_scan, scan_grid
+
+    weights = checkpoint.read_bytes()
+    actor = torch.jit.load(BytesIO(weights), map_location=env.device).eval()
+    robot = env.scene['robot']
+    pelvis = robot.body_names.index('pelvis_link')
+    grid = scan_grid(env.device)
+
+    def infer(observations):
+        pose = robot.data.body_link_pose_w.torch[0, pelvis]
+        yaw = euler_xyz_from_quat(pose[None, 3:])[2][0]
+        scan = known_ground_scan(pose[:3], yaw, ground_height, grid).nan_to_num(0.)
+        inputs = torch.cat((torch.as_tensor(observations, device=env.device), scan), dim=1)
+        return actor(inputs).clamp(-10., 10.).cpu().numpy()
+
+    policy.controller.inference = infer
+    return sha256(weights).hexdigest()

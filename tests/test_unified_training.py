@@ -98,3 +98,16 @@ def test_slow_swing_reward_prefers_supported_walking_and_a_later_landing():
     assert reward[0] > reward[1] > 0.
     assert reward[2] > 0. > reward[3]
     assert reward[4] == 0.
+
+
+def test_terrain_clearance_accounts_for_real_rise_ahead():
+    torch = pytest.importorskip('torch')
+    from green_train.terrain import SCAN_POINTS, relief_ahead
+
+    middle = SCAN_POINTS // 2
+    heights = torch.zeros((4, SCAN_POINTS))
+    heights[0, middle + 5] = .15
+    heights[1, middle + 3:middle + 8] = -.1
+    heights[2, middle + 4] = float('nan')
+    heights[3, middle - 4] = .15
+    torch.testing.assert_close(relief_ahead(heights), torch.tensor([[.15], [0.], [0.], [0.]]))

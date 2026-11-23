@@ -12,12 +12,13 @@ from green_locomotion.phase_gait import AIRBORNE_APEX_PHASE, PhaseGait, RUN_SPEE
 
 from .policy import HIDDEN_DIMS, WBC_ACTIONS, WBC_OBS, build_actor, extract_mlp, widen_input
 from .metrics import SkillMetrics, foot_clearance, per_step, readiness
-from .rewards import MOVING_COMMAND, reward_terms, slow_swing_timing
+from .rewards import MOVING_COMMAND, SWING_HEIGHT_M, reward_terms, slow_swing_timing
 from .skills import SKILL_NAMES, SKILLS, AdaptiveSkillSampler, sample_commands
-from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan, stair_height
+from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan, relief_ahead, stair_height
 
 ACTOR_OBS = WBC_OBS + SCAN_POINTS
-PUSH_SPEED_M_S = .9
+PUSH_IMPULSE_NS = (20., 60.)
+PUSH_CONTROLS = 5
 ARM_JOINTS = (('shoulder_pitch', .8, 1.), ('elbow_pitch', .5, 1.), ('shoulder_roll', .3, -1.))
 STEPS_SKILL = SKILL_NAMES.index('steps')
 WALK_SKILL, STAND_SKILL = SKILL_NAMES.index('walk'), SKILL_NAMES.index('stand')
@@ -51,10 +52,8 @@ def arm_references(names, defaults, blend):
 def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24,
                   *, slow_gait=False, phase_gait=False, run_propulsion=False, walk_rhythm=False,
                   walk_pauses=False, run_airborne=False):
-    import isaaclab.envs.mdp as mdp
     import torch
     from green_locomotion.actuator_profile import resample_delay
-    from isaaclab.managers import SceneEntityCfg
     from rsl_rl.env import VecEnv
     from tensordict import TensorDict
 
@@ -70,6 +69,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             names = ['left_ankle_roll_link', 'right_ankle_roll_link']
             self.sensor_feet, self.feet = self.sensor.find_bodies(names, preserve_order=True)[0], self.robot.find_bodies(names, preserve_order=True)[0]
             self.wrists = [self.robot.body_names.index(n) for n in ('left_wrist_roll_link', 'right_wrist_roll_link')]
+            self.torso = self.robot.body_names.index('torso')
             self.upper = [i for i, n in enumerate(self.controller.joint_names) if any(k in n for k in ('shoulder', 'elbow'))]
             self.ids = torch.as_tensor(policy.joint_ids, device=self.device, dtype=torch.long)
             self.skill = np.zeros(self.num_envs, int)
@@ -80,6 +80,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             if walk_rhythm:
                 self.rhythm_joints = [self.controller.joint_names.index(name) for name in self.phase_gait.names]
             self.timer, self.push_timer = np.zeros(self.num_envs, int), np.zeros(self.num_envs, int)
+            self.push_until = np.full(self.num_envs, -1, dtype=int)
             self.previous = torch.zeros((self.num_envs, WBC_ACTIONS), device=self.device)
             self.previous_air = torch.zeros((self.num_envs, 2), device=self.device) if track_swing_timing else None
             self.defaults = self.controller.cfg['commands']['defaults']
@@ -182,19 +183,33 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             return TensorDict({'policy': actor, 'critic': torch.cat((actor, privileged), dim=1)}, batch_size=[self.num_envs])
 
         def _pushes(self):
+            expired = np.flatnonzero(self.push_until == self.controls)
+            self._push_force(expired, np.zeros((len(expired), 2)))
             self.push_timer -= 1
             ids = np.flatnonzero((self.push_timer <= 0) & np.array([SKILLS[s].push for s in self.skill]))
             if len(ids):
-                mdp.push_by_setting_velocity(self.env, torch.as_tensor(ids, device=self.device),
-                    {'x': (-PUSH_SPEED_M_S, PUSH_SPEED_M_S), 'y': (-PUSH_SPEED_M_S, PUSH_SPEED_M_S)}, SceneEntityCfg('robot'))
+                angle = self.rng.uniform(-np.pi, np.pi, len(ids))
+                direction = np.column_stack((np.cos(angle), np.sin(angle)))
+                impulse = self.rng.uniform(*PUSH_IMPULSE_NS, size=(len(ids), 1))
+                self._push_force(ids, direction * impulse / (PUSH_CONTROLS * self.env.step_dt))
+                self.push_until[ids] = self.controls + PUSH_CONTROLS
                 self.push_timer[ids] = self.rng.integers(150, 300, len(ids))
+
+        def _push_force(self, ids, xy):
+            if len(ids):
+                force = torch.zeros((len(ids), 1, 3), device=self.device)
+                force[:, 0, :2] = torch.as_tensor(xy, device=self.device)
+                self.robot.permanent_wrench_composer.set_forces_and_torques_index(forces=force,
+                    torques=torch.zeros_like(force), body_ids=[self.torso],
+                    env_ids=torch.as_tensor(ids, device=self.device), is_global=True)
 
         def _state(self, action, original):
             data, names = self.robot.data, self.controller.command_names
             commands = torch.as_tensor(self.controller.commands, device=self.device)
             pick = lambda name: commands[:, names.index(name)]
             roll, pitch = pick('roll'), pick('pitch')
-            hits = self.scanner.data.ray_hits_w.torch[:, SCAN_POINTS // 2, 2]
+            scan = self.scanner.data.ray_hits_w.torch
+            hits = scan[:, SCAN_POINTS // 2, 2]
             references = torch.as_tensor(self.controller.reference(), device=self.device)
             limits = self.drive.actuator_effort_limit
             velocity = self.drive.joint_vel if hasattr(self.drive, 'joint_vel') else data.joint_vel.torch[:, self.drive.joint_indices]
@@ -215,7 +230,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                         stumble=(force[..., :2].norm(dim=-1) > 2. * force[..., 2].abs().clamp(min=20.)).float().sum(1),
                         contact_time=self.sensor.data.current_contact_time.torch[:, self.sensor_feet],
                         air_time=self.sensor.data.current_air_time.torch[:, self.sensor_feet],
-                        foot_clearance=foot_clearance(torch, data.body_link_pos_w.torch[:, self.feet], self.scanner.data.ray_hits_w.torch),
+                        foot_clearance=foot_clearance(torch, data.body_link_pos_w.torch[:, self.feet], scan),
+                        swing_height_target=SWING_HEIGHT_M + .8 * relief_ahead(scan[..., 2]),
                         anchor_weight=anchor, original_action=original)
 
         def step(self, actions):
@@ -282,6 +298,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 self.sampler.update(self.skill[done], terminated[torch.as_tensor(done, device=self.device)].float().cpu().numpy())
                 ids = torch.as_tensor(done, device=self.device)
                 self.policy.reset(done)
+                self._push_force(done, np.zeros((len(done), 2)))
+                self.push_until[done] = -1
                 resample_delay(self.drive, ids)
                 self.previous[ids] = 0.
                 if track_swing_timing:
