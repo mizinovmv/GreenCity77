@@ -140,6 +140,7 @@ def main():
     parser.add_argument('--residual', help='Exported residual policy applied over the frozen WBC')
     parser.add_argument('--terrain-residual', help='Exported height-map residual applied over the frozen WBC')
     parser.add_argument('--residual-gate', type=float, help='Angular-rate threshold that enables the residual')
+    parser.add_argument('--enforce-bus-power', action='store_true', help='Apply the real-v1 power budget to drive torque')
     parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
     parser.add_argument('--reference', action='store_true', help='Feed coherent generated leg references')
     parser.add_argument('--urdf', default='/home/mmv/isaac_lab_arena/robot_assets/green/green_arena.urdf')
@@ -151,8 +152,11 @@ def main():
     args.kit_args = diagnostic_kit_args(1, args.kit_args)
     import green_locomotion.wbc_task as wbc_task
     real = args.profile == 'real-v1'
+    if args.enforce_bus_power and not real:
+        parser.error('--enforce-bus-power requires --profile real-v1')
     if real:
-        enable_profile(wbc_task, args.profile, load_sim_profile(args.sim_profile)['dt'])
+        enable_profile(wbc_task, args.profile, load_sim_profile(args.sim_profile)['dt'],
+                       limit_bus_power=args.enforce_bus_power)
     from green_locomotion.wbc_policy import NativeGreenWBC
     import torch
     import warp as wp
@@ -178,7 +182,8 @@ def main():
             spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
     report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'residual': args.residual, 'terrain_residual': args.terrain_residual, 'residual_gate': args.residual_gate, 'execution_error': None,
-              'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
+              'source': 'Isaac simulation, not hardware', 'bus_power_enforced': args.enforce_bus_power,
+              'verdict': 'FAIL', 'reasons': ['not_measured']}
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)
         original_step = env.sim.step
