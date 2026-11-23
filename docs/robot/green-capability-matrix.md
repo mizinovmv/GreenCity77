@@ -100,6 +100,22 @@ GREEN_CAPABILITY_ARGS="--reference --seed 211" GREEN_RUN_ROOT=<новый кат
 
 Режим с порогом улучшает боковые толчки, но ухудшает случаи вне обучения: ступень 6 см, отдельный толчок влево 60 Н·с и 10 кг на кисть в вытянутых руках. Поэтому он не включён в основной путь. Веса: `/home/mmv/isaac_lab_arena/issue59/train-4a5c08d/run/model/residual.pt`, проверка: `/home/mmv/isaac_lab_arena/issue59/final-gated-6593c55`.
 
+## Push recovery and wrist loads with a power budget
+
+The `real-v1` diagnostic can share the 2.4 kW budget across all joints doing positive work. With `--enforce-bus-power` the drive scales motoring torque before applying it. The measurements still use the applied torque and native joint velocities at each physics step. Use the angular-rate gate with the recovery actor for pushes. The wrist-load cases use the frozen controller and the extended-arm joint targets.
+
+```bash
+residual=/home/mmv/isaac_lab_arena/issue59/train-4a5c08d/run/model/residual.pt
+export GREEN_CAPABILITY_ARGS="--reference --seed 17 --enforce-bus-power --residual $residual --residual-gate 0.8"
+GREEN_RUN_ROOT=/path/to/new-push-run bash scripts/run_green_capability.sh real-v1 3 \
+  pushphase-{forward,back,left,right}-{20,40,60}-p{0..7}
+export GREEN_CAPABILITY_ARGS='--reference --seed 17 --enforce-bus-power'
+GREEN_RUN_ROOT=/path/to/new-load-run bash scripts/run_green_capability.sh real-v1 3 \
+  arms-forward-{1,3,5,10}kg-{stand,walk}
+```
+
+Repeat with seeds 211 and 307. Use `status`, `mechanical_power_w`, `torque_use`, `speed_use`, and the per-joint metrics to identify trials that finish within the drive limits. Thermal warnings remain useful for identifying loads that require a sustained-torque margin.
+
 ## Curb ascent and descent
 
 The curb cases use a 0.45 m/s walking command. Each run records loaded contacts for both feet on top of the platform and again after descending. At 1 ms resolution, `any_joint_torque_saturation_fraction` is the fraction of measured steps with at least one joint at 99% or more of its nominal limit. Mechanical power is the sum of positive joint powers. The curb acceptance limits are 1% of steps at the torque limit and 2.4 kW peak mechanical power.

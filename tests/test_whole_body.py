@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from green_locomotion.actuator_profile import clip_torque_speed, load_profile, rpm_limits
+from green_locomotion.actuator_profile import clip_bus_power, clip_torque_speed, load_profile, rpm_limits
 from green_locomotion.whole_body import WholeBodyCommand, attach_direct_targets
 
 
@@ -106,3 +106,10 @@ class ActuatorProfileTests(unittest.TestCase):
         velocity = np.array([5., 8., 10., 8.])
         clipped = clip_torque_speed(effort, velocity, 10., 10., .6, np)
         np.testing.assert_allclose(clipped, [10., 5., 0., -10.])
+
+    def test_bus_budget_is_shared_per_robot_across_motoring_joints(self):
+        effort = np.array([[10., -10., -10.], [2., -2., -10.]])
+        velocity = np.array([[4., -4., 2.], [4., -4., 2.]])
+        limited = clip_bus_power(effort, velocity, 40., np)
+        np.testing.assert_allclose(limited, [[5., -5., -10.], effort[1]])
+        np.testing.assert_allclose(np.clip(limited * velocity, 0., None).sum(axis=1), [40., 16.])

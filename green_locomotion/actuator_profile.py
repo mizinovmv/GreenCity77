@@ -34,7 +34,15 @@ def clip_torque_speed(effort, velocity, peak, no_load, full_torque_fraction, xp)
     return xp.minimum(xp.maximum(effort, -limit), limit)
 
 
-def enable_profile(wbc_task, name, dt=.001, delay_range_s=None):
+def clip_bus_power(effort, velocity, limit, xp):
+    """Share the drive power budget across joints doing positive work."""
+    power = effort * velocity
+    demand = xp.clip(power, 0., None).sum(axis=-1, keepdims=True)
+    scale = limit / xp.clip(demand, limit, None)
+    return xp.where(power > 0., effort * scale, effort)
+
+
+def enable_profile(wbc_task, name, dt=.001, delay_range_s=None, *, limit_bus_power=False):
     """Install a profile before the environment is built."""
     import torch
     import green_locomotion.wbc_dynamics as dynamics
@@ -47,6 +55,7 @@ def enable_profile(wbc_task, name, dt=.001, delay_range_s=None):
     delay = delay_steps(profile['action_delay_steps'], dt)
     random_delay = None if delay_range_s is None else tuple(round(value / dt) for value in delay_range_s)
     fraction = profile['full_torque_speed_fraction']
+    bus_limit = .9999 * profile['bus_power_limit_w']
 
     def compute(self, control_action, joint_pos, joint_vel):
         if not hasattr(self, 'delayed_targets'):
@@ -76,6 +85,8 @@ def enable_profile(wbc_task, name, dt=.001, delay_range_s=None):
                                     self.actuator_velocity_limit, fraction, torch)
         self.envelope_hits += (clipped != effort).float()[0]
         self.envelope_samples += 1
+        if limit_bus_power:
+            clipped = clip_bus_power(clipped, joint_vel, bus_limit, torch)
         self.applied_effort = clipped
         action.joint_efforts = clipped
         return action
