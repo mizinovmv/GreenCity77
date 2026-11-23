@@ -3,7 +3,7 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
-from pxr import UsdGeom
+from pxr import Sdf, Usd, UsdGeom
 
 
 TRAFFIC_MODELS = Path(__file__).with_name('green_city_77_traffic.usdz').resolve()
@@ -20,7 +20,12 @@ def street_traffic(asset):
             staged.replace(models)
 
     traffic = asset.xform('/Asset/Traffic')
-    traffic.GetReferences().AddReference(f'./{models.name}', '/Traffic')
+    # Kit cannot anchor ./ paths to the district until its anonymous layer is exported.
+    # The session opinion composes the same package while the district is being built.
+    references = traffic.GetReferences()
+    with Usd.EditContext(asset.stage, asset.stage.GetSessionLayer()):
+        references.SetReferences([Sdf.Reference(str(models), '/Traffic')])
+    references.SetReferences([Sdf.Reference(f'./{models.name}', '/Traffic')])
     for name, x, y, heading, collision in (
         ('Lagoon', -45.6, -4.15, 0, True),
         ('Oxblood', -23.4, 3.88, 180, True),

@@ -40,7 +40,10 @@ def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
 
     source = tmp_path/'recording'
     asset = Asset(source/'district.usda', (62., 22., .24), 'district', 0.)
+    # Kit can build the anonymous layer without the output directory in its search path.
+    asset.stage = Usd.Stage.Open(asset.stage.GetRootLayer())
     street_traffic(asset)
+    assert asset.stage.GetPrimAtPath('/Asset/Traffic/Shell').GetAttribute('userProperties:design_reference').Get()
     asset.save()
     relocated = source.rename(tmp_path/'relocated')
     stage = Usd.Stage.Open(str(relocated/'district.usda'))
@@ -49,10 +52,10 @@ def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
     transforms = UsdGeom.XformCache(Usd.TimeCode.Default())
     placements = (
         ('Lagoon', 'Xiaomi SU7', -45.6, -4.15, 1., True, (4.997, 1.40)),
-        ('Shell', 'BYD Seagull', -5.9, -4.15, 1., True, (3.78, 1.54)),
-        ('Oxblood', 'BYD Song Plus', -23.4, 3.88, -1., True, (4.775, 1.68)),
-        ('MarinaWagon', 'Zeekr 001', -30.35, 3.92, -1., False, (4.95, 1.55)),
-        ('MarketTruck', 'Wuling Rongguang', -51.21, -4.19, 1., False, (4.535, 1.87)),
+        ('Shell', 'Roewe Marvel X', -5.9, -4.15, 1., True, (4.741, 1.747)),
+        ('Oxblood', 'Haval H7', -23.4, 3.88, -1., True, (4.766, 1.766)),
+        ('MarinaWagon', 'Hongqi H7', -30.35, 3.92, -1., False, (5.090, 1.511)),
+        ('MarketTruck', 'Wuling Hongguang S', -51.21, -4.19, 1., False, (4.486, 1.932)),
     )
     for name, reference, x, y, forward, collision, (length, height) in placements:
         root = stage.GetPrimAtPath(f'/Asset/Traffic/{name}')
@@ -60,9 +63,18 @@ def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
         transform = transforms.GetLocalToWorldTransform(root)
         assert tuple(transform.ExtractTranslation()) == pytest.approx((x, y, 0.))
         assert tuple(transform.TransformDir(Gf.Vec3d.XAxis())) == pytest.approx((forward, 0., 0.))
-        meshes = [prim for prim in Usd.PrimRange(root) if prim.IsA(UsdGeom.Mesh)]
-        assert len(meshes) > 4
-        assert all(UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()[0] for mesh in meshes)
+        drawables = [p for p in Usd.PrimRange(root) if p.IsA(UsdGeom.Mesh) or p.IsA(UsdGeom.Subset)]
+        materials = {UsdShade.MaterialBindingAPI(p).ComputeBoundMaterial()[0] for p in drawables}
+        assert materials and all(materials)
+        shaders = [mat.ComputeSurfaceSource()[0] for mat in materials]
+        opacities = [s.GetInput('opacity').Get() for s in shaders if s.GetInput('opacity')]
+        assert any(value is not None and 0. < value < 1. for value in opacities)
+        images = {p.GetAttribute('inputs:file').Get().path for mat in materials
+                  for p in Usd.PrimRange(mat.GetPrim()) if p.HasAttribute('inputs:file')}
+        assert './textures/green_city_77_plate.png' in images
+        assert len(images) > 1
+        if name != 'Lagoon':
+            assert 'THL A29 Limited' in root.GetAttribute('userProperties:source_notice').Get()
         bounds = cache.ComputeWorldBound(root).ComputeAlignedBox()
         assert bounds.GetMin()[2] == pytest.approx(0., abs=.016)
         assert bounds.GetSize()[0] == pytest.approx(length, abs=.12)
@@ -77,6 +89,33 @@ def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
     su7 = stage.GetPrimAtPath('/Asset/Traffic/Lagoon')
     assert 's1657270997' in su7.GetAttribute('userProperties:source_credit').Get()
     assert su7.GetAttribute('userProperties:source_license').Get() == 'https://creativecommons.org/licenses/by/4.0/'
+
+
+def test_roewe_glass_has_no_overlapping_reverse_faces():
+    pytest.importorskip('pxr')
+    from itertools import accumulate
+    from pxr import Usd, UsdGeom, UsdShade
+    from green_city.assets.green_city_77_cars import TRAFFIC_MODELS
+
+    stage = Usd.Stage.Open(str(TRAFFIC_MODELS))
+    glass = set()
+    for prim in Usd.PrimRange(stage.GetPrimAtPath('/Traffic/Shell')):
+        if not prim.IsA(UsdGeom.Subset):
+            continue
+        material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+        opacity = material.ComputeSurfaceSource()[0].GetInput('opacity')
+        if not opacity or opacity.Get() is None or opacity.Get() >= 1.:
+            continue
+        mesh = UsdGeom.Mesh(prim.GetParent())
+        points = mesh.GetPointsAttr().Get()
+        indices = mesh.GetFaceVertexIndicesAttr().Get()
+        offsets = list(accumulate(mesh.GetFaceVertexCountsAttr().Get(), initial=0))
+        for face in UsdGeom.Subset(prim).GetIndicesAttr().Get():
+            corners = indices[offsets[face]:offsets[face+1]]
+            polygon = tuple(sorted(tuple(round(x, 5) for x in points[i]) for i in corners))
+            assert polygon not in glass
+            glass.add(polygon)
+    assert glass
 
 
 def test_head_finish_overrides_only_the_instanced_head_visuals():
