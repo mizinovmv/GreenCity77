@@ -1,7 +1,7 @@
 """Metre-scale assignments for Green in the shared Darsena district."""
 from dataclasses import dataclass, field
-from itertools import groupby
-from math import atan2, cos, hypot, isfinite, pi, sin
+from itertools import combinations, groupby
+from math import atan2, cos, dist, hypot, isfinite, pi, sin
 from random import Random
 
 X_MIN, X_MAX = -64., 3.
@@ -9,6 +9,7 @@ Y_MIN, Y_MAX = -13.45, 12.75
 ROAD_HALF_WIDTH = 2.55
 CROSSINGS = ((-37.5, 2.8), (-13.5, 4.1))  # x, time when the walk signal turns green
 FLEET_RANGE = (12, 20)
+MIN_START_SPACING_M = .8
 CONTACT_N = 5.
 CORRIDOR_M = .61
 GOAL_M = .57
@@ -64,6 +65,10 @@ class Assignment:
     speed: float
     start_offset: float
 
+    @property
+    def start_xy(self):
+        return self.route.point(self.start_offset)
+
 
 def assign(seed, count=None):
     rng = Random(seed)
@@ -87,6 +92,8 @@ def assign(seed, count=None):
         else:
             assignments.append(Assignment(route, route.opens_at + rng.uniform(.1, 1.0),
                                           rng.uniform(.43, .56), rng.uniform(-.27, .05)))
+    if any(dist(a.start_xy, b.start_xy) < MIN_START_SPACING_M for a, b in combinations(assignments, 2)):
+        raise ValueError(f'Darsena starts must be at least {MIN_START_SPACING_M} m apart')
     return assignments
 
 
@@ -102,7 +109,7 @@ class Duty:
     progress_m: float = 0.
 
     def __post_init__(self):
-        self.previous = self.assignment.route.point(self.assignment.start_offset)
+        self.previous = self.assignment.start_xy
 
     @property
     def complete(self):
