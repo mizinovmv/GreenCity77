@@ -2,6 +2,11 @@
 from dataclasses import dataclass, field
 
 
+def fallen_from_pose(base_z, gravity_z):
+    """Use the same Green fall threshold for scalar telemetry and batched physics."""
+    return (base_z < .55) | (gravity_z > -.6)
+
+
 @dataclass
 class GaitEpisode:
     start_x: float

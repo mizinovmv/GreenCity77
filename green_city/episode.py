@@ -7,7 +7,7 @@ EPISODE = dict(min_sidewalk_m=3., hold_s=1., timeout_s=40., corridor_half_width_
                ankle_height_m=.045, height_tolerance_m=.03, max_base_speed_m_s=2.5)
 
 
-def _on_top(row, layout, cfg):
+def feet_on_top(row, layout, cfg=EPISODE):
     """Return per-foot flags: above the top surface, inside its bounds and loaded."""
     top = layout['boxes'][layout['route']['top']]
     low_x, low_y, height = world_center(layout, [top[0], top[1], top[5]])
@@ -55,7 +55,7 @@ def evaluate_episode(meta, records, layout, cfg=EPISODE):
             if row['base_pos'][0] - start[0] < cfg['min_sidewalk_m']:
                 return fail('route_skipped')
             phases.append('curb')
-        feet = _on_top(row, layout, cfg)
+        feet = feet_on_top(row, layout, cfg)
         one_foot = one_foot or any(feet)
         if all(feet) and 'curb' in phases:
             if hold_started is None:
