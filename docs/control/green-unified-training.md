@@ -47,3 +47,5 @@ GREEN_RUN_ROOT=/path/to/new-curbs bash scripts/run_green_capability.sh real-v1 3
 ```
 
 Repeat the curb command with seeds 23 and 41. Each result records the actor hash, loaded contacts on both levels, torque saturation and peak mechanical power. Summarize all native results before scoring the policy against the baseline.
+
+For a checkpoint trained with two previous WBC observations, add `--unified-history 2`. The input order is the current 116-value WBC observation, the 153 height samples, and the two older observations from oldest to newest. A new episode starts with zeros in both history slots.

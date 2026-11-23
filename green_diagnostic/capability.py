@@ -140,6 +140,8 @@ def main():
     parser.add_argument('--residual', help='Exported residual policy applied over the frozen WBC')
     parser.add_argument('--terrain-residual', help='Exported height-map residual applied over the frozen WBC')
     parser.add_argument('--unified-policy', type=Path, help='Use one exported whole-body actor for this case')
+    parser.add_argument('--unified-history', type=int, choices=(0, 2), default=0,
+                        help='Number of previous WBC observations appended to the unified actor input')
     parser.add_argument('--residual-gate', type=float, help='Angular-rate threshold that enables the residual')
     parser.add_argument('--enforce-bus-power', action='store_true', help='Apply the real-v1 power budget to drive torque')
     parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
@@ -148,6 +150,8 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.unified_history and not args.unified_policy:
+        parser.error('--unified-history requires --unified-policy')
     if args.unified_policy:
         if args.residual or args.terrain_residual or args.reference:
             parser.error('--unified-policy runs without residuals or generated reference corrections')
@@ -220,7 +224,9 @@ def main():
                 if args.unified_policy:
                     from green_train.policy import attach_unified_actor
                     report['unified_policy'] = str(args.unified_policy)
-                    report['unified_policy_sha256'] = attach_unified_actor(policy, env, args.unified_policy, ground_height)
+                    report['unified_history_frames'] = args.unified_history
+                    report['unified_policy_sha256'] = attach_unified_actor(policy, env, args.unified_policy, ground_height,
+                                                                           history_frames=args.unified_history)
                 else:
                     from green_locomotion.terrain_residual import attach_terrain_residual
                     attach_terrain_residual(env, policy, args.terrain_residual, ground_height)
