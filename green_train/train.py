@@ -57,6 +57,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
     from rsl_rl.env import VecEnv
     from tensordict import TensorDict
 
+    track_swing_timing = slow_gait or walk_rhythm
+
     class UnifiedVecEnv(VecEnv):
         def __init__(self):
             self.env, self.policy, self.num_envs, self.device = env, policy, env.num_envs, env.device
@@ -77,7 +79,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 self.rhythm_joints = [self.controller.joint_names.index(name) for name in self.phase_gait.names]
             self.timer, self.push_timer = np.zeros(self.num_envs, int), np.zeros(self.num_envs, int)
             self.previous = torch.zeros((self.num_envs, WBC_ACTIONS), device=self.device)
-            self.previous_air = torch.zeros((self.num_envs, 2), device=self.device) if slow_gait else None
+            self.previous_air = torch.zeros((self.num_envs, 2), device=self.device) if track_swing_timing else None
             self.defaults = self.controller.cfg['commands']['defaults']
             legs = [any(key in name for key in LEG_JOINTS) for name in self.controller.joint_names]
             self.upper_weight = torch.as_tensor([0. if leg else 1. for leg in legs], device=self.device)
@@ -242,8 +244,9 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                     vz = .52 * torch.sin(4. * torch.pi * (phase - .16))
                     terms['vertical_speed'] *= 1. - run.float()
                     terms['run_push_off'] = (blend * run).float() * torch.exp(-4. * (state['velocity_z'] - vz) ** 2)
-            if slow_gait:
-                terms['slow_swing_timing'] = slow_swing_timing(
+            if track_swing_timing:
+                timing_weight = 3. if walk_rhythm else 1.
+                terms['slow_swing_timing'] = timing_weight * slow_swing_timing(
                     torch, state['contact_time'], state['air_time'], self.previous_air, state['command_xy'][:, 0])
                 self.previous_air.copy_(state['air_time'])
             reward = sum(terms.values()) - 50. * terminated.float()
@@ -269,7 +272,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 self.policy.reset(done)
                 resample_delay(self.drive, ids)
                 self.previous[ids] = 0.
-                if slow_gait:
+                if track_swing_timing:
                     self.previous_air[ids] = 0.
                 self._assign(done)
             for index, name in enumerate(SKILL_NAMES):
