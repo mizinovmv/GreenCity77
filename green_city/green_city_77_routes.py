@@ -148,6 +148,19 @@ class Duty:
         speed = max(.28, min(task.speed, approach)) * max(.28, cos(error))
         return speed, max(-.45, min(.45, 1.8*error))
 
+    def lateral_command(self, t, xy, velocity, yaw):
+        """Counter cross-track drift during approach and supported stops."""
+        task = self.assignment
+        if self.failure or t < task.depart_at:
+            return 0.
+        _, lateral = task.route.coordinates(xy)
+        heading = task.route.heading
+        lateral_speed = velocity[1] * cos(heading) - velocity[0] * sin(heading)
+        # Ignore ordinary side-to-side sway around the lane center.
+        error = lateral - max(-.08, min(.08, lateral))
+        correction = -1.15 * error - .38 * lateral_speed
+        return max(-.22, min(.22, correction)) * cos(yaw - heading)
+
     def observe(self, t, dt, xy, gravity_z, height, feet_n, speed):
         if self.failure:
             return

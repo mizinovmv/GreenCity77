@@ -1,4 +1,4 @@
-# green_city_77_ cinematic capture
+# green_city_77 cinematic capture
 
 Use the pinned Isaac Lab and Isaac Sim runtime on mlrig. Run each command in a dedicated tmux session with its own output directory. The launchers save `command.txt`, `run.log`, `runtime-revisions.txt` and `exit.status` in that directory.
 
@@ -19,12 +19,12 @@ From the repository on mlrig, substitute a new directory for each run. The CPU p
 ```bash
 export GREEN_RENDER_GPU=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1
 coast=/home/mmv/isaac_lab_arena/green_city_77_.7npsjcY2/coast
-walk_actor=/home/mmv/isaac_lab_arena/green-city-77-release.y6fdOWg5/rhythm-training/model/unified.pt
+walk_actor=/home/mmv/isaac_lab_arena/green-city-77-release.y6fdOWg5/natural-training/model/unified.pt
 bash scripts/run_green_city_77_.sh /path/to/new-run \
-  --seed 17 --robots 20 --seconds 27 --profile balanced \
+  --seed 17 --robots 20 --seconds 36 --profile balanced \
   --coast "$coast" \
   --checkpoint /home/mmv/isaac_lab_arena/issue94/pilot-1/model/unified.pt \
-  --phase-checkpoint "$walk_actor" --walk-rhythm \
+  --phase-checkpoint "$walk_actor" --walk-rhythm --lane-feedback --conversation \
   --record-poses
 ```
 
@@ -32,7 +32,9 @@ bash scripts/run_green_city_77_.sh /path/to/new-run \
 
 The trained policy receives reciprocal shoulder references derived from the measured separation of the ankles in the robot's forward direction. The references are limited and filtered, while PhysX and the native joint drives produce the motion. Each assignment also reports contact-based cadence, whether landings alternate, double support, ankle lift, and the measured shoulder response within a steady walking interval. The human cadence estimate uses the study's dimensionless slow-walking fit and an assumed 0.90 m leg length. [Slow-walking biomechanics study](https://pmc.ncbi.nlm.nih.gov/articles/PMC6889403/)
 
-For the walking actor, resume a unified training checkpoint with `--phase-gait --walk-rhythm`. This mode trains with hip and knee references, reciprocal stance timing and a longer swing reward on flat ground. Rerun the two fleet sizes using `--seed 17 --robots 20` and `--seed 43 --robots 12` to check a new checkpoint before recording. The earlier walking checkpoint at `/home/mmv/isaac_lab_arena/green-walk-run.vANzNuq4/rhythm-training/model/unified.pt` passed both fleet sizes. The trailer checkpoint passed seed 17 and scored 11/12 on seed 43, where a quay patrol left its lane during a stop.
+The walking checkpoint above passed both seed 17 with 20 robots and seed 43 with 12. Use `--lane-feedback` to supply a bounded lateral velocity reference from the measured cross-track error and speed. The route still requires a supported stop and the original lane boundaries.
+
+The walking fine-tune resumed `rhythm-training/model/final.pt` in the same run folder for 40 iterations with 512 environments and seed 147. Use `--phase-gait --walk-rhythm --walk-pauses` on `scripts/run_green_training.sh`. The three options use a longer swing reward, reciprocal stance timing, and occasional stops between walking commands. The two fleet seeds test the exported actor across the two population sizes.
 
 To fine-tune a candidate timing policy, resume a unified training checkpoint with `scripts/run_green_training.sh --iterations N --resume /path/to/final.pt --slow-gait`. This mode uses flat terrain and walking commands of 0.40–0.65 m/s. The 0.48 s swing target is a tuning assumption informed by slow human walking. Validate the exported actor on the full fleet before adopting it.
 
@@ -43,6 +45,12 @@ Resume unified training with `--phase-gait` for alternating contact timing on fl
 Use `--phase-checkpoint /path/to/walk/unified.pt` with the fleet launcher. The default is walking-only. Use `--runners 2` to evaluate one candidate runner at a crosswalk and one on a continuous market lane. The supported maximum is three. Pass `--run-checkpoint /path/to/run/unified.pt` for the runner trained with the propulsion option. The original `--checkpoint` still drives the football players in mixed runs. A walking checkpoint trained with `--phase-gait --walk-rhythm` needs `--walk-rhythm` on the fleet launcher and a separate checkpoint for any runners. This mode increases the forward reach and adds lateral transfer through the torso reference.
 
 A run needs measured forward speed and alternating landings. Aerial running also needs two airborne phases of at least 24 ms each, sampled at the physics rate. Grounded running needs short double support and repeated spring-like stances, measured as a mid-stance dip in the whole-body center of mass together with a vertical load peak. The checkpoint still requires a supported stop and the red-light, lane, and no-fall checks remain in force. The gait report includes the cadence, observed distance per step, and a speed-matched human cadence estimate for comparison. [Walking and running motor patterns](https://journals.physiology.org/doi/10.1152/jn.00081.2006) · [Biped gait and leg compliance](https://pmc.ncbi.nlm.nih.gov/articles/PMC11463684/)
+
+An experimental extended aerial schedule is available as `--run-airborne` in propulsion training and in the fleet launcher with its matching `--run-checkpoint`. It shortens the stance reference and increases the push-off and flight rewards during training. The same contact and route checks apply.
+
+## Market conversation
+
+Add `--conversation --seconds 36` to hold a pair of walking market pedestrians at an intermediate checkpoint. Their head, shoulder and elbow references produce alternating conversational gestures through the whole-body controller. The controller uses the arrival pose to correct forward drift, and lane feedback continues during the hold when enabled. Both turns require measured shoulder and elbow movement while the speaker stays supported and nearly stationary. The original final checkpoints remain required.
 
 ## Render and check the cut
 
@@ -55,8 +63,10 @@ bash scripts/render_green_city_77_.sh /path/to/new-run /path/to/new-reel \
   --scene /path/to/new-preview/pose-replay.usdc --gpu 1 --dlss performance --benchmark
 ```
 
-The ordered cut is district dolly, crosswalk, market check-in, football strike and goal, sunset quay patrol, twilight marina and combined wide. The camera planner finds actors and event times from the mission report. The 63-second cut revisits overlapping intervals from different viewpoints at the original speed. Kit interpolates the native observations at each requested timestamp. The renderer applies the planned camera pose and focus before capturing that frame. All pose transforms live in a passive USD replay, and the shot cameras and existing light presets are applied for rendering. [OpenUSD time sampling](https://openusd.org/release/api/usd_geom_page_front.html)
+The ordered cut is district dolly, crosswalk, market check-in, football strike and goal, sunset quay patrol, twilight marina and combined wide. Add `--head-closeup` to include the four-second twilight visor shot or use `--shot 08-head` to render that shot alone. Its camera follows the market pedestrian's observed neck pose. The default 63-second cut revisits overlapping intervals from different viewpoints at the original speed. Kit interpolates the native observations at each requested timestamp. The renderer applies the planned camera pose and focus before capturing that frame. All pose transforms live in a passive USD replay, and the shot cameras and existing light presets are applied for rendering. [OpenUSD time sampling](https://openusd.org/release/api/usd_geom_page_front.html)
 
 The headless RTX product supplies 2560×1440 frames directly to FFmpeg. The encoder applies a light color grade. The launcher checks the resulting H.264 stream for 16:9, 30 fps, duration and frame count. The renderer writes `green_city_77_.mp4`. The output also includes seven stills, `ffprobe.json` and `cinematic.json` with the source and video hashes and the source/reel time of each shot. [NVIDIA Replicator capture API](https://docs.omniverse.nvidia.com/kit/docs/omni_replicator/1.12.16/source/extensions/omni.replicator.core/docs/API.html)
+
+Render with `--head-closeup`, then run `python3 scripts/finish_green_city_77_trailer.py /path/to/new-reel /path/to/new-trailer` to edit the reel into the 40-second trailer and generate the original stereo score and cover. When the take has a verified conversation, the editor synthesizes the two lines and subtitles at their recorded turn times. The dialogue export uses FFmpeg with `libflite` and `drawtext` support.
 
 `--benchmark` times 60 consecutive source timestamps per shot in each DLSS mode, using the render product before readback and encoding. The metrics also include the time taken to capture and pass the shot to FFmpeg. A real-time factor of 1 means one second of source footage per elapsed second. The 30 fps file playback rate is fixed regardless of production throughput. [NVIDIA DLSS settings](https://docs.omniverse.nvidia.com/materials-and-rendering/latest/rtx-renderer_rt.html)

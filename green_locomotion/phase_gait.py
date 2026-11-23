@@ -5,6 +5,9 @@ import numpy as np
 
 WALK_COMMAND = (.55, .95)
 RUN_SPEED = 1.80
+AIRBORNE_STANCE = .38
+AIRBORNE_APEX_PHASE = .21
+AIRBORNE_HEIGHT_M = .042
 HIP_KNEE = ('hip_pitch_joint', 'knee_crank_joint')
 
 
@@ -16,10 +19,11 @@ def human_step_period(speed):
 class PhaseGait:
     """Command joint references and an alternating contact schedule per robot."""
 
-    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False):
+    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False, airborne=False):
         self.dt = dt
         self.propulsion = propulsion
         self.walk_rhythm = walk_rhythm
+        self.airborne = airborne
         self.root_height = controller.commands[:, controller.command_names.index('root_height')].copy() if propulsion else None
         self.phase = np.zeros(controller.num_envs)
         self.blend = np.zeros_like(self.phase)
@@ -45,7 +49,8 @@ class PhaseGait:
         period = 2. * step_s * (1. - run) + .73 * run
         self.phase = (self.phase + self.dt / period * moving) % 1.
         phase = (self.phase[:, None] + [0., .5]) % 1.
-        duty = (.64 - .22 * run)[:, None]
+        run_stance = AIRBORNE_STANCE if self.airborne else .42
+        duty = (.64 * (1. - run) + run_stance * run)[:, None]
         swing = phase >= duty
         # Ease the knee upward through swing and smoothly straighten for landing.
         u = np.clip((phase - duty) / (1. - duty), 0., 1.)
@@ -72,5 +77,6 @@ class PhaseGait:
             refs['roll'] = -.065 * self.blend * (~running) * np.sin(2. * np.pi * (self.phase - .065))
         if self.propulsion:
             refs.update(zip(self.ankles, (self.ankle_neutral + cranks).T))
-            refs['root_height'] = self.root_height - .033 * self.blend * run * np.cos(4. * np.pi * (self.phase - .16))
+            amplitude, phase_offset = (AIRBORNE_HEIGHT_M, AIRBORNE_APEX_PHASE) if self.airborne else (.033, .16)
+            refs['root_height'] = self.root_height - amplitude * self.blend * run * np.cos(4. * np.pi * (self.phase - phase_offset))
         return refs, ~swing, self.blend.copy(), run

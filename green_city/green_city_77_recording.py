@@ -52,6 +52,10 @@ class RecordedTake:
             raise ValueError('The cinematic needs a successful shared-world fleet result')
         if not self.report.get('checkpoint_sha256'):
             raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
+        dialogue = self.report.get('conversation')
+        if dialogue is not None and not (dialogue['success'] and len(dialogue['turns']) == 2
+                                         and all(turn['success'] for turn in dialogue['turns'])):
+            raise ValueError('The cinematic needs both verified conversation turns')
         if any(m.get('requested_gait') == 'run' for m in missions):
             if not self.report.get('phase_checkpoint_sha256') or any(
                     not m.get('running', {}).get('running_verified')
