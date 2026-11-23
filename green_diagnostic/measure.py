@@ -37,6 +37,7 @@ class JointMeter:
         self.torque_sq, self.absolute_energy = np.zeros(count), np.zeros(count)
         self.positive_energy = np.zeros(count)
         self.torque_saturated = np.zeros(count, dtype=np.int64)
+        self.torque_saturated_steps = 0
         self.speed_saturated = np.zeros(count, dtype=np.int64)
         self.total_power, self.samples = [], 0
 
@@ -48,7 +49,9 @@ class JointMeter:
         self.torque_sq += torque ** 2
         self.positive_energy += np.maximum(power, 0.) * self.dt
         self.absolute_energy += np.abs(power) * self.dt
-        self.torque_saturated += np.abs(torque) >= .99 * self.effort_limits
+        at_limit = np.abs(torque) >= .99 * self.effort_limits
+        self.torque_saturated += at_limit
+        self.torque_saturated_steps += int(at_limit.any())
         self.speed_saturated += np.abs(speed) >= .99 * self.speed_limits
         self.total_power.append(float(np.maximum(power, 0.).sum()))
         self.samples += 1
@@ -69,6 +72,7 @@ class JointMeter:
         energy = float(self.positive_energy.sum())
         return {'mechanical_power_w': {**stats(power), 'mean': float(power.mean())},
                 'positive_mechanical_energy_j': energy,
+                'any_joint_torque_saturation_fraction': self.torque_saturated_steps / self.samples,
                 'cost_of_transport': energy / (weight * distance) if distance > .1 else None,
                 'bus_current_lower_bound_a': {'mean': float(power.mean()) / BUS_VOLTAGE,
                                               'peak': float(power.max()) / BUS_VOLTAGE},

@@ -21,6 +21,7 @@ LEG_LINK_M, KNEE_DEFAULT = .42, .299
 ARM_FORWARD_PITCH = -1.4
 STEP_FRONT_X = 1.5
 CURB_LENGTH_M = 2.5
+CURB_WIDTH_M = 8.
 JOINT_GROUPS = ('shoulder_pitch', 'shoulder_roll', 'shoulder_yaw', 'elbow_pitch', 'elbow_yaw',
                 'wrist_pitch', 'wrist_roll', 'torso_yaw', 'neck_yaw', 'neck_pitch')
 
@@ -84,8 +85,15 @@ def extended_catalog():
 
 def curb_catalog():
     """Step up onto and down from a platform, for #57."""
-    return {f'curb-{cm}cm': dict(group='curb', vx=0., vy=0., wz=0., controls=900, channel='curb', vx_cmd=.5, height=cm / 100)
+    return {f'curb-{cm}cm': dict(group='curb', vx=0., vy=0., wz=0., controls=900, channel='curb', vx_cmd=.45, height=cm / 100)
             for cm in (5, 10, 15)}
+
+
+def curb_foot_contacts(positions, loads, height, start, end):
+    """Identify loaded ankle links within the bounds of the upper or lower surface."""
+    x, y, z = positions.T
+    return ((x >= start) & (x <= end) & (np.abs(y) <= CURB_WIDTH_M / 2) &
+            (np.abs(z - height - .045) <= .03) & (loads >= 20.))
 
 
 def all_cases():
@@ -155,11 +163,13 @@ def main():
     total = WARMUP_CONTROLS + case['controls']
     cfg.episode_length_s = total * .02 + 2
     cfg.seed = args.seed
-    if case['group'] == 'curb':
+    curb_case = case['group'] == 'curb'
+    curb_end = STEP_FRONT_X + CURB_LENGTH_M
+    if curb_case:
         import isaaclab.sim as sim
         from isaaclab.assets import AssetBaseCfg
         cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
-            spawn=sim.CuboidCfg(size=(CURB_LENGTH_M, 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
+            spawn=sim.CuboidCfg(size=(CURB_LENGTH_M, CURB_WIDTH_M, case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + CURB_LENGTH_M / 2, 0., case['height'] / 2)))
     if case['group'] == 'step':
         import isaaclab.sim as sim
@@ -191,7 +201,7 @@ def main():
                 attach_residual(env, policy, args.residual, args.residual_gate)
             if args.terrain_residual:
                 from green_locomotion.terrain_residual import attach_terrain_residual
-                end = STEP_FRONT_X + CURB_LENGTH_M if case['group'] == 'curb' else float('inf')
+                end = curb_end if curb_case else float('inf')
                 height = case.get('height', 0.) if case['group'] in ('curb', 'step') else 0.
                 attach_terrain_residual(env, policy, args.terrain_residual,
                                         lambda x, y: height * ((x >= STEP_FRONT_X) & (x <= end)).float())
@@ -256,9 +266,13 @@ def main():
                 direct_goals = {n: v for n, v in targets.items() if n in policy.native_names}
             torso = robot.body_names.index('torso')
             sensor = env.scene.sensors['contact_forces']
-            feet, _ = sensor.find_bodies(['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True)
+            ankle_names = ['left_ankle_roll_link', 'right_ankle_roll_link']
+            feet, _ = sensor.find_bodies(ankle_names, preserve_order=True)
+            if curb_case:
+                ankles, _ = robot.find_bodies(ankle_names, preserve_order=True)
+                top_contacts, down_contacts = np.zeros(2, dtype=bool), np.zeros(2, dtype=bool)
             contacts, trace, row, reference_z = [], [], None, None
-            status = 'completed'
+            status = 'timeout' if curb_case else 'completed'
 
             def apply_force(vector):
                 forces = torch.tensor([[vector]], device=env.device, dtype=torch.float32)
@@ -322,9 +336,15 @@ def main():
                     if row['fallen']:
                         status = 'fall'
                         break
-                    if case['channel'] == 'curb' and row['displacement_m'] >= STEP_FRONT_X + CURB_LENGTH_M + 1.5:
-                        status = 'crossed'
-                        break
+                    if curb_case and active >= 0:
+                        positions = robot.data.body_link_pos_w.torch[0, ankles].cpu().numpy()
+                        loads = history[0].cpu().numpy()
+                        top_contacts |= curb_foot_contacts(positions, loads, case['height'], STEP_FRONT_X + .15, curb_end - .15)
+                        if top_contacts.all():
+                            down_contacts |= curb_foot_contacts(positions, loads, 0., curb_end + .15, float('inf'))
+                        if row['displacement_m'] >= curb_end + 1.5 and down_contacts.all():
+                            status = 'crossed'
+                            break
                     if case['channel'] == 'step' and row['displacement_m'] >= STEP_FRONT_X + 3.:
                         status = 'crossed'
                         break
@@ -359,6 +379,9 @@ def main():
             completed = status in ('completed', 'crossed')
             label, reasons = verdict(completed, status == 'fall', tracking, max(use_torque.values()), max(use_speed.values()),
                                      float(hits.max()), max(thermal.values()), summary['mechanical_power_w']['max'])
+            if curb_case:
+                report['curb_contacts'] = {'top': top_contacts.tolist(), 'down': down_contacts.tolist()}
+                report['command_speed_m_s'] = case['vx_cmd']
             report.update(reference_ik_error_m=None if gait is None else gait.max_ik_error, verdict=label, reasons=reasons, status=status, controls=step + 1, mass_kg=mass, tracking=tracking,
                           max_tilt_rad=row['max_tilt_rad'], min_height_m=row['min_height_m'],
                           torque_use=max(use_torque.values()), torque_joint=max(use_torque, key=use_torque.get),
@@ -367,6 +390,7 @@ def main():
                           envelope_fraction=float(hits.max()), envelope_joint=names[int(hits.argmax())],
                           contact_peak_body_weights=stats(np.concatenate(contacts) / weight),
                           mechanical_power_w=summary['mechanical_power_w'], bus_current_lower_bound_a=summary['bus_current_lower_bound_a'],
+                          any_joint_torque_saturation_fraction=summary['any_joint_torque_saturation_fraction'],
                           cost_of_transport=summary['cost_of_transport'], joints=joints)
         except Exception as error:
             report['execution_error'] = repr(error)
