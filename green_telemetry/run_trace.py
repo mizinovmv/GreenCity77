@@ -8,7 +8,7 @@ from pathlib import Path
 
 from green_city.assets.pack import write_city_assets
 from green_city.curb import (APPROACH_M, APPROACH_SPEED_M_S, CurbApproach, attach_curb_actor,
-                             curb_start, foot_box_vertices, guard_root_writes)
+                             curb_ground, curb_start, foot_box_vertices, guard_root_writes)
 from green_city.episode import EPISODE, evaluate_episode
 from green_city.street_slice import ASSETS_PATH, LAYOUT_PATH, PROFILES, apply_city_scene, load_layout
 from green_telemetry.contract import SCHEMA, TraceRecorder, read_trace, validate_trace, write_trace
@@ -107,19 +107,24 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--profile', choices=PROFILES, default='detailed')
     parser.add_argument('--seed', type=int, default=17)
-    parser.add_argument('--curb-policy', type=Path, help='Evaluate the city curb with a trained unified.pt export')
+    controller = parser.add_mutually_exclusive_group()
+    controller.add_argument('--curb-policy', type=Path, help='Evaluate the city curb with a trained unified.pt export')
+    controller.add_argument('--curb-residual', type=Path, help='Evaluate the city curb with a trained terrain residual')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
-    if args.curb_policy:
-        args.curb_policy = args.curb_policy.resolve()
+    checkpoint = args.curb_policy or args.curb_residual
+    if checkpoint is not None:
+        checkpoint = checkpoint.resolve()
+        if not checkpoint.is_file():
+            parser.error('The curb checkpoint must be a file')
     if args.profile != 'detailed':
         parser.error('Contract v1 needs 1 ms physics, use the detailed profile')
     from green_diagnostic.run import diagnostic_kit_args
     args.kit_args = diagnostic_kit_args(1, args.kit_args)
     layout = load_layout()
     limit = LIMIT
-    if args.curb_policy:
+    if checkpoint is not None:
         layout = curb_start(layout)
         limit = round(EPISODE['timeout_s'] / .02) + 2
     profile = layout['profiles'][args.profile]
@@ -147,10 +152,15 @@ def main():
             env.reset(env_ids=ids, seed=args.seed)
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             curb = None
-            if args.curb_policy:
+            if checkpoint is not None:
                 from green_arena.inputs import PINS, USD, load_inputs
                 curb = CurbApproach(layout, foot_box_vertices(load_inputs()))
-                checkpoint_sha = attach_curb_actor(policy, env, args.curb_policy, layout)
+                if args.curb_residual:
+                    from green_locomotion.terrain_residual import attach_terrain_residual
+                    attach_terrain_residual(env, policy, checkpoint, curb_ground(layout, missing=0.))
+                    checkpoint_sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+                else:
+                    checkpoint_sha = attach_curb_actor(policy, env, checkpoint, layout)
                 attach_sensor_noise(policy, actuator_profile, args.seed)
                 if robot.is_fixed_base or cfg.sim.gravity[2] >= 0.:
                     raise ValueError('The curb requires a free base and active gravity')
@@ -245,7 +255,8 @@ def main():
             metadata = {}
             if curb is not None:
                 components['robot'] = f'green-usd:{PINS[str(USD)]}'
-                components['controller'] = f'green-unified:{checkpoint_sha}'
+                label = 'green-wbc+terrain-residual' if args.curb_residual else 'green-unified'
+                components['controller'] = f'{label}:{checkpoint_sha}'
                 episode_id = f'city-curb-s{args.seed}'
                 metadata.update(external_support=False, base_writes_after_init=0, city_start_xy=layout['start_xy'])
             meta, rows = recorder.finish(dict(episode_id=episode_id, env_id=0, seed=args.seed, joints=names, components=components,
@@ -261,7 +272,7 @@ def main():
             if curb is not None:
                 verdict = evaluate_episode(loaded_meta, loaded, layout)
                 approach = [row for row in loaded if row['task_phase'] != 'after_fall']
-                report['curb'] = dict(checkpoint=str(args.curb_policy), checkpoint_sha256=checkpoint_sha,
+                report['curb'] = dict(checkpoint=str(checkpoint), checkpoint_sha256=checkpoint_sha,
                                       start_xy=layout['start_xy'], approach_m=APPROACH_M,
                                       commanded_speed_m_s=APPROACH_SPEED_M_S, final_base_pos_m=approach[-1]['base_pos'],
                                       max_base_x_m=max(row['base_pos'][0] for row in approach), **curb.metrics(), **verdict)
