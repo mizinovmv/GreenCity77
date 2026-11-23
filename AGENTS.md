@@ -25,6 +25,6 @@
 ## Работа с задачами
 
 - Навыки `super-board` и профили ролей находятся в `mizinovmv/mmv-team`. Не копируй их в этот репозиторий. Роль исполнителя задаёт поле `Specialty`.
-- Настройки доски лежат в `.claude/super-board/configs/isaac-arena.json`, формат карточек описан в [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+- Настройки доски лежат в `configs/super-board/isaac-arena.json`, формат карточек описан в [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 - Делай небольшие PR и сливай их после проверки текущего коммита и ревью.
 - Не добавляй в Git секреты, меши робота, веса моделей и результаты симуляции.
