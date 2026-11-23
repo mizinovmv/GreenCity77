@@ -42,7 +42,16 @@ def stage_lights(stage, coast, preset):
     sun = UsdLux.DistantLight.Get(stage, '/World/Sun')
     sun.GetOrderedXformOps()[0].Set((-67., -17., -21.))
     sun.GetIntensityAttr().Set(2600. if preset == 'sunset' else 455.)
-    UsdLux.DomeLight.Get(stage, '/World/Sky').GetIntensityAttr().Set(960. if preset == 'sunset' else 830.)
+    UsdLux.DomeLight.Get(stage, '/World/Sky').GetIntensityAttr().Set(1280. if preset == 'sunset' else 950.)
+    # Broad skylight opens the street-facing flanks in shade. The panorama and
+    # waterfront supply the reflections across the paint and curved windshields.
+    bounce = UsdLux.DistantLight.Define(stage, '/World/green_city_77_lights/StreetFill')
+    bounce.CreateAngleAttr(42.)
+    bounce.CreateColorAttr((.73,.84,1.))
+    bounce.CreateIntensityAttr(390. if preset == 'sunset' else 85.)
+    bounce.CreateSpecularAttr(0.)
+    if not bounce.GetOrderedXformOps():
+        bounce.AddRotateXYZOp().Set((58.,5.,24.))
     for i, x in enumerate((-49.,-38.,-29.,-19.,-8.)):
         for label, y, z, radius, color, power in (
             ('Window', -9.08, 3.06, .7, (1.,.72,.47), 6900.),
@@ -52,7 +61,7 @@ def stage_lights(stage, coast, preset):
             lamp.CreateRadiusAttr(radius)
             lamp.CreateColorAttr(color)
             lamp.CreateIntensityAttr(power*(1.15 if preset == 'twilight' else .7))
-            lamp.CreateSpecularAttr(.42)
+            lamp.CreateSpecularAttr(.065)
             if not lamp.GetOrderedXformOps():
                 lamp.AddTranslateOp().Set((x,y,z))
 
