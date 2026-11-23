@@ -72,9 +72,28 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
     smoothed = UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('normals')
     assert smoothed.GetInterpolation() == UsdGeom.Tokens.vertex and not smoothed.IsIndexed()
     assert len(smoothed.Get()) == 4
+    assert len(UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('greenHeadColor').Get()) == 4
+    assert UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Shell/Surface').GetInput('diffuseColor').HasConnectedSource()
     assert tuple(smoothed.Get()[0]) == pytest.approx((0., 2**-.5, 2**-.5))
     assert shell_mesh.GetPointsAttr().Get() == mesh.GetPointsAttr().Get()
     assert shell_mesh.GetFaceVertexIndicesAttr().Get() == mesh.GetFaceVertexIndicesAttr().Get()
     original_normals = UsdGeom.PrimvarsAPI.Get(stage, collision + '/neck_pitch_link').GetPrimvar('normals')
     assert original_normals.IsIndexed()
     assert stage.GetRootLayer().ExportToString() == authored
+
+
+def test_head_finish_distinguishes_the_visor_trim_and_shell():
+    import numpy as np
+    from green_city.green_head_finish import shell_finish
+
+    color, roughness, metallic = shell_finish(np.asarray([
+        (.11, 0., .16),  # Front, between the stereo cameras.
+        (.11, 0., .226),  # Transition above the brow.
+        (-.08, 0., .16),  # Back of the shell at eye height.
+        (.09, 0., .25),  # Crown above the visor.
+    ]))
+    assert color[0, 1] < color[1, 1] < color[2, 1]
+    assert color[1, 1] > color[1, 0]
+    assert color[2] == pytest.approx(color[3])
+    assert roughness[0] < roughness[2]
+    assert metallic[0] > metallic[2]
