@@ -37,10 +37,77 @@ def sky_maps(root):
         save_map(root/(name+'.jpg'),rgb)
 
 
+def write_darsena_skies(asset, coast):
+    """Grade the pack's original horizon into district-local light maps."""
+    from PIL import Image
+
+    grades = {
+        'sunset': ((.91, .95, 1.08), (.21, .136, .112), .29),
+        'twilight': ((.80, .93, 1.16), (.128, .112, .191), .24),
+    }
+    for preset, (grade, horizon, strength) in grades.items():
+        source = coast/(preset+'.jpg')
+        if not source.is_file():
+            continue
+        with Image.open(source) as image:
+            pixels = np.asarray(image.convert('RGB'), dtype=np.float32)/255
+        rows = np.linspace(0., 1., pixels.shape[0])
+        veil = (strength*np.exp(-((rows-.54)/.106)**2))[:, None, None]
+        rgb = pixels*np.array(grade)*(1-veil) + np.asarray(horizon)*veil
+        target = f'darsena_maps/sky_{preset}.jpg'
+        Image.fromarray((np.clip(rgb,0,1)*255).astype(np.uint8)).save(asset.path.parent/target,
+                                                                    quality=94, subsampling=0)
+        asset.stage.GetDefaultPrim().CreateAttribute(
+            f'darsena:sky:{preset}', Sdf.ValueTypeNames.Asset, custom=True).Set(Sdf.AssetPath('./'+target))
+
+
+def darsena_practicals(stage, preset):
+    from .assets.darsena_dressing import STALLS, STREET_LAMPS
+
+    twilight = preset != 'sunset'
+    path = '/World/DarsenaPractical'
+    lamps = [
+        ((x,y+.34,2.28), (1.,.63,.36), 430. if twilight else 260., (1.95,.45))
+        for x,y,*_ in STALLS
+    ]
+    lamps.extend(((x,-8.95,2.995), (1.,.65,.40), 1250. if twilight else 470., (.26,.26))
+                 for x in STREET_LAMPS[1::2])
+    lamps.extend(((x,9.46,3.81), (.93,.65,.43), 1400. if twilight else 510., (.32,.32))
+                 for x in (-44.2,-31.7,-19.1,-6.7))
+    lamps.extend(((x,y,4.40), (.79,.87,1.), 1050. if twilight else 320., (.65,.24))
+                 for x,y in ((-63.22,3.77),(-55.44,-3.71)))
+    for i, (position, color, power, (width, height)) in enumerate(lamps):
+        light = UsdLux.RectLight.Define(stage, f'{path}/Lantern_{i}')
+        light.CreateWidthAttr(width).Set(width)
+        light.CreateHeightAttr(height).Set(height)
+        light.CreateColorAttr(color).Set(color)
+        light.CreateIntensityAttr(power).Set(power)
+        light.CreateSpecularAttr(.34)
+        if not light.GetOrderedXformOps():
+            light.AddTranslateOp().Set(position)
+
+
+def darsena_haze(preset):
+    import carb.settings
+
+    settings = carb.settings.get_settings()
+    settings.set('/rtx/fog/enabled', True)
+    settings.set('/rtx/fog/fogZup/enabled', True)
+    settings.set('/rtx/fog/fogHeightDensity', 0.)
+    settings.set('/rtx/fog/fogStartDist', 24.)
+    settings.set('/rtx/fog/fogEndDist', 420.)
+    settings.set('/rtx/fog/fogDistanceDensity', .34)
+    settings.set('/rtx/fog/fogColorIntensity', 1.)
+    settings.set_float_array('/rtx/fog/fogColor', (.29,.20,.17) if preset=='sunset' else (.098,.126,.184))
+
+
 def lights(stage, root, preset):
     _,_,sun_color,power,fill = PRESETS[preset]
+    district = stage.GetPrimAtPath('/World/Darsena')
+    authored_sky = district.GetAttribute(f'darsena:sky:{preset}').Get() if district else None
+    sky = authored_sky.resolvedPath if authored_sky and authored_sky.resolvedPath else str(root/(preset+'.jpg'))
     dome = UsdLux.DomeLight.Define(stage,'/World/Sky')
-    dome.CreateTextureFileAttr(Sdf.AssetPath(str(root/(preset+'.jpg'))))
+    dome.CreateTextureFileAttr(Sdf.AssetPath(sky)).Set(Sdf.AssetPath(sky))
     dome.CreateTextureFormatAttr('latlong')
     dome.CreateIntensityAttr(fill)
     dome.CreateColorAttr((.74,.84,1) if preset=='sunset' else (1,1,1))
@@ -51,6 +118,10 @@ def lights(stage, root, preset):
     sun.CreateAngleAttr(2.1 if preset=='sunset' else 1.3)
     if not sun.GetOrderedXformOps():
         sun.AddRotateXYZOp().Set((80,-7,-46))
+    if district:
+        darsena_practicals(stage, preset)
+        darsena_haze(preset)
+        return
     for i,y in enumerate((-14.,-8.,-2.7,3.,8.6)):
         wallwash = UsdLux.SphereLight.Define(stage,f'/World/ArcadeLight_{i}')
         wallwash.CreateRadiusAttr(.24)
