@@ -1,4 +1,5 @@
 """Start one trainable policy from the exact weights of the original Green network."""
+from collections import deque
 from hashlib import sha256
 from io import BytesIO
 
@@ -70,7 +71,7 @@ def build_actor(graph, extra_obs=0):
     return UnifiedActor()
 
 
-def attach_unified_actor(policy, env, checkpoint, ground_height):
+def attach_unified_actor(policy, env, checkpoint, ground_height, history_frames=0):
     """Drive Green's native joint interface with one exported actor and a terrain height scan."""
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -81,12 +82,17 @@ def attach_unified_actor(policy, env, checkpoint, ground_height):
     robot = env.scene['robot']
     pelvis = robot.body_names.index('pelvis_link')
     grid = scan_grid(env.device)
+    history = deque((torch.zeros((1, WBC_OBS), device=env.device) for _ in range(history_frames)),
+                    maxlen=history_frames)
 
     def infer(observations):
         pose = robot.data.body_link_pose_w.torch[0, pelvis]
         yaw = euler_xyz_from_quat(pose[None, 3:])[2][0]
         scan = known_ground_scan(pose[:3], yaw, ground_height, grid).nan_to_num(0.)
-        inputs = torch.cat((torch.as_tensor(observations, device=env.device), scan), dim=1)
+        current = torch.as_tensor(observations, device=env.device)
+        inputs = torch.cat((current, scan, *history), dim=1)
+        if history_frames:
+            history.append(current.clone())
         return actor(inputs).clamp(-10., 10.).cpu().numpy()
 
     policy.controller.inference = infer
