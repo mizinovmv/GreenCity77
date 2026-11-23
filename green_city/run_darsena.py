@@ -57,7 +57,7 @@ def world_geometry(cfg, district, coast):
                                       spawn=sim.UsdFileCfg(usd_path=str(coast / 'surroundings.usda')))
 
 
-def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None):
+def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, record_poses=False):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -94,6 +94,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None):
         raise RuntimeError(f'Closest spawned robots are {start_gap:.3f} m apart')
     dt = env.step_dt
     steps = round(seconds / dt)
+    recording = None
+    if record_poses:
+        from .darsena_recording import PoseRecorder
+
+        recording = PoseRecorder(robot, assignments, steps, dt)
     now = time.monotonic()
     minimum_gap = start_gap
     with torch.inference_mode(), observe_balls(env, assignments) as balls:
@@ -114,9 +119,13 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None):
             minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
+            if recording is not None:
+                recording.capture(step, robot, balls)
             if (step+1) % 250 == 0:
                 print(f'{(step+1)*dt:.1f}s: {sum(d.complete for d in duties)}/{len(duties)} reached checkpoints', flush=True)
     elapsed = time.monotonic() - now
+    if recording is not None:
+        checkpoint_metadata['observations_sha256'] = recording.save(Path('physics-observations.npz'))
     rows = [dict(duty.report(), start_xy=start, final_xyz=p[:3].tolist(), depart_at_s=a.depart_at,
                  speed_command_m_s=a.speed, checkpoint_xy=[a.route.point(d) for d in a.route.checkpoints])
             for duty, a, start, p in zip(duties, assignments, starts, pose)]
@@ -143,6 +152,8 @@ def main():
     parser.add_argument('--profile', choices=('fast', 'balanced', 'reference'), default='balanced')
     parser.add_argument('--coast', type=Path, help='Built Sirocco city pack')
     parser.add_argument('--record', action='store_true')
+    parser.add_argument('--record-poses', action='store_true',
+                        help='Save native body and ball observations for an offline cinematic')
     parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
@@ -157,10 +168,11 @@ def main():
     coast = args.coast.resolve() if args.coast else None
     if coast and not (coast / 'surroundings.usda').is_file():
         parser.error('--coast must contain surroundings.usda')
-    if args.record and not coast:
-        parser.error('--record requires --coast')
-    if args.record and any(not (coast / f'{preset}.jpg').is_file() for preset in ('sunset', 'twilight')):
-        parser.error('--record requires a Sirocco pack with sunset.jpg and twilight.jpg')
+    if args.record or args.record_poses:
+        if not coast or any(not (coast / f'{preset}.jpg').is_file() for preset in ('sunset', 'twilight')):
+            parser.error('Recording requires --coast with sunset.jpg and twilight.jpg')
+    if args.record_poses and checkpoint is None:
+        parser.error('--record-poses requires --checkpoint for the frozen actor')
 
     from green_locomotion import wbc_task
     from green_locomotion.actuator_profile import enable_profile
@@ -193,7 +205,8 @@ def main():
             if args.record or (coast and env.sim.has_gui):
                 from .darsena_camera import DarsenaCamera
                 view = DarsenaCamera(env, coast, args.seconds)
-            result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint)
+            result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
+                                 record_poses=args.record_poses)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)')
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')

@@ -1,0 +1,385 @@
+"""Render a Darsena cinematic from a verified physics recording using Kit RTX."""
+
+import argparse
+from contextlib import contextmanager, nullcontext
+import json
+import os
+from pathlib import Path
+import subprocess
+from time import perf_counter
+
+import numpy as np
+
+from .darsena_cinematography import FPS, RESOLUTION, plan_shots
+from .darsena_recording import RecordedTake, file_sha256
+
+
+CAMERA = '/World/CinematicCamera'
+DLSS = {'performance': 0, 'balanced': 1, 'quality': 2}
+
+
+def open_replay(path, take):
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
+
+    from green_arena.inputs import USD
+    from .darsena_routes import BALL_RADIUS
+
+    identity = {'observations_sha256': take.observations_sha256, 'fleet_result_sha256': take.report_sha256,
+                'replay_schema': 1}
+    if path.is_file():
+        stage = Usd.Stage.Open(str(path))
+        if stage is None or stage.GetRootLayer().customLayerData != identity:
+            raise ValueError('The cached replay belongs to a different fleet recording')
+        return
+    coast = Path(take.report['coast'])
+    district = take.directory / 'darsena.usda'
+    surrounds = coast / 'surroundings.usda'
+    if not all(source.is_file() for source in (district, surrounds, USD)):
+        raise FileNotFoundError('The recorded district, coast and audited Green assets are required')
+
+    model = Usd.Stage.Open(str(USD))
+    model_root = model.GetDefaultPrim().GetPath()
+    links = {prim.GetName(): prim.GetPath() for prim in model.Traverse() if prim.HasAPI(UsdPhysics.RigidBodyAPI)}
+    if set(take.body_names) != links.keys() or len(take.body_names) != len(links):
+        raise ValueError('Audited Green link names do not match the recording')
+
+    stage = Usd.Stage.CreateNew(str(path))
+    stage.SetTimeCodesPerSecond(1. / take.period)
+    stage.SetFramesPerSecond(FPS)
+    stage.SetStartTimeCode(0.)
+    stage.SetEndTimeCode(len(take.times))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.)
+    stage.DefinePrim('/World/Darsena', 'Xform').GetReferences().AddReference(str(district))
+    stage.DefinePrim('/World/Coast', 'Xform').GetReferences().AddReference(str(surrounds))
+    layer = stage.GetRootLayer()
+
+    robot_ops = []
+    for index in range(take.report['robots']):
+        prefix = Sdf.Path(f'/World/Fleet/Green_{index}')
+        root = stage.DefinePrim(prefix, 'Xform')
+        root.GetReferences().AddReference(str(USD))
+        if not root.GetVariantSets().GetVariantSet('Physics').SetVariantSelection('none'):
+            raise RuntimeError('The audited Green USD needs its passive Physics=none variant')
+        ops = []
+        for name in take.body_names:
+            link = UsdGeom.Xformable(stage.GetPrimAtPath(links[name].ReplacePrefix(model_root, prefix)))
+            translate = link.AddTranslateOp(UsdGeom.XformOp.PrecisionFloat, 'observed')
+            orient = link.AddOrientOp(UsdGeom.XformOp.PrecisionFloat, 'observed')
+            link.SetXformOpOrder([translate, orient], resetXformStack=True)
+            ops.append((translate.GetAttr().GetPath(), orient.GetAttr().GetPath()))
+        robot_ops.append(ops)
+
+    material = UsdShade.Material.Define(stage, '/World/ReplayBallMaterial')
+    shader = UsdShade.Shader.Define(stage, '/World/ReplayBallMaterial/Surface')
+    shader.CreateIdAttr('UsdPreviewSurface')
+    shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set((.83, .49, .047))
+    shader.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(.58)
+    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
+    ball_ops = []
+    for name in take.ball_names:
+        ball = UsdGeom.Sphere.Define(stage, '/World/Balls/' + name)
+        ball.CreateRadiusAttr(BALL_RADIUS)
+        UsdShade.MaterialBindingAPI.Apply(ball.GetPrim()).Bind(material)
+        ball_ops.append(ball.AddTranslateOp(UsdGeom.XformOp.PrecisionFloat).GetAttr().GetPath())
+
+    print(f'Authoring {len(take.times)} native observations in {path}', flush=True)
+    # Integer time codes 1..N correspond to one physics control step each.
+    with Sdf.ChangeBlock():
+        for index, (models, ball_states) in enumerate(zip(take.body_poses, take.ball_positions), start=1):
+            for links_for_actor, poses in zip(robot_ops, models):
+                for (position, rotation), pose in zip(links_for_actor, poses):
+                    x, y, z, qx, qy, qz, qw = pose
+                    layer.SetTimeSample(position, index, Gf.Vec3f(float(x), float(y), float(z)))
+                    layer.SetTimeSample(rotation, index, Gf.Quatf(float(qw), Gf.Vec3f(float(qx), float(qy), float(qz))))
+            for op, (x, y, z) in zip(ball_ops, ball_states):
+                layer.SetTimeSample(op, index, Gf.Vec3f(float(x), float(y), float(z)))
+
+    for signal, opens_at in enumerate(take.signal_times):
+        for side in range(2):
+            pole = f'/World/Darsena/Signals/Cross_{signal}_{side}'
+            for color, before, after in (('Red', 'inherited', 'invisible'), ('Green', 'invisible', 'inherited')):
+                # The color groups are untyped USD prims; only their physical lenses are imageable.
+                for lens in stage.GetPrimAtPath(f'{pole}/{color}').GetChildren():
+                    visible = UsdGeom.Imageable(lens).CreateVisibilityAttr()
+                    visible.Set(before, Usd.TimeCode(0.))
+                    visible.Set(after, Usd.TimeCode(opens_at / take.period))
+
+    layer.customLayerData = identity
+    layer.Save()
+
+
+def configure_rtx(settings, dlss):
+    for name, value in {
+        '/rtx/post/aa/op': 3,
+        '/rtx/post/dlss/execMode': DLSS[dlss],
+        '/rtx-transient/dlssg/enabled': False,
+        '/rtx/hydra/readTransformsFromFabricInRenderDelegate': False,
+        '/rtx/directLighting/sampledLighting/enabled': True,
+        '/rtx/directLighting/sampledLighting/irradiance/denoiser/enabled': True,
+        '/rtx/rtpt/maxBounces': 2,
+        '/rtx/post/dof/enabled': True,
+        '/rtx/post/motionblur/enabled': True,
+        '/rtx/post/motionblur/exposureFraction': .5,
+        '/rtx/post/lensFlares/enabled': True,
+        '/rtx/post/lensFlares/flareScale': .012,
+        '/rtx/post/tvNoise/enabled': False,
+    }.items():
+        settings.set(name, value)
+
+
+def set_shot(stage, camera, transform, shot, take):
+    from pxr import Gf, UsdGeom
+
+    from .darsena_camera import stage_lights
+
+    stage_lights(stage, Path(take.report['coast']), shot.light)
+    # USD sensor dimensions and focal lengths use tenths of a scene unit.
+    mm_to_camera_units = .01 / UsdGeom.GetStageMetersPerUnit(stage)
+    camera.GetFocalLengthAttr().Set(shot.lens_mm * mm_to_camera_units)
+    camera.GetFStopAttr().Set(shot.f_stop)
+    transform.Clear()
+    focus = camera.GetFocusDistanceAttr()
+    focus.Clear()
+    for frame in range(shot.frames):
+        eye, target = (Gf.Vec3d(*vector.tolist()) for vector in shot.framing(frame / FPS, take))
+        time_code = shot.time(frame) / take.period
+        transform.Set(Gf.Matrix4d().SetLookAt(eye, target, Gf.Vec3d.ZAxis()).GetInverse(), time_code)
+        focus.Set((target - eye).GetLength(), time_code)
+
+
+def read_frame(rep, timeline, rgb, t):
+    timeline.set_current_time(t)
+    rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
+    if abs(timeline.get_current_time() - t) > 1e-6:
+        raise RuntimeError(f'Kit moved the replay clock away from the requested {t:.6f}s')
+    frame = rgb.get_data()
+    width, height = RESOLUTION
+    if frame.shape != (height, width, 4) or frame.dtype != np.uint8:
+        raise RuntimeError(f'Expected {width}×{height} RGBA8 from Kit, got {frame.shape} {frame.dtype}')
+    return frame
+
+
+def benchmark_shot(app, timeline, texture, settings, shot, still, selected):
+    """Time the same moving 1440p camera without annotator readback or encoding."""
+    count = 60
+    first = min(max(0, still - count // 2), shot.frames - count)
+    mode_setting = '/rtx/post/dlss/execMode'
+    results = {}
+    for dlss, value in DLSS.items():
+        settings.set(mode_setting, value)
+        timeline.set_current_time(shot.time(first))
+        timeline.commit()
+        for _ in range(18):
+            app.update()
+        begin = texture.get_frame_info()['frame_number']
+        start = perf_counter()
+        for index in range(first, first + count):
+            timeline.set_current_time(shot.time(index))
+            timeline.commit()
+            app.update()
+        elapsed = perf_counter() - start
+        info = texture.get_frame_info()
+        if tuple(info['resolution']) != RESOLUTION or info['frame_number'] - begin < count:
+            raise RuntimeError(f'Expected an updating {RESOLUTION} RTX product, got {info}')
+        # RTX can tick more than once per update. Count distinct requested source timestamps.
+        results[dlss] = dict(frames=count, rtx_ticks=info['frame_number'] - begin, wall_s=elapsed, fps=count / elapsed,
+                             source_rtf=(count / FPS) / elapsed)
+    settings.set(mode_setting, DLSS[selected])
+    return results
+
+
+@contextmanager
+def encode_video(output, duration, threads):
+    width, height = RESOLUTION
+    grade = ('scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,'
+             'setsar=1,eq=contrast=1.015:saturation=1.06:gamma=1.10:gamma_weight=0.75')
+    fade = f'fade=t=in:d=0.45,fade=t=out:st={duration - .65:.6f}:d=0.65'
+    pending = output.with_suffix('.partial.mp4')
+    command = [
+        'ffmpeg', '-nostdin', '-v', 'error', '-n', '-filter_threads', '2', '-f', 'rawvideo',
+        '-pixel_format', 'rgba', '-video_size', f'{width}x{height}', '-framerate', str(FPS), '-i', '-',
+        '-vf', f'{grade},{fade}', '-an', '-c:v', 'libx264', '-threads', str(threads), '-preset', 'veryfast',
+        '-crf', '17', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+        '-movflags', '+faststart', str(pending),
+    ]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
+        try:
+            yield encoder.stdin
+        finally:
+            encoder.stdin.close()
+    if encoder.returncode:
+        raise RuntimeError(f'FFmpeg failed with exit status {encoder.returncode}')
+    pending.rename(output)
+
+
+def probe_video(video, expected_frames):
+    output = subprocess.check_output([
+        'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+        '-show_entries', ('stream=codec_name,width,height,pix_fmt,display_aspect_ratio,'
+                          'r_frame_rate,avg_frame_rate,nb_frames:format=duration'),
+        '-of', 'json', str(video),
+    ])
+    metadata = json.loads(output)
+    stream, = metadata['streams']
+    if (stream['codec_name'] != 'h264' or (stream['width'], stream['height']) != RESOLUTION
+            or stream['display_aspect_ratio'] != '16:9' or stream['pix_fmt'] != 'yuv420p'
+            or stream['avg_frame_rate'] != f'{FPS}/1' or stream['r_frame_rate'] != f'{FPS}/1'
+            or int(stream['nb_frames']) != expected_frames
+            or abs(float(metadata['format']['duration']) - expected_frames / FPS) > .001):
+        raise ValueError(f'Encoded file does not match the requested frames, timing, or resolution: {stream}')
+    return metadata
+
+
+def extract_stills(video, directory, rows):
+    for shot in rows:
+        subprocess.run([
+            'ffmpeg', '-nostdin', '-v', 'error', '-n', '-ss', f"{shot['still_reel_s']:.8f}",
+            '-threads', '2', '-i', str(video), '-frames:v', '1', '-threads', '1',
+            str(directory / f"{shot['shot']}.png"),
+        ], check=True)
+
+
+def render(app, args, take, replay, shots):
+    import carb.settings
+    import omni.replicator.core as rep
+    import omni.timeline
+    import omni.usd
+    from omni.kit.viewport.utility import get_active_viewport
+    from PIL import Image
+    from pxr import UsdGeom
+
+    viewport = get_active_viewport()
+    if viewport:
+        viewport.updates_enabled = False
+    settings = carb.settings.get_settings()
+    configure_rtx(settings, args.dlss)
+    context = omni.usd.get_context()
+    if not context.open_stage(str(replay)):
+        raise RuntimeError(f'Kit could not open {replay}')
+    stage = context.get_stage()
+    # Camera and light presets are render-session opinions; the observed replay stays immutable.
+    stage.SetEditTarget(stage.GetSessionLayer())
+    camera = UsdGeom.Camera.Define(stage, CAMERA)
+    sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)
+    camera.CreateHorizontalApertureAttr(sensor_width)
+    camera.CreateVerticalApertureAttr(sensor_width * RESOLUTION[1] / RESOLUTION[0])
+    camera.CreateClippingRangeAttr((.045, 5000.))
+    transform = camera.AddTransformOp().GetAttr()
+    product = rep.create.render_product(CAMERA, RESOLUTION, name='DarsenaCinematic')
+    rgb = rep.AnnotatorRegistry.get_annotator('rgb', device='cpu')
+    rep.orchestrator.set_capture_on_play(False)
+    timeline = omni.timeline.get_timeline_interface()
+    timeline.set_auto_update(False)
+    timeline.pause()
+
+    rows = []
+    stills = args.output / 'stills'
+    stills.mkdir()
+    output = args.output / 'darsena.mp4'
+    frames = sum(shot.frames for shot in shots)
+    reel_frame = 0
+    stream = nullcontext() if args.preview else encode_video(output, frames / FPS, args.encoder_threads)
+    attached = False
+    try:
+        with stream as writer:
+            for shot in shots:
+                set_shot(stage, camera, transform, shot, take)
+                still = min(shot.frames - 1, max(0, round(shot.still_s * FPS)))
+                profiles = None
+                if args.benchmark:
+                    if attached:
+                        rgb.detach([product])
+                        attached = False
+                    profiles = benchmark_shot(app, timeline, product.hydra_texture, settings, shot, still, args.dlss)
+                if not attached:
+                    rgb.attach([product])
+                    attached = True
+                warm_at = shot.time(still if args.preview else 0)
+                timeline.set_current_time(warm_at)
+                timeline.commit()
+                for _ in range(18):
+                    app.update()
+                print(f'Rendering {shot.name} at {shot.time(0):.3f}s', flush=True)
+                shot_frames = [still] if args.preview else range(shot.frames)
+                start = perf_counter()
+                for index in shot_frames:
+                    frame = read_frame(rep, timeline, rgb, shot.time(index))
+                    if writer is not None:
+                        writer.write(memoryview(np.ascontiguousarray(frame)).cast('B'))
+                    if args.preview:
+                        Image.fromarray(frame[:, :, :3]).save(stills / f'{shot.name}.png')
+                    elif (index + 1) % (FPS * 5) == 0:
+                        print(f'{shot.name}: {index + 1}/{shot.frames} frames', flush=True)
+                elapsed = perf_counter() - start
+                mission = take.report['missions'][shot.actor]['route'] if shot.actor is not None else None
+                rows.append(dict(shot=shot.name, light=shot.light, route=mission,
+                                 source_start_s=shot.start_s, source_end_s=shot.time(shot.frames),
+                                 reel_start_s=reel_frame / FPS, still_source_s=shot.time(still),
+                                 still_reel_s=(reel_frame + still) / FPS,
+                                 frames=len(shot_frames), capture_wall_s=elapsed,
+                                 capture_fps=len(shot_frames) / elapsed,
+                                 capture_rtf=(len(shot_frames) / FPS) / elapsed))
+                if profiles is not None:
+                    rows[-1]['render_only'] = profiles
+                print(json.dumps(rows[-1]), flush=True)
+                reel_frame += shot.frames
+    finally:
+        if attached:
+            rgb.detach([product])
+        product.destroy()
+
+    evidence = dict(run=str(take.directory), seed=take.report['seed'], robots=take.report['robots'],
+                    successful=take.report['successful'], checkpoint=take.report['checkpoint'],
+                    checkpoint_sha256=take.report['checkpoint_sha256'],
+                    fleet_result_sha256=take.report_sha256, observations_sha256=take.observations_sha256,
+                    replay=str(replay), replay_sha256=file_sha256(replay), resolution=RESOLUTION, fps=FPS,
+                    dlss=args.dlss, gpu=args.gpu, shots=rows)
+    if not args.preview:
+        probe = probe_video(output, frames)
+        (args.output / 'ffprobe.json').write_text(json.dumps(probe, indent=2) + '\n')
+        extract_stills(output, stills, rows)
+        evidence['video_sha256'] = file_sha256(output)
+    (args.output / 'cinematic.json').write_text(json.dumps(evidence, indent=2) + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('run', type=Path, help='Completed --record-poses physics run directory')
+    parser.add_argument('output', type=Path, help='Fresh render output directory created by the launcher')
+    parser.add_argument('--scene', type=Path, help='Reuse the pose-replay.usdc from a previous render of this run')
+    parser.add_argument('--preview', action='store_true', help='Render stills instead of the MP4')
+    parser.add_argument('--benchmark', action='store_true', help='Time all three DLSS modes per shot before capturing')
+    parser.add_argument('--shot', action='append', help='Render selected shot names for review')
+    parser.add_argument('--gpu', type=int, default=1)
+    parser.add_argument('--dlss', choices=DLSS, default='performance')
+    parser.add_argument('--encoder-threads', type=int, default=3)
+    args = parser.parse_args()
+    args.output = args.output.resolve()
+    take = RecordedTake(args.run.resolve())
+    shots = plan_shots(take)
+    if args.shot:
+        if set(args.shot) - {shot.name for shot in shots}:
+            parser.error('--shot must be a shot name from the Darsena cut')
+        shots = tuple(shot for shot in shots if shot.name in args.shot)
+    replay = args.scene.resolve() if args.scene else args.output / 'pose-replay.usdc'
+    if args.scene and not replay.is_file():
+        parser.error('--scene must be an existing pose-replay.usdc')
+    from isaacsim import SimulationApp
+
+    app = SimulationApp(dict(
+        headless=True, active_gpu=args.gpu, multi_gpu=False, renderer='RayTracedLighting',
+        width=RESOLUTION[0], height=RESOLUTION[1],
+        extra_args=['--portable-root', os.environ.get('GREEN_KIT_ROOT', str(args.output / 'kit')),
+                    '--/renderer/multiGpu/enabled=false', '--/app/asyncRendering=false'],
+    ))
+    try:
+        # Kit must load its OpenUSD libraries before any pxr imports.
+        open_replay(replay, take)
+        render(app, args, take, replay, shots)
+    finally:
+        app.close()
+
+
+if __name__ == '__main__':
+    main()
