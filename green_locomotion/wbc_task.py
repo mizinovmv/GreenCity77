@@ -25,11 +25,13 @@ class GreenWBCCfg(StandingCfg):
         self.terminations.fall.func = observe
 
 
-def make_env(cfg):
+def make_env(cfg, *, shared_world=False):
     from isaaclab.envs import ManagerBasedRLEnv
     load_handoff()
     from green_arena.embodiment import GreenChallengeEmbodiment
-    if cfg.scene.num_envs not in (1, 2, 100, 512, 1024, 2048):
+    if shared_world and cfg.scene.filter_collisions:
+        raise ValueError('Shared-world Green robots require inter-robot collisions')
+    if not shared_world and cfg.scene.num_envs not in (1, 2, 100, 512, 1024, 2048):
         raise ValueError('WBC supports 1, 2, 100, 512, 1024 or 2048 environments')
     config, infer, _ = load_frozen(os.environ['GREEN_WBC_FREEZE'])
     controller = GreenWBC(config, infer, cfg.scene.num_envs)
