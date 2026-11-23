@@ -82,6 +82,13 @@ def building(root, style, floors, detailed, sign_index=None):
         box(f'/Asset/Course_{floor}', (0,0,z+1.43),(10.3,9.25,.18),'terrazzo')
     box('/Asset/RoofTank', (2,1,3*floors+.82),(2.7,2.1,1.64),'graphite')
     if detailed:
+        # A sheltered side entry gives the storefront row a different end bay.
+        entry_x = -3.6 if style%2 else 3.6
+        box('/Asset/EntryHood',(entry_x,-4.43,2.73),(2.43,1.08,.15),'teal')
+        for side in (-1,1):
+            box(f'/Asset/EntryJamb_{side+1}',(entry_x+.99*side,-4.32,1.24),
+                (.15,.70,2.48),'wood')
+        box('/Asset/EntryPull',(entry_x+.70,-4.53,1.15),(.04,.10,.39),'steel')
         word = WORDS[(style+floors if sign_index is None else sign_index) % len(WORDS)]
         PALETTE[word] = ((.07,.05,.04),.33,.1)
         asset.box('/Asset/Marquee',(0,-4.91,2.64),(4.2,.22,.91),word)
@@ -120,8 +127,8 @@ def palm(root, variant):
         length = rng.uniform(2.35,3.65)
         tilt = 2.1*(i%5)/4 + rng.uniform(-.3,.3)
         points, faces = [], []
-        for j in range(29):
-            t = j/29
+        for j in range(23):
+            t = j/23
             bend = .4*t*t*math.sin(i)
             x,y = .62+.25*variant+dx*t*length-dy*bend,dy*t*length+dx*bend
             z = 6.17 + 1.8*math.sin(t*2.7) + (tilt-1.7)*t
@@ -138,8 +145,11 @@ def palm(root, variant):
                 tip = (x+dx*advance-dy*side*span,y+dy*advance+dx*side*span,
                        z-span*(.45+.52*t))
                 k = len(points)
-                points.extend([(x,y,z),mid,(mid[0]+dx*.105,mid[1]+dy*.105,mid[2]-.02),tip])
-                faces.extend(((k,k+1,k+2),(k+1,k+3,k+2)))
+                heel=(mid[0]+dx*.146,mid[1]+dy*.146,mid[2]-.023)
+                # A short clipped tip survives subpixel filtering in long shots.
+                points.extend([(x,y,z),mid,heel,tip,
+                               (tip[0]+dx*.043,tip[1]+dy*.043,tip[2]-.012)])
+                faces.extend(((k,k+1,k+2),(k+1,k+3,k+4,k+2)))
         leaf = asset.mesh(f'/Asset/Frond_{i}',points,faces,'young_leaf' if i%5==0 else 'leaf')
         UsdGeom.Mesh(leaf).CreateDoubleSidedAttr(True)
     asset.save()

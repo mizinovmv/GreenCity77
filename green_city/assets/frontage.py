@@ -65,9 +65,14 @@ def entrance_windows(asset,layout):
                 length=y1-y0-.30
                 p=f'/Asset/Gallery_{floor}'
                 asset.box(p+'/Apron',(x-.27,cy,z-.67),(.55,length,.31),'teal')
-                asset.box(p+'/Ribbon',(x-.51,cy,z+.05),(.08,length,1.11),'glass')
+                asset.box(p+'/Kickplate',(x-.51,cy,z-.47),(.08,length,.23),'teal')
                 for bay in range(6):
                     yy=cy-length/2+length*(bay+.5)/6
+                    width=length/6-.07
+                    center=x-.40
+                    window(asset,p+f'/Room_{bay}',[(center,yy+width/2,z-.36),
+                           (center,yy-width/2,z-.36),(center,yy-width/2,z+.64),
+                           (center,yy+width/2,z+.64)],bay+floor,True)
                     if bay in (1,4):
                         asset.box(p+f'/Blind_{bay}',(x-.56,yy,z+.28),
                                   (.045,length/6-.05,.58),'wood')
@@ -93,6 +98,11 @@ def entrance_windows(asset,layout):
                     for l in range(6):
                         asset.box(p+f'/Louver_{l}',(x-.42,y,z-1.11+.056*l),
                                   (.035,.68,.022),'graphite')
+        for i in range(5):
+            span=(y1-y0)/5
+            yy=y0+(i+.5)*span
+            asset.box(f'/Asset/Footing_{idx}_{i}',(x-.055,yy,bottom+.21),
+                      (.19,span-.035,.42),'terrazzo')
         asset.cylinder(f'/Asset/Downpipe_{idx}',(x-.15,y0+.17,4.06),.059,8.,'graphite')
         for j in range(4):
             asset.cylinder(f'/Asset/Collar_{idx}_{j}',(x-.15,y0+.17,1.1+2*j),.071,.07,'steel')

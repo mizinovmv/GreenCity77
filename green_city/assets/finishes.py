@@ -38,10 +38,12 @@ def make_maps(root):
         roughness = rough + .16*(grain-.5)
         tone = .84+.28*grain+.10*cloud
         if key in ('tile','asphalt','terrazzo','concrete'):
-            wet = np.clip((cloud+.22)*2.1,0,1)
-            roughness = roughness*(1-wet) + .23*wet
+            pool = .62*np.sin(x+.48*np.sin(y))+.31*np.cos(2*y-x)+.07*cloud
+            wet = np.clip((pool-.08)*1.8,0,1)
+            wet = wet*wet*(3-2*wet)
+            roughness = (.24+.62*roughness)*(1-wet) + .185*wet
             tone *= 1-.24*wet
-            relief *= .28*(1-.9*wet)
+            relief *= .095*(1-.9*wet)
         if key=='coral':
             runoff = np.maximum(0,np.cos(11*x+.45*np.sin(2*y)+cloud*.5))**8
             runoff *= np.clip(.45+.36*cloud,0,1)
@@ -157,8 +159,8 @@ def finish(root):
                 if key in ('tile','concrete') and (root.parent/'cc0/concrete.jpg').is_file():
                     color = UsdShade.Shader(material.GetChild('Map_color'))
                     color.GetInput('file').Set(Sdf.AssetPath('../cc0/concrete.jpg'))
-                    color.CreateInput('scale',Sdf.ValueTypeNames.Float4).Set((.42,.43,.44,1))
-                    color.CreateInput('bias',Sdf.ValueTypeNames.Float4).Set((.026,.028,.03,0))
+                    color.CreateInput('scale',Sdf.ValueTypeNames.Float4).Set((.20,.21,.22,1))
+                    color.CreateInput('bias',Sdf.ValueTypeNames.Float4).Set((.075,.078,.081,0))
         stage.GetRootLayer().Save()
 
 

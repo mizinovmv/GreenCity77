@@ -55,7 +55,8 @@ def rod(a,b,r,mat):
 # Transverse frames flare above the bilge. Sheer rises towards the stem.
 stations=[(-8.3,.24),(-8.05,1.71),(-7.4,2.46),(-5.6,2.84),(-2.6,2.96),
           (1.4,2.95),(4.4,2.75),(6.4,2.27),(7.9,1.48),(8.9,.67),(9.25,.06)]
-profile=[(0,-1.18),(.66,-.96),(.85,-.58),(.96,-.08),(1,.36),(1,1.26),(.97,1.44)]
+bootstripe=material("BrackishPaint",(.14,.19,.155),.49,.17)
+profile=[(0,-1.18),(.66,-.96),(.85,-.58),(.96,-.08),(.98,.14),(1,.36),(1,1.26),(.97,1.44)]
 verts=[]; faces=[]; slots=[]
 for x,width in stations:
     sheer=.46*(abs(x)/9)**3+.38*max(0,x/9)**3
@@ -68,14 +69,14 @@ for i in range(len(stations)-1):
     for j in range(n):
         k=i*n+j
         faces.append((k,i*n+(j+1)%n,(i+1)*n+(j+1)%n,k+n))
-        slots.append(2 if j==6 else 1 if j in (0,1,2,10,11,12) else 0)
+        slots.append(2 if j==7 else 3 if j in (3,11) else 1 if j in (0,1,2,12,13,14) else 0)
 faces += [tuple(reversed(range(n))),tuple(range(len(verts)-n,len(verts)))]
 slots += [0,0]
 mesh=bpy.data.meshes.new('FlaredHull')
 mesh.from_pydata(verts,[],faces)
 obj=bpy.data.objects.new('Hull',mesh)
 bpy.context.collection.objects.link(obj)
-for m in (hull,red,deck):
+for m in (hull,red,deck,bootstripe):
     mesh.materials.append(m)
 for f,slot in zip(mesh.polygons,slots):
     f.material_index=slot
