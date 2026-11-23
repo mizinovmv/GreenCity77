@@ -12,6 +12,7 @@ from .street_details import street_details
 from .terrace import terrace
 from .trim import frieze
 from .harbour import dress_port
+from .headland import ground
 from .inventory import write_inventory
 from .frontage import window, entrance_windows
 from .geometry import Asset, PALETTE
@@ -60,10 +61,13 @@ def building(root, style, floors, detailed, sign_index=None):
                             asset.cylinder(path+f'/Ceramic_{j}',(x-.5+j*.42,-4.22,z-.33),
                                            .09+.018*j,.23,'paint' if j%2 else 'teal')
                     elif display==1:
+                        box(path+'/BookcaseBack',(x,-4.07,z-.05),(1.82,.10,1.02),'wood')
+                        box(path+'/UpperShelf',(x,-4.22,z+.29),(1.82,.34,.045),'paint')
                         for j in range(6):
                             box(path+f'/Book_{j}',(x-.65+j*.18,-4.26,z-.30),
                                 (.14,.22,.28+.06*(j%3)),('coral','teal','wood')[j%3])
                     else:
+                        box(path+'/FabricLining',(x,-4.08,z),(1.83,.09,1.70),'coral')
                         for j in range(2):
                             box(path+f'/Frame_{j}',(x-.42+j*.86,-4.20,z+.08),
                                 (.68,.08,.96),'wood')
@@ -217,6 +221,22 @@ def write_surroundings(root, layout):
             prop.GetPrim().GetReferences().AddReference('./quay_furniture.usdc','/Furnishings')
             prop.AddTranslateOp().Set((x,y,-.15))
             prop.GetPrim().SetInstanceable(True)
+        pine = recipe.with_name('build_coastal_pine.py')
+        subprocess.run([blender,'--background','--factory-startup','--threads','2',
+                        '--python-exit-code','1','--python',str(pine),'--',
+                        str((root/'pine.usdc').resolve())],check=True)
+        grove = random.Random(117)
+        for i in range(96):
+            tier = i%3
+            x = grove.uniform(-194,194)
+            y = 90+tier*27+grove.choice((.2,17.9,20.6))+grove.uniform(-.9,.9)
+            tree = UsdGeom.Xform.Define(coast.stage,f'/Asset/StonePine_{i}')
+            tree.GetPrim().GetReferences().AddReference('./pine.usdc','/Pine')
+            tree.AddTranslateOp().Set((x,y,ground(x,y,tier)-.15))
+            tree.AddRotateZOp().Set(grove.uniform(-150,150))
+            scale = grove.uniform(.7,1.48)
+            tree.AddScaleOp().Set((scale,scale,scale*grove.uniform(.86,1.12)))
+            tree.GetPrim().SetInstanceable(True)
         tug = recipe.with_name('build_harbour_tug.py')
         subprocess.run([blender,'--background','--factory-startup','--threads','2',
                         '--python-exit-code','1','--python',str(tug),'--',

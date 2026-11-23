@@ -70,6 +70,11 @@ def make_maps(root):
             filename=f'{key}_{channel}.png'
             save_map(folder/filename,array)
             manifest[filename] = dict(purpose=f'{key} {channel}', recipe='green_city/assets/finishes.py#make_maps',seed=271+i)
+    from ..robot_finish import coating_maps as shell_maps
+    shell_maps(folder)
+    for channel in ('roughness','normal'):
+        manifest[f'green_shell_{channel}.png'] = dict(purpose='Green shell '+channel,
+            recipe='green_city/robot_finish.py#coating_maps',seed=408)
     arcade = root.parent/'originals/arcade.png'
     if arcade.is_file():
         photo = np.array(Image.open(arcade).convert('RGB'),dtype=float)/255.

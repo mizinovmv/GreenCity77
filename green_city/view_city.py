@@ -38,6 +38,9 @@ def main():
     robot=UsdGeom.Xform.Define(stage,'/World/Green')
     robot.GetPrim().GetReferences().AddReference(str(args.robot))
     robot.AddTranslateOp().Set((5.5,-2.65,.905))
+    robot.AddRotateZOp().Set(-24.)
+    from .robot_finish import dress_shells
+    print('Textured Green panels:', dress_shells(robot.GetPrim(),args.assets.resolve()/'maps'),flush=True)
     sky_maps(args.assets)
     cameras(stage)
     window=get_active_viewport_window()

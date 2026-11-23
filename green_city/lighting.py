@@ -10,7 +10,7 @@ PRESETS = {
 }
 CAMERAS = {
     'arcade': ((1.38,-4.70,1.48),(12.6,.42,1.18),24),
-    'quayside': ((9.8,-5.2,1.52),(4.0,-.80,1.47),29),
+    'quayside': ((10.0,-4.8,1.52),(4.1,-1.22,1.47),29),
     'portrait': ((7.1,-4.3,1.44),(5.5,-2.65,1.36),42),
     'harbour': ((10.2,17.9,6.6),(-32,63,6.9),22),
     'promenade': ((-5,8,1.72),(14.7,-6,2.2),26),
@@ -63,7 +63,7 @@ def sky_maps(root):
                 luminance = photo @ np.array((.2126,.7152,.0722))
                 glow = np.clip((luminance-.33)*2.6,0,1)[:,:,None]
                 rgb *= (.85,.79,.89)
-                rgb += glow*np.array((.235,.109,.032))
+                rgb += glow*np.array((.19,.106,.035))
         if name == 'sunset':
             rgb = cloud_bank(rgb)
         save_map(root/(name+'.jpg'),rgb)
@@ -171,7 +171,7 @@ def lights(stage, root, preset):
         bounce.AddTranslateOp().Set((2,-6,5))
     softbox = UsdLux.SphereLight.Define(stage,'/World/PromenadeLight')
     softbox.CreateRadiusAttr(1.55)
-    softbox.CreateIntensityAttr(23500 if preset=='rain_night' else 14500)
+    softbox.CreateIntensityAttr(11200 if preset=='rain_night' else 9800)
     softbox.CreateColorAttr((.83,.90,1))
     softbox.CreateDiffuseAttr(.34)
     softbox.CreateSpecularAttr(.47)
@@ -188,16 +188,27 @@ def lights(stage, root, preset):
         eye=Gf.Vec3d(7.1,-.55,2.7)
         rim.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(eye,Gf.Vec3d(5.5,-2.65,1.25),Gf.Vec3d.ZAxis()).GetInverse())
     return_light = UsdLux.RectLight.Define(stage,'/World/ShopReturn')
-    return_light.CreateWidthAttr(.85)
+    return_light.CreateWidthAttr(1.64)
     return_light.CreateHeightAttr(2.)
     return_light.CreateColorAttr((1,.67,.42))
     return_light.CreateIntensityAttr(8400 if preset=='rain_night' else 8300)
     return_light.CreateSpecularAttr(.74)
-    return_light.CreateDiffuseAttr(.43)
+    return_light.CreateDiffuseAttr(.70)
     if not return_light.GetOrderedXformOps():
-        source = Gf.Vec3d(4.5,-4.5,1.8)
+        source = Gf.Vec3d(3.4,-5.1,2.3)
         target = Gf.Vec3d(5.5,-2.65,1.1)
         return_light.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(source,target,Gf.Vec3d.ZAxis()).GetInverse())
+    # Light reflected from the pale waterfront reaches the shaded shop arcade.
+    arcade = UsdLux.RectLight.Define(stage,'/World/ArcadeSkyReturn')
+    arcade.CreateWidthAttr(7.)
+    arcade.CreateHeightAttr(3.4)
+    arcade.CreateColorAttr((.73,.81,1.))
+    arcade.CreateIntensityAttr(2400 if preset=='sunset' else 660)
+    arcade.CreateSpecularAttr(.12)
+    if not arcade.GetOrderedXformOps():
+        source=Gf.Vec3d(10.,-5.,4.4)
+        target=Gf.Vec3d(20.,1.,3.7)
+        arcade.AddTransformOp().Set(Gf.Matrix4d().SetLookAt(source,target,Gf.Vec3d.ZAxis()).GetInverse())
     for i,pos in enumerate(((-1,4,2.8),(16,-3.8,2.8),(16,11.3,2.8),(20,-1.5,2.8))):
         light = UsdLux.SphereLight.Define(stage,f'/World/Lamp_{i}')
         light.CreateRadiusAttr(.15)

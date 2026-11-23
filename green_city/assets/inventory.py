@@ -17,6 +17,7 @@ def write_inventory(root, layout):
         source = coast
         for prefixes, generator in (
             (('CycleGarden_',),'scripts/build_quay_furniture.py'),
+            (('StonePine_',),'scripts/build_coastal_pine.py'),
             (('Tug_',),'scripts/build_harbour_tug.py'),
             (('Service_','Insulator_','Corner_','SlatX_','SlatY_','Curb_'),'green_city/assets/street_details.py'),
             (('Ridge_','Groves_','Wharf','Pile_','Fender_','Gantry_','Cargo_','Coaster_'),
@@ -39,6 +40,8 @@ def write_inventory(root, layout):
     from .dockyard import COATINGS
     for name in recipes:
         ids['map/'+name] = ('green_city/assets/dockyard.py' if name.removesuffix('_color.png') in COATINGS else finishes)
+        if name.startswith('green_shell_'):
+            ids['map/'+name]='green_city/robot_finish.py'
     manifest = LAYOUT_PATH.with_name('green_city_textures.json')
     for texture in json.loads(manifest.read_text()).values():
         path = root.parent/'originals'/texture['file']
