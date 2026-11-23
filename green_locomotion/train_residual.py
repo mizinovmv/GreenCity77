@@ -9,7 +9,7 @@ import numpy as np
 from .residual import ACTOR_OBS, WBC_ACTIONS, ResidualObserver, apply_residual, command_vector, reward_terms, sample_commands
 
 
-def build_vec_env(env, policy, seed):
+def build_vec_env(env, policy, seed, sampler=sample_commands, apply=apply_residual, scan=None, stumble=None, torque_margin=None):
     import torch
     from green_locomotion.actuator_profile import resample_delay
     from rsl_rl.env import VecEnv
@@ -31,6 +31,7 @@ def build_vec_env(env, policy, seed):
             env.reset(seed=seed)
             self._resample(torch.arange(self.num_envs, device=self.device))
             self.targets = policy.action(env)
+            env.green_terrain_ready = True
 
         @property
         def episode_length_buf(self):
@@ -41,7 +42,7 @@ def build_vec_env(env, policy, seed):
             self.env.episode_length_buf = value
 
         def _resample(self, ids):
-            values = sample_commands(self.rng, len(ids))
+            values = sampler(self.rng, len(ids))
             self.commands[ids] = torch.as_tensor(values, device=self.device)
             self.timer[ids] = torch.as_tensor(self.rng.integers(200, 400, len(ids)), device=self.device)
             self.policy.command({'lin_vel_x': values[:, 0], 'lin_vel_y': values[:, 1], 'ang_vel_z': values[:, 2]},
@@ -53,13 +54,15 @@ def build_vec_env(env, policy, seed):
         def get_observations(self):
             wbc = torch.as_tensor(self.policy.controller.last_obs, device=self.device).clone()
             actor = self.observer.update(wbc, command_vector(self.policy, self.device))
+            if scan is not None:
+                actor = torch.cat((actor, scan(self.env)), dim=1)
             data = self.robot.data
             privileged = torch.cat((data.root_lin_vel_b.torch, data.root_pos_w.torch[:, 2:3], self._contacts().float()), dim=1)
             return TensorDict({'policy': actor, 'critic': torch.cat((actor, privileged), dim=1)}, batch_size=[self.num_envs])
 
         def step(self, actions):
             residual = actions.clamp(-1., 1.)
-            _, _, terminated, truncated, _ = self.env.step(apply_residual(self.policy, self.targets, residual))
+            _, _, terminated, truncated, _ = self.env.step(apply(self.policy, self.targets, residual))
             data = self.robot.data
             feet_speed = data.body_link_vel_w.torch[:, self.feet, :2].norm(dim=-1)
             limits = self.drive.actuator_effort_limit
@@ -67,6 +70,10 @@ def build_vec_env(env, policy, seed):
                                  data.projected_gravity_b.torch[:, :2], data.root_lin_vel_b.torch[:, 2],
                                  data.root_ang_vel_b.torch[:, :2], residual, self.observer.previous,
                                  self.drive.applied_effort / limits, (self._contacts().float() * feet_speed ** 2).sum(1))
+            if stumble is not None:
+                terms['stumble'] = -.5 * stumble(self.sensor, self.sensor_feet)
+            if torque_margin is not None:
+                terms['torque_margin'] = torque_margin(self.drive.applied_effort / limits)
             reward = sum(terms.values()) - 50. * terminated.float()
             self.observer.previous = residual.detach().clone()
             dones = terminated | truncated
@@ -83,6 +90,8 @@ def build_vec_env(env, policy, seed):
             self.targets = self.policy.action(self.env)
             log = {f'Reward/{name}': value.mean() for name, value in terms.items()}
             log['Metrics/fall_rate'] = terminated.float().mean()
+            if scan is not None:
+                log['Metrics/terrain_level'] = self.env.scene.terrain.terrain_levels.float().mean()
             return self.get_observations(), reward, dones.long(), {'time_outs': truncated, 'log': log}
 
     return ResidualVecEnv()
@@ -95,6 +104,9 @@ def main():
     parser.add_argument('--iterations', type=int, required=True)
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--output', required=True)
+    parser.add_argument('--terrain', action='store_true')
+    parser.add_argument('--high-steps', action='store_true', help='Train on 8-18 cm steps with a torque margin penalty')
+    parser.add_argument('--resume', help='Checkpoint to continue from')
     add_launcher_args(parser)
     args = parser.parse_args()
     output = Path(args.output)
@@ -125,6 +137,10 @@ def main():
     cfg.events.com = EventTermCfg(func=mdp.randomize_rigid_body_com, mode='startup', params={
         'asset_cfg': SceneEntityCfg('robot', body_names='torso'), 'com_range': {'x': (-.03, .03), 'y': (-.03, .03), 'z': (-.03, .03)}})
 
+    if args.terrain:
+        from .terrain_residual import HIGH_STEP_HEIGHTS_M, STEP_HEIGHTS_M, apply_terrain_scene
+        apply_terrain_scene(cfg, HIGH_STEP_HEIGHTS_M if args.high_steps else STEP_HEIGHTS_M)
+
     @configclass
     class ResidualPPOCfg(GreenPPOCfg):
         num_steps_per_env = 24
@@ -143,13 +159,24 @@ def main():
         try:
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             attach_sensor_noise(policy, profile, args.seed)
-            vec_env = build_vec_env(env, policy, args.seed)
+            options = {}
+            if args.terrain:
+                import torch
+                from .terrain_residual import joint_scales, normalized_scan, sample_terrain_commands, scaled_residual, stumble, torque_margin_penalty
+                scales = torch.as_tensor(joint_scales(policy.native_names), device=env.device)
+                options = dict(sampler=sample_terrain_commands, stumble=stumble,
+                               torque_margin=torque_margin_penalty if args.high_steps else None,
+                               apply=lambda active, targets, residual: scaled_residual(active, targets, residual, scales),
+                               scan=lambda active: normalized_scan(active.scene.sensors['height_scanner']))
+            vec_env = build_vec_env(env, policy, args.seed, **options)
             runner = create_rsl_rl_runner(vec_env, agent, str(output))
+            if args.resume:
+                runner.load(args.resume)
             runner.learn(args.iterations, init_at_random_ep_len=False)
             runner.save(str(output / 'final.pt'))
             runner.export_policy_to_jit(str(output), 'residual.pt')
             (output / 'training.json').write_text(json.dumps({'iterations': args.iterations, 'num_envs': args.num_envs,
-                'seed': args.seed, 'actor_obs': ACTOR_OBS, 'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40]}, indent=1))
+                'seed': args.seed, 'actor_obs': ACTOR_OBS, 'terrain': args.terrain, 'high_steps': args.high_steps, 'resume': args.resume, 'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40]}, indent=1))
         finally:
             env.close()
 

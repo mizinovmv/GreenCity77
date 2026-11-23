@@ -20,6 +20,7 @@ RAMP, HOLD = 75, 150
 LEG_LINK_M, KNEE_DEFAULT = .42, .299
 ARM_FORWARD_PITCH = -1.4
 STEP_FRONT_X = 1.5
+CURB_LENGTH_M = 2.5
 JOINT_GROUPS = ('shoulder_pitch', 'shoulder_roll', 'shoulder_yaw', 'elbow_pitch', 'elbow_yaw',
                 'wrist_pitch', 'wrist_roll', 'torso_yaw', 'neck_yaw', 'neck_pitch')
 
@@ -81,8 +82,14 @@ def extended_catalog():
     return cases
 
 
+def curb_catalog():
+    """Step up onto and down from a platform, for #57."""
+    return {f'curb-{cm}cm': dict(group='curb', vx=0., vy=0., wz=0., controls=900, channel='curb', vx_cmd=.5, height=cm / 100)
+            for cm in (5, 10, 15)}
+
+
 def all_cases():
-    return {**catalog(), **extended_catalog()}
+    return {**catalog(), **extended_catalog(), **curb_catalog()}
 
 
 def ramp(active, controls):
@@ -123,6 +130,7 @@ def main():
     parser.add_argument('--profile', choices=('real-v1', 'config'), default='real-v1')
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--residual', help='Exported residual policy applied over the frozen WBC')
+    parser.add_argument('--terrain-residual', help='Exported height-map residual applied over the frozen WBC')
     parser.add_argument('--residual-gate', type=float, help='Angular-rate threshold that enables the residual')
     parser.add_argument('--sim-profile', choices=('reference', 'balanced', 'fast'), default='reference')
     parser.add_argument('--reference', action='store_true', help='Feed coherent generated leg references')
@@ -147,13 +155,19 @@ def main():
     total = WARMUP_CONTROLS + case['controls']
     cfg.episode_length_s = total * .02 + 2
     cfg.seed = args.seed
+    if case['group'] == 'curb':
+        import isaaclab.sim as sim
+        from isaaclab.assets import AssetBaseCfg
+        cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
+            spawn=sim.CuboidCfg(size=(CURB_LENGTH_M, 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + CURB_LENGTH_M / 2, 0., case['height'] / 2)))
     if case['group'] == 'step':
         import isaaclab.sim as sim
         from isaaclab.assets import AssetBaseCfg
         cfg.scene.step_box = AssetBaseCfg(prim_path='/World/step_box', collision_group=-1,
             spawn=sim.CuboidCfg(size=(30., 8., case['height']), collision_props=sim.CollisionPropertiesCfg()),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(STEP_FRONT_X + 15., 0., case['height'] / 2)))
-    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'residual': args.residual, 'residual_gate': args.residual_gate, 'execution_error': None,
+    report = {'case': args.case, 'group': case['group'], 'profile': args.profile, 'seed': args.seed, 'reference': args.reference, 'sim_profile': args.sim_profile, 'residual': args.residual, 'terrain_residual': args.terrain_residual, 'residual_gate': args.residual_gate, 'execution_error': None,
               'source': 'Isaac simulation, not hardware', 'verdict': 'FAIL', 'reasons': ['not_measured']}
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)
@@ -175,6 +189,12 @@ def main():
             if args.residual:
                 from green_locomotion.residual import attach_residual
                 attach_residual(env, policy, args.residual, args.residual_gate)
+            if args.terrain_residual:
+                from green_locomotion.terrain_residual import attach_terrain_residual
+                end = STEP_FRONT_X + CURB_LENGTH_M if case['group'] == 'curb' else float('inf')
+                height = case.get('height', 0.) if case['group'] in ('curb', 'step') else 0.
+                attach_terrain_residual(env, policy, args.terrain_residual,
+                                        lambda x, y: height * ((x >= STEP_FRONT_X) & (x <= end)).float())
             gait, whole_body = None, None
             if args.reference and case['channel'] in ('vx', 'vy', 'wz', 'height', 'stop', 'pitch', 'roll'):
                 from green_locomotion.old_wbc import NATIVE_JOINT_MAP
@@ -302,6 +322,9 @@ def main():
                     if row['fallen']:
                         status = 'fall'
                         break
+                    if case['channel'] == 'curb' and row['displacement_m'] >= STEP_FRONT_X + CURB_LENGTH_M + 1.5:
+                        status = 'crossed'
+                        break
                     if case['channel'] == 'step' and row['displacement_m'] >= STEP_FRONT_X + 3.:
                         status = 'crossed'
                         break
@@ -324,7 +347,7 @@ def main():
             elif case['channel'] == 'stop':
                 speeds = [math.hypot(item['vx'], item['vy']) for item in trace[case['stop_at']:]]
                 tracking = 1. if len(speeds) > 50 and max(speeds[-25:]) < .1 else 0.
-            elif case['channel'] == 'step':
+            elif case['channel'] in ('step', 'curb'):
                 tracking = 1. if status == 'crossed' else 0.
             distance = float(np.sum([math.hypot(item['vx'], item['vy']) for item in trace]) * env.step_dt)
             summary = meter.summary(weight, distance)
