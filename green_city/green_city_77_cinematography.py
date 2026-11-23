@@ -1,7 +1,7 @@
 """Frame the seven green_city_77_ shots on the observed episode clock."""
 
 from dataclasses import dataclass
-from math import ceil, floor
+from math import ceil, cos, floor, sin
 
 import numpy as np
 
@@ -51,7 +51,26 @@ class Shot:
         return eye, target
 
 
-def plan_shots(take):
+@dataclass(frozen=True)
+class HeadShot(Shot):
+    """Dolly with the market pedestrian using its observed neck pose."""
+
+    def framing(self, elapsed, take):
+        neck = take.body_names.index('neck_pitch_link')
+        samples = take.body_poses[:, self.actor, neck]
+        time = self.start_s + elapsed
+        x, y, z = (np.interp(time, take.times, col) for col in samples[:, :3].T)
+        qx, qy, qz, qw = samples[:, 3:].T
+        headings = np.arctan2(2. * (qw * qz + qx * qy), 1. - 2. * (qy * qy + qz * qz))
+        yaw = np.interp(time, take.times, np.unwrap(headings))
+        front, side = np.array((cos(yaw), sin(yaw))), np.array((-sin(yaw), cos(yaw)))
+        progress = elapsed / self.duration_s
+        eye = (x, y) + (.94 - .12 * progress) * front + (.42 + .15 * progress) * side
+        target = (x, y) + .065 * front
+        return np.r_[eye, z + .23], np.r_[target, z + .14]
+
+
+def plan_shots(take, *, head_closeup=False):
     """Locate duties and the strike in the report instead of assuming fleet indices."""
     missions = take.report['missions']
 
@@ -68,9 +87,22 @@ def plan_shots(take):
 
     crossing = actor('crosswalk', lambda m: (m.get('requested_gait') != 'run', abs(m['start_xy'][0] + 37.5),
                                              m['start_xy'][1] > 0))
-    cross_x, _ = missions[crossing]['start_xy']
-    cross_at = missions[crossing]['reached_at_s'][0]
-    cross_start = window(cross_at, 11.8, 10.)
+    cross_row = missions[crossing]
+    cross_x, cross_y = cross_row['start_xy']
+    run_evidence = cross_row.get('running', {})
+    if run_evidence.get('running_verified'):
+        cross_start = window(run_evidence['window_s'][0], 1.1, 10.)
+        rx, ry = take.smoothed_xy(cross_start, crossing)
+        direction = np.sign(cross_row['checkpoint_xy'][0][1] - cross_y)
+        cross_shot = Shot('02-crosswalk', 'sunset', cross_start, 10., 2.5,
+                          (rx - 3.4, ry + 2.9 * direction, 1.85), (.52, -.38 * direction, -.14),
+                          (rx + .20, ry + .24 * direction, .94), (.08, .18 * direction, .03),
+                          28., 4.5, crossing, tracking=(1., .90))
+    else:
+        cross_start = window(cross_row['reached_at_s'][0], 11.8, 10.)
+        cross_shot = Shot('02-crosswalk', 'sunset', cross_start, 10., 5.,
+                          (cross_x - 5.2, 5.2, 2.65), (1.18, -.52, -.26),
+                          (cross_x + .45, -.32, 1.2), (.45, .85, -.08), 28., 6.3)
 
     market = actor('market_checkin', lambda m: (m.get('requested_gait') == 'run', np.linalg.norm(
         np.asarray(m['checkpoint_xy'][0]) - (-47.5, -8.15))))
@@ -95,12 +127,10 @@ def plan_shots(take):
     qx, qy = take.smoothed_xy(quay_start, quay)
     qd = np.sign(quay_row['checkpoint_xy'][-1][0] - quay_row['start_xy'][0])
 
-    return (
+    shots = (
         Shot('01-district', 'sunset', window(1.1, 0., 9.), 9., 6.,
              (-62.5, 11.7, 11.7), (6.6, -.8, -2.6), (-35., -1.7, 2.7), (4., 1., -.4), 24., 9.),
-        Shot('02-crosswalk', 'sunset', cross_start, 10., 5.,
-             (cross_x - 5.2, 5.2, 2.65), (1.18, -.52, -.26),
-             (cross_x + .45, -.32, 1.2), (.45, .85, -.08), 28., 6.3),
+        cross_shot,
         Shot('03-market', 'sunset', market_start, 9., 5.8,
              (mx + md * 4.2, my + 4.65, 2.02), (-md * .60, -.24, -.13),
              (mx + .10 * md, my - .54, .84), (md * .55, -.04, -.02), 26., 3.2, market),
@@ -116,3 +146,17 @@ def plan_shots(take):
         Shot('07-combined', 'twilight', window(13.4, 0., 9.), 9., 4.,
              (-34.5, 43.7, 17.2), (4.8, -1.4, 2.6), (-31.9, .65, 2.2), (-1.5, -1.35, .24), 21., 8.),
     )
+    if head_closeup:
+        closeup = HeadShot('08-head', 'twilight', window(market_start + 3.8, 0., 4.), 4., 1.7,
+                           (), (), (), (), 48., 8., market)
+        shots += (closeup,)
+    dialogue = take.report.get('conversation')
+    if dialogue:
+        turns = dialogue['turns']
+        route_indices = {mission['route']: i for i, mission in enumerate(missions)}
+        talk_start = window(turns[0]['start_s'], .25, 6.5)
+        tx, ty = np.mean([take.smoothed_xy(talk_start, route_indices[turn['route']]) for turn in turns], axis=0)
+        shots += (Shot('09-dialogue', 'sunset', talk_start, 6.5, 2.,
+                       (tx + .8, ty + 4.6, 2.2), (-1.1, -.35, -.15),
+                       (tx, ty, 1.15), (.08, .07, .06), 31., 5.6),)
+    return shots

@@ -1,7 +1,7 @@
 from collections import Counter
 from dataclasses import replace
 from itertools import combinations
-from math import cos, dist, sin
+from math import cos, dist, pi, sin
 
 import pytest
 
@@ -104,6 +104,18 @@ def test_crossing_on_red_or_discontinuous_motion_cannot_pass():
     other = Duty(a)
     sample(other, a.depart_at, a.route.checkpoints[0])
     assert other.report()['reason'] == 'discontinuous_motion'
+
+
+def test_lateral_feedback_respects_departure_and_counters_drift_in_either_direction():
+    for a in (item for item in assign(17) if item.route.duty == 'quay_patrol'):
+        duty = Duty(a)
+        heading = a.route.heading
+        left = (-sin(heading), cos(heading))
+        xy = tuple(p + .25 * n for p, n in zip(a.start_xy, left))
+        assert duty.lateral_command(a.depart_at - .01, xy, left, heading) == 0.
+        assert duty.lateral_command(a.depart_at, xy, left, heading) == pytest.approx(-.22)
+        assert duty.lateral_command(a.depart_at, xy, left, heading + pi) == pytest.approx(.22)
+        assert duty.lateral_command(a.depart_at, a.start_xy, (0., 0.), heading) == 0.
 
 
 def test_goal_without_contacts_and_fall_are_rejected():

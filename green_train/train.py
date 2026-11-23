@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from green_locomotion.phase_gait import PhaseGait, RUN_SPEED, WALK_COMMAND
+from green_locomotion.phase_gait import AIRBORNE_APEX_PHASE, PhaseGait, RUN_SPEED, WALK_COMMAND
 
 from .policy import HIDDEN_DIMS, WBC_ACTIONS, WBC_OBS, build_actor, extract_mlp, widen_input
 from .metrics import SkillMetrics, foot_clearance, per_step, readiness
@@ -49,7 +49,8 @@ def arm_references(names, defaults, blend):
 
 
 def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24,
-                  *, slow_gait=False, phase_gait=False, run_propulsion=False, walk_rhythm=False):
+                  *, slow_gait=False, phase_gait=False, run_propulsion=False, walk_rhythm=False,
+                  walk_pauses=False, run_airborne=False):
     import isaaclab.envs.mdp as mdp
     import torch
     from green_locomotion.actuator_profile import resample_delay
@@ -73,7 +74,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             self.ids = torch.as_tensor(policy.joint_ids, device=self.device, dtype=torch.long)
             self.skill = np.zeros(self.num_envs, int)
             self.running = np.zeros(self.num_envs, bool)
-            self.phase_gait = (PhaseGait(self.controller, env.step_dt, propulsion=run_propulsion, walk_rhythm=walk_rhythm)
+            self.phase_gait = (PhaseGait(self.controller, env.step_dt, propulsion=run_propulsion,
+                                        walk_rhythm=walk_rhythm, airborne=run_airborne)
                                if phase_gait else None)
             if walk_rhythm:
                 self.rhythm_joints = [self.controller.joint_names.index(name) for name in self.phase_gait.names]
@@ -129,6 +131,10 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                     values['lin_vel_x'] = np.where(self.running[group], runs, walks).astype(np.float32)
                     values['pitch'] = np.where(self.running[group], .09, .03).astype(np.float32)
                     values['ang_vel_z'] = self.rng.uniform(-.18, .18, len(group)).astype(np.float32)
+                    if walk_pauses:
+                        paused = self.rng.random(len(group)) < .16
+                        for name in ('lin_vel_x', 'ang_vel_z', 'pitch'):
+                            values[name][paused] = 0.
                 blend = values.pop('arm_blend')
                 joints = {name: float(self.defaults[name]) for name in self.controller.command_names if name in self.defaults and any(k in name for k in ('shoulder', 'elbow'))}
                 refs = {name: np.full(len(group), start, np.float32) for name, start in joints.items()}
@@ -230,6 +236,10 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 match = (contact == stance).float().mean(dim=1)
                 terms['phase_contact'] = 3. * blend.float() * (2. * match - 1.)
                 terms['run_flight'] = (8. if run_propulsion else 2.) * (blend * run).float() * (~stance.any(dim=1) & ~contact.any(dim=1))
+                if run_airborne:
+                    # Reward observed flight, with the strongest incentive in the intended flight phase.
+                    flight_weight = torch.where(stance.any(dim=1), 3., 15.)
+                    terms['run_flight'] = flight_weight * (blend * run).float() * ~contact.any(dim=1)
                 if walk_rhythm:
                     indices = self.rhythm_joints
                     target = self.controller.reference()[:, indices] + self.controller.act_default[indices]
@@ -241,9 +251,11 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 terms['single_stance'] *= 1. - run.float()
                 if run_propulsion:
                     phase = torch.as_tensor(self.phase_gait.phase, device=self.device, dtype=torch.float32)
-                    vz = .52 * torch.sin(4. * torch.pi * (phase - .16))
+                    peak, offset = (.70, AIRBORNE_APEX_PHASE) if run_airborne else (.52, .16)
+                    vz = peak * torch.sin(4. * torch.pi * (phase - offset))
                     terms['vertical_speed'] *= 1. - run.float()
-                    terms['run_push_off'] = (blend * run).float() * torch.exp(-4. * (state['velocity_z'] - vz) ** 2)
+                    weight = 2.5 if run_airborne else 1.
+                    terms['run_push_off'] = weight * (blend * run).float() * torch.exp(-4. * (state['velocity_z'] - vz) ** 2)
             if track_swing_timing:
                 timing_weight = 3. if walk_rhythm else 1.
                 terms['slow_swing_timing'] = timing_weight * slow_swing_timing(
@@ -352,16 +364,23 @@ def main():
                         help='Fine-tune a phase-conditioned walk and jog on flat ground')
     parser.add_argument('--run-propulsion', action='store_true',
                         help='Emphasize a physical toe-off and airborne running phase')
+    parser.add_argument('--run-airborne', action='store_true', help='Fine-tune the extended flight and push-off schedule')
     parser.add_argument('--walk-rhythm', action='store_true',
                         help='Emphasize longer steps and lateral balance in walking-only training')
+    parser.add_argument('--walk-pauses', action='store_true',
+                        help='Include stationary commands between walking intervals')
     add_launcher_args(parser)
     args = parser.parse_args()
     if (args.iterations is None) == (args.evaluate is None):
         parser.error('give exactly one of --iterations or --evaluate')
     if args.walk_rhythm and (not args.phase_gait or args.run_propulsion):
         parser.error('--walk-rhythm needs --phase-gait and a walking-only training run')
+    if args.walk_pauses and not args.walk_rhythm:
+        parser.error('--walk-pauses requires --walk-rhythm')
     if args.run_propulsion and not args.phase_gait:
         parser.error('--run-propulsion requires --phase-gait')
+    if args.run_airborne and not args.run_propulsion:
+        parser.error('--run-airborne requires --run-propulsion')
     if args.slow_gait and args.phase_gait:
         parser.error('choose one gait-training mode')
     if (args.slow_gait or args.phase_gait) and not args.resume and args.evaluate is None:
@@ -419,7 +438,8 @@ def main():
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
             vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed, output / 'metrics.json',
                                     agent.num_steps_per_env, slow_gait=args.slow_gait, phase_gait=args.phase_gait,
-                                    run_propulsion=args.run_propulsion, walk_rhythm=args.walk_rhythm)
+                                    run_propulsion=args.run_propulsion, walk_rhythm=args.walk_rhythm,
+                                    walk_pauses=args.walk_pauses, run_airborne=args.run_airborne)
             runner = create_rsl_rl_runner(vec_env, agent, str(output))
             load_original_weights(runner.alg.actor, layers)
             if args.resume:
@@ -435,7 +455,8 @@ def main():
                 'actor_obs': ACTOR_OBS, 'skills': list(SKILL_NAMES), 'skill_failure': vec_env.sampler.failure.tolist(),
                 'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40],
                 'slow_gait': args.slow_gait, 'phase_gait': args.phase_gait, 'run_propulsion': args.run_propulsion,
-                'walk_rhythm': args.walk_rhythm, 'resume': args.resume}, indent=1))
+                'walk_rhythm': args.walk_rhythm, 'walk_pauses': args.walk_pauses,
+                'run_airborne': args.run_airborne, 'resume': args.resume}, indent=1))
         finally:
             env.close()
 

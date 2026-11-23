@@ -34,18 +34,25 @@ def test_propulsion_changes_only_the_running_bodies():
     controller = SimpleNamespace(num_envs=2, command_names=names, commands=commands)
     plain = PhaseGait(controller, .02)
     propelled = PhaseGait(controller, .02, propulsion=True)
+    airborne = PhaseGait(controller, .02, propulsion=True, airborne=True)
     heights, ankle = [], []
+    flight, extended_flight = 0, 0
     for _ in range(50):
         speed, running = np.array([.78, 1.8]), np.array([False, True])
         original, _, _, _ = plain.advance(speed, running)
-        refs, _, _, _ = propelled.advance(speed, running)
+        refs, stance, _, _ = propelled.advance(speed, running)
+        extended, extended_stance, _, _ = airborne.advance(speed, running)
         assert all(original[name][0] == refs[name][0] for name in original)
+        assert all(extended[name][0] == refs[name][0] for name in refs)
+        flight += not stance[1].any()
+        extended_flight += not extended_stance[1].any()
         assert refs['root_height'][0] == .9
         assert refs['left_ankle_u_crank_joint'][0] == 0.
         heights.append(refs['root_height'][1])
         ankle.append(refs['left_ankle_u_crank_joint'][1])
     assert min(heights) < .88 < .92 < max(heights)
     assert min(ankle) < -.05 < .10 < max(ankle)
+    assert extended_flight > flight
 
 
 def test_walking_rhythm_keeps_runner_references_and_adds_walk_weight_transfer():

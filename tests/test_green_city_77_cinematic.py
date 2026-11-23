@@ -20,13 +20,14 @@ def take_directory(tmp_path):
         dict(route='cross_0_1', duty='crosswalk', start_xy=[-38.2, -3.35], checkpoint_xy=[[-38.2, 3.8]],
              reached_at_s=[17.4], final_xyz=[-38.2, 3.8, .9]),
     ]
-    poses = np.zeros((1500, len(missions), 1, 7), dtype=np.float32)
+    poses = np.zeros((1500, len(missions), 2, 7), dtype=np.float32)
     for index, mission in enumerate(missions):
         mission['success'] = True
         poses[:, index, 0, :3] = np.linspace([*mission['start_xy'], .9], mission['final_xyz'], len(poses))
+        poses[:, index, 1, :3] = poses[:, index, 0, :3] + [0., 0., .70]
     poses[..., 6] = 1.
     observations = tmp_path / 'physics-observations.npz'
-    np.savez_compressed(observations, body_poses=poses, body_names=['root'],
+    np.savez_compressed(observations, body_poses=poses, body_names=['root', 'neck_pitch_link'],
                         route_names=[mission['route'] for mission in missions], ball_names=['football_1'],
                         ball_positions=np.broadcast_to([-60.7, -1.09, .12], (len(poses), 1, 3)),
                         frame_period_s=.02, first_sample_s=.02, signal_times_s=[2.8, 4.1])
@@ -57,6 +58,18 @@ def test_every_shot_moves_the_camera(take_directory):
         end_eye, end_target = shot.framing((shot.frames - 1) / FPS, take)
         assert np.linalg.norm(end_eye - start_eye) > .05, shot.name
         assert np.linalg.norm(end_target - start_target) > .05, shot.name
+
+
+def test_head_closeup_tracks_the_recorded_neck(take_directory):
+    take = RecordedTake(take_directory)
+    closeup = plan_shots(take, head_closeup=True)[-1]
+    assert closeup.name == '08-head' and closeup.actor == 2
+    assert closeup.frames == 120
+    eye, target = closeup.framing(0., take)
+    _, target_later = closeup.framing(1., take)
+    assert target[2] == pytest.approx(1.74)
+    assert target_later[0] < target[0] and target_later[1] == pytest.approx(target[1])
+    assert .8 < np.linalg.norm(eye - target) < 1.1
 
 
 def test_timeline_uses_the_stage_time_code_rate():
@@ -107,6 +120,24 @@ def test_cinematic_rejects_fast_walk_labeled_as_run(take_directory):
     report_path.write_text(json.dumps(report))
     with pytest.raises(ValueError, match='verified running'):
         RecordedTake(take_directory)
-    report['missions'][3]['running']['running_verified'] = True
+    report['missions'][3]['running'] = {'running_verified': True, 'window_s': [7.2, 10.1]}
     report_path.write_text(json.dumps(report))
-    assert RecordedTake(take_directory).report['missions'][3]['running']['running_verified']
+    crosswalk = plan_shots(RecordedTake(take_directory))[1]
+    assert crosswalk.actor == 3
+    assert crosswalk.start_s + .8 <= 7.2 < 10.1 <= crosswalk.start_s + 5.8
+
+
+def test_conversation_coverage_requires_both_physical_turns(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report['conversation'] = {'success': True, 'turns': [
+        {'route': 'market_0_1', 'start_s': 9., 'success': True},
+        {'route': 'quay_1_1', 'start_s': 11.8, 'success': False},
+    ]}
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match='both verified conversation turns'):
+        RecordedTake(take_directory)
+    report['conversation']['turns'][1]['success'] = True
+    path.write_text(json.dumps(report))
+    shot = plan_shots(RecordedTake(take_directory))[-1]
+    assert shot.name == '09-dialogue' and shot.start_s < 9. < 11.8 < shot.time(shot.frames - 1)
