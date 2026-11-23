@@ -32,7 +32,7 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
 def test_head_finish_overrides_only_the_instanced_head_visuals():
     pytest.importorskip('pxr')
     from pxr import Sdf, Usd, UsdGeom, UsdShade
-    from green_city.green_head_finish import apply_green_head_finish
+    from green_city.green_head_finish import apply_green_head_finish, update_green_head_light, visor_light_color
 
     stage = Usd.Stage.CreateInMemory()
     original = UsdShade.Material.Define(stage, '/Original')
@@ -58,7 +58,8 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
         instance.SetInstanceable(True)
     authored = stage.GetRootLayer().ExportToString()
 
-    apply_green_head_finish(stage, [robot])
+    light = apply_green_head_finish(stage, [robot])
+    update_green_head_light(stage, light, 1.)
 
     def bound(path):
         proxy = stage.GetPrimAtPath(path + '/neck_pitch_link')
@@ -68,11 +69,15 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
     assert bound(shell) == '/World/GreenHeadFinishes/Shell'
     assert bound(left) == bound(right) == '/World/GreenHeadFinishes/StereoHousing'
     assert bound(collision) == '/Original'
+    mask = UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Shell/LightMask')
+    assert Path(mask.GetInput('file').Get().resolvedPath).is_file()
+    assert tuple(light.Get()) == pytest.approx((*visor_light_color(1.), 1.))
     shell_mesh = UsdGeom.Mesh.Get(stage, shell + '/neck_pitch_link')
     smoothed = UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('normals')
     assert smoothed.GetInterpolation() == UsdGeom.Tokens.vertex and not smoothed.IsIndexed()
     assert len(smoothed.Get()) == 4
     assert len(UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('greenHeadColor').Get()) == 4
+    assert len(UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('greenHeadLightUv').Get()) == 4
     assert UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Shell/Surface').GetInput('diffuseColor').HasConnectedSource()
     assert tuple(smoothed.Get()[0]) == pytest.approx((0., 2**-.5, 2**-.5))
     assert shell_mesh.GetPointsAttr().Get() == mesh.GetPointsAttr().Get()
@@ -86,14 +91,29 @@ def test_head_finish_distinguishes_the_visor_trim_and_shell():
     import numpy as np
     from green_city.green_head_finish import shell_finish
 
-    color, roughness, metallic = shell_finish(np.asarray([
+    color, roughness, metallic, light_uv = shell_finish(np.asarray([
         (.11, 0., .16),  # Front, between the stereo cameras.
         (.11, 0., .226),  # Transition above the brow.
         (-.08, 0., .16),  # Back of the shell at eye height.
         (.09, 0., .25),  # Crown above the visor.
     ]))
-    assert color[0, 1] < color[1, 1] < color[2, 1]
+    assert color[0, 1] < color[2, 1] < color[1, 1]
+    assert color.max() < .1
     assert color[1, 1] > color[1, 0]
     assert color[2] == pytest.approx(color[3])
     assert roughness[0] < roughness[2]
     assert metallic[0] > metallic[2]
+    assert light_uv[1, 1] == pytest.approx(.5)
+    assert light_uv[2, 0] < 0.
+
+
+def test_visor_light_cycles_through_three_colors_and_wraps_smoothly():
+    from green_city.green_head_finish import visor_light_color
+
+    teal, blue, jade = (visor_light_color(t) for t in (0., 1., 2.))
+    assert teal[1] > teal[2] > teal[0]
+    assert blue[2] > blue[1] > blue[0]
+    assert jade[1] > jade[2] > jade[0] and jade[2] < teal[2]
+    assert visor_light_color(.5) == pytest.approx(tuple((a + b) / 2 for a, b in zip(teal, blue)))
+    assert visor_light_color(3.) == teal
+    assert visor_light_color(2.999) == pytest.approx(teal, abs=.00001)

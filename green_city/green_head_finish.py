@@ -1,13 +1,20 @@
 """Session-layer finishes for the audited Green head and stereo camera housings."""
 
+from pathlib import Path
+
 import numpy as np
 
 HEAD = 'Geometry/root/pelvis_link/torso_yaw_link/neck_yaw_link/neck_pitch_link'
 SHELL = 'neck_pitch_link'
+CHARCOAL = (.035, .052, .049)
+TRIM = (.023, .067, .061)
+LIGHT_PERIOD_S = 3.
+LIGHT_COLORS = ((.009, .86, .48), (.025, .22, 1.12), (.085, .88, .12))
+LIGHT_MASK = Path(__file__).resolve().parent / 'assets' / 'green_visor_mask.png'
 
 
 def shell_finish(points):
-    """Fit a ceramic shell, a dark faceplate and a teal reveal to Green's head."""
+    """Fit the charcoal finish and light mask to Green's native head coordinates."""
     x, y, z = points.T
 
     def smooth_mask(distance, width):
@@ -15,18 +22,35 @@ def shell_finish(points):
         return t * t * (3. - 2. * t)
 
     sweep = (y / .074) ** 2
-    brow = .222 - .028 * sweep
+    brow_height = z - (.222 - .028 * sweep)
     chin = .068 + .040 * sweep
     face = smooth_mask(x - .055, .016) * smooth_mask(z - chin, .012)
-    visor = face * smooth_mask(brow - z, .009)
-    rim = face * smooth_mask(brow + .008 - z, .009) - visor
-    porcelain = 1. - visor - rim
-    color = (porcelain[:, None] * (.55, .64, .60)
+    visor = face * smooth_mask(-brow_height, .009)
+    rim = face * smooth_mask(.008 - brow_height, .009) - visor
+    shell = 1. - visor - rim
+    color = (shell[:, None] * CHARCOAL
              + visor[:, None] * (.010, .024, .033)
-             + rim[:, None] * (.041, .29, .23))
-    roughness = .37 * porcelain + .22 * visor + .30 * rim
-    metallic = .13 * porcelain + .44 * visor + .28 * rim
-    return color, roughness, metallic
+             + rim[:, None] * TRIM)
+    roughness = .40 * shell + .22 * visor + .30 * rim
+    metallic = .22 * shell + .44 * visor + .28 * rim
+    # The texture's centerline follows the visor brow. Its left edge fades out at the temples.
+    light_uv = np.column_stack(((x - .047) / .021, .5 + (brow_height - .004) / .022))
+    return color, roughness, metallic, light_uv
+
+
+def visor_light_color(seconds):
+    position = (seconds % LIGHT_PERIOD_S) / LIGHT_PERIOD_S * len(LIGHT_COLORS)
+    index = int(position)
+    blend = position - index
+    blend = blend * blend * (3. - 2. * blend)
+    return tuple(a + (b - a) * blend for a, b in zip(LIGHT_COLORS[index], LIGHT_COLORS[(index + 1) % len(LIGHT_COLORS)]))
+
+
+def update_green_head_light(stage, light, seconds):
+    from pxr import Usd
+
+    with Usd.EditContext(stage, stage.GetSessionLayer()):
+        light.Set((*visor_light_color(seconds), 1.))
 
 
 def define_smooth_shell(stage, visual):
@@ -52,11 +76,12 @@ def define_smooth_shell(stage, visual):
     primvar = api.CreatePrimvar('normals', Sdf.ValueTypeNames.Normal3fArray, UsdGeom.Tokens.vertex)
     primvar.Set(Vt.Vec3fArray.FromNumpy(normals))
     primvar.BlockIndices()
-    color, roughness, metallic = shell_finish(points)
+    color, roughness, metallic, light_uv = shell_finish(points)
     for name, kind, values in (
         ('greenHeadColor', Sdf.ValueTypeNames.Color3fArray, Vt.Vec3fArray.FromNumpy(color.astype(np.float32))),
         ('greenHeadRoughness', Sdf.ValueTypeNames.FloatArray, Vt.FloatArray.FromNumpy(roughness)),
         ('greenHeadMetallic', Sdf.ValueTypeNames.FloatArray, Vt.FloatArray.FromNumpy(metallic)),
+        ('greenHeadLightUv', Sdf.ValueTypeNames.TexCoord2fArray, Vt.Vec2fArray.FromNumpy(light_uv)),
     ):
         api.CreatePrimvar(name, kind, UsdGeom.Tokens.vertex).Set(values)
     return style.GetPath()
@@ -68,7 +93,7 @@ def apply_green_head_finish(stage, robot_paths):
     with Usd.EditContext(stage, stage.GetSessionLayer()):
         materials = {}
         for name, color, roughness, metallic, clearcoat in (
-            ('Shell', (.55, .64, .60), .37, .13, .38),
+            ('Shell', CHARCOAL, .40, .22, .26),
             ('StereoHousing', (.011, .018, .023), .19, .40, .34),
         ):
             path = f'/World/GreenHeadFinishes/{name}'
@@ -91,6 +116,21 @@ def apply_green_head_finish(stage, robot_paths):
                     surface_input = shader.GetInput(key)
                     reader.CreateInput('fallback', kind).Set(surface_input.Get())
                     surface_input.ConnectToSource(reader.CreateOutput('result', kind))
+                uv = UsdShade.Shader.Define(stage, path + '/LightUv')
+                uv.CreateIdAttr('UsdPrimvarReader_float2')
+                uv.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('greenHeadLightUv')
+                mask = UsdShade.Shader.Define(stage, path + '/LightMask')
+                mask.CreateIdAttr('UsdUVTexture')
+                mask.CreateInput('file', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(str(LIGHT_MASK)))
+                for key, value in (('sourceColorSpace', 'raw'), ('wrapS', 'clamp'), ('wrapT', 'clamp')):
+                    mask.CreateInput(key, Sdf.ValueTypeNames.Token).Set(value)
+                mask.CreateInput('fallback', Sdf.ValueTypeNames.Float4).Set((0., 0., 0., 1.))
+                mask.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(
+                    uv.CreateOutput('result', Sdf.ValueTypeNames.Float2))
+                shader.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).ConnectToSource(
+                    mask.CreateOutput('rgb', Sdf.ValueTypeNames.Float3))
+                light = mask.CreateInput('scale', Sdf.ValueTypeNames.Float4)
+                light.Set((*visor_light_color(0.), 1.))
             material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
             materials[name] = material
 
@@ -107,6 +147,7 @@ def apply_green_head_finish(stage, robot_paths):
                     if smooth_shell is None:
                         smooth_shell = define_smooth_shell(stage, visual)
                     visual.GetInherits().AddInherit(smooth_shell)
-                # Bind at each visual's instance root so its shared mesh stays instanced.
+                # Bind at each visual's instance root so the native mesh stays instanced.
                 UsdShade.MaterialBindingAPI.Apply(visual).Bind(
                     materials[finish], UsdShade.Tokens.strongerThanDescendants)
+        return light
