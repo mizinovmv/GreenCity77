@@ -33,3 +33,17 @@ tmux new-session -d -s green-train-NEW \
 | `issue94/smoke-launcher-2` | 40 | Выход 0, сбросы и выбор навыков работают. Двойная опора 0,43–0,54, стопа в воздухе 0,23–0,29, ступени проваливаются в 89% эпизодов. |
 
 Это проверка запуска, а не результат обучения. Приёмка #94 требует полной матрицы не хуже 93 PASS, 4 WARN, 2 FAIL и бордюров 5, 10 и 15 см на трёх seed.
+
+## Verify the exported actor in native physics
+
+The current curriculum applies 20–60 N·s disturbances through torso forces over five controls. It raises the swing-clearance target when the live rays see higher ground immediately ahead. The frozen controller supplies the initial weights. Each evaluation below uses the exported unified actor directly through the native Green joint interface.
+
+```bash
+actor=/path/to/training-run/model/unified.pt
+export GREEN_CAPABILITY_ARGS="--unified-policy $actor --seed 17 --enforce-bus-power"
+GREEN_RUN_ROOT=/path/to/new-matrix bash scripts/run_green_capability.sh real-v1 5
+GREEN_RUN_ROOT=/path/to/new-curbs bash scripts/run_green_capability.sh real-v1 3 \
+  curb-5cm curb-10cm curb-15cm
+```
+
+Repeat the curb command with seeds 23 and 41. Each result records the actor hash, loaded contacts on both levels, torque saturation and peak mechanical power. Summarize all native results before scoring the policy against the baseline.
