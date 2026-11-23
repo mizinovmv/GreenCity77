@@ -44,8 +44,9 @@ def open_replay(path, take):
         raise ValueError('Audited Green link names do not match the recording')
 
     stage = Usd.Stage.CreateNew(str(path))
+    # The native observations use the stage clock. The encoder samples that clock at 30 fps.
     stage.SetTimeCodesPerSecond(1. / take.period)
-    stage.SetFramesPerSecond(FPS)
+    stage.SetFramesPerSecond(1. / take.period)
     stage.SetStartTimeCode(0.)
     stage.SetEndTimeCode(len(take.times))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
@@ -128,8 +129,8 @@ def configure_rtx(settings, dlss):
         settings.set(name, value)
 
 
-def set_shot(stage, camera, transform, shot, take):
-    from pxr import Gf, UsdGeom
+def set_shot(stage, camera, shot, take):
+    from pxr import UsdGeom
 
     from .darsena_camera import stage_lights
 
@@ -138,18 +139,31 @@ def set_shot(stage, camera, transform, shot, take):
     mm_to_camera_units = .01 / UsdGeom.GetStageMetersPerUnit(stage)
     camera.GetFocalLengthAttr().Set(shot.lens_mm * mm_to_camera_units)
     camera.GetFStopAttr().Set(shot.f_stop)
-    transform.Clear()
-    focus = camera.GetFocusDistanceAttr()
-    focus.Clear()
-    for frame in range(shot.frames):
-        eye, target = (Gf.Vec3d(*vector.tolist()) for vector in shot.framing(frame / FPS, take))
-        time_code = shot.time(frame) / take.period
-        transform.Set(Gf.Matrix4d().SetLookAt(eye, target, Gf.Vec3d.ZAxis()).GetInverse(), time_code)
-        focus.Set((target - eye).GetLength(), time_code)
+
+
+def set_camera_frame(camera, transform, shot, index, take):
+    from pxr import Gf
+
+    eye, target = (Gf.Vec3d(*vector.tolist()) for vector in shot.framing(index / FPS, take))
+    # Apply the camera pose directly. Kit advances the replay clock for the
+    # recorded physics, while the camera stays at this frame's explicit pose.
+    matrix = Gf.Matrix4d().SetLookAt(eye, target, Gf.Vec3d.ZAxis()).GetInverse()
+    if not transform.Set(matrix) or not camera.GetFocusDistanceAttr().Set((target - eye).GetLength()):
+        raise RuntimeError(f'Could not position the camera for {shot.name} frame {index}')
+
+
+def sync_timeline_rate(timeline, stage):
+    """Match the timeline clock to the stage time codes used by camera keys."""
+    rate = stage.GetTimeCodesPerSecond()
+    timeline.set_time_codes_per_second(rate)
+    actual = timeline.get_time_codes_per_second()
+    if abs(actual - rate) > 1e-6:
+        raise RuntimeError(f'Timeline runs at {actual} time codes/s, stage needs {rate}')
 
 
 def read_frame(rep, timeline, rgb, t):
     timeline.set_current_time(t)
+    timeline.commit()
     rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
     if abs(timeline.get_current_time() - t) > 1e-6:
         raise RuntimeError(f'Kit moved the replay clock away from the requested {t:.6f}s')
@@ -160,7 +174,7 @@ def read_frame(rep, timeline, rgb, t):
     return frame
 
 
-def benchmark_shot(app, timeline, texture, settings, shot, still, selected):
+def benchmark_shot(app, timeline, texture, settings, shot, aim_camera, still, selected):
     """Time the same moving 1440p camera without annotator readback or encoding."""
     count = 60
     first = min(max(0, still - count // 2), shot.frames - count)
@@ -168,6 +182,7 @@ def benchmark_shot(app, timeline, texture, settings, shot, still, selected):
     results = {}
     for dlss, value in DLSS.items():
         settings.set(mode_setting, value)
+        aim_camera(first)
         timeline.set_current_time(shot.time(first))
         timeline.commit()
         for _ in range(18):
@@ -175,6 +190,7 @@ def benchmark_shot(app, timeline, texture, settings, shot, still, selected):
         begin = texture.get_frame_info()['frame_number']
         start = perf_counter()
         for index in range(first, first + count):
+            aim_camera(index)
             timeline.set_current_time(shot.time(index))
             timeline.commit()
             app.update()
@@ -190,16 +206,15 @@ def benchmark_shot(app, timeline, texture, settings, shot, still, selected):
 
 
 @contextmanager
-def encode_video(output, duration, threads):
+def encode_video(output, threads):
     width, height = RESOLUTION
     grade = ('scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,'
              'setsar=1,eq=contrast=1.015:saturation=1.06:gamma=1.10:gamma_weight=0.75')
-    fade = f'fade=t=in:d=0.45,fade=t=out:st={duration - .65:.6f}:d=0.65'
     pending = output.with_suffix('.partial.mp4')
     command = [
         'ffmpeg', '-nostdin', '-v', 'error', '-n', '-filter_threads', '2', '-f', 'rawvideo',
         '-pixel_format', 'rgba', '-video_size', f'{width}x{height}', '-framerate', str(FPS), '-i', '-',
-        '-vf', f'{grade},{fade}', '-an', '-c:v', 'libx264', '-threads', str(threads), '-preset', 'veryfast',
+        '-vf', grade, '-an', '-c:v', 'libx264', '-threads', str(threads), '-preset', 'veryfast',
         '-crf', '17', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
         '-movflags', '+faststart', str(pending),
     ]
@@ -258,8 +273,9 @@ def render(app, args, take, replay, shots):
     if not context.open_stage(str(replay)):
         raise RuntimeError(f'Kit could not open {replay}')
     stage = context.get_stage()
-    # Camera and light presets are render-session opinions; the observed replay stays immutable.
+    # Render settings are session opinions. Keep the recorded replay layer intact.
     stage.SetEditTarget(stage.GetSessionLayer())
+    stage.SetFramesPerSecond(1. / take.period)
     camera = UsdGeom.Camera.Define(stage, CAMERA)
     sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)
     camera.CreateHorizontalApertureAttr(sensor_width)
@@ -272,6 +288,7 @@ def render(app, args, take, replay, shots):
     timeline = omni.timeline.get_timeline_interface()
     timeline.set_auto_update(False)
     timeline.pause()
+    sync_timeline_rate(timeline, stage)
 
     rows = []
     stills = args.output / 'stills'
@@ -279,24 +296,30 @@ def render(app, args, take, replay, shots):
     output = args.output / 'darsena.mp4'
     frames = sum(shot.frames for shot in shots)
     reel_frame = 0
-    stream = nullcontext() if args.preview else encode_video(output, frames / FPS, args.encoder_threads)
+    stream = nullcontext() if args.preview else encode_video(output, args.encoder_threads)
     attached = False
     try:
         with stream as writer:
             for shot in shots:
-                set_shot(stage, camera, transform, shot, take)
+                set_shot(stage, camera, shot, take)
+
+                def aim_camera(index):
+                    set_camera_frame(camera, transform, shot, index, take)
+
                 still = min(shot.frames - 1, max(0, round(shot.still_s * FPS)))
                 profiles = None
                 if args.benchmark:
                     if attached:
                         rgb.detach([product])
                         attached = False
-                    profiles = benchmark_shot(app, timeline, product.hydra_texture, settings, shot, still, args.dlss)
+                    profiles = benchmark_shot(app, timeline, product.hydra_texture, settings,
+                                              shot, aim_camera, still, args.dlss)
                 if not attached:
                     rgb.attach([product])
                     attached = True
-                warm_at = shot.time(still if args.preview else 0)
-                timeline.set_current_time(warm_at)
+                warm_frame = still if args.preview else 0
+                aim_camera(warm_frame)
+                timeline.set_current_time(shot.time(warm_frame))
                 timeline.commit()
                 for _ in range(18):
                     app.update()
@@ -304,6 +327,7 @@ def render(app, args, take, replay, shots):
                 shot_frames = [still] if args.preview else range(shot.frames)
                 start = perf_counter()
                 for index in shot_frames:
+                    aim_camera(index)
                     frame = read_frame(rep, timeline, rgb, shot.time(index))
                     if writer is not None:
                         writer.write(memoryview(np.ascontiguousarray(frame)).cast('B'))

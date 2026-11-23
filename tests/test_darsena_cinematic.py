@@ -50,6 +50,38 @@ def test_shots_cover_native_events_at_one_to_one_clock_rate(take_directory):
     assert football.time(0) < 7.97 < 8.62 < football.time(football.frames - 1)
 
 
+def test_every_shot_moves_the_camera(take_directory):
+    take = RecordedTake(take_directory)
+    for shot in plan_shots(take):
+        start_eye, start_target = shot.framing(0., take)
+        end_eye, end_target = shot.framing((shot.frames - 1) / FPS, take)
+        assert np.linalg.norm(end_eye - start_eye) > .05, shot.name
+        assert np.linalg.norm(end_target - start_target) > .05, shot.name
+
+
+def test_timeline_uses_the_stage_time_code_rate():
+    from green_city.render_darsena import sync_timeline_rate
+
+    class Stage:
+        @staticmethod
+        def GetTimeCodesPerSecond():
+            return 50.
+
+    class Timeline:
+        def __init__(self):
+            self.rate = 24.
+
+        def set_time_codes_per_second(self, value):
+            self.rate = value
+
+        def get_time_codes_per_second(self):
+            return self.rate
+
+    timeline = Timeline()
+    sync_timeline_rate(timeline, Stage())
+    assert timeline.rate == 50.
+
+
 def test_render_rejects_an_unverified_take(take_directory):
     report_path = take_directory / 'fleet-result.json'
     report = json.loads(report_path.read_text())
