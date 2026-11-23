@@ -37,6 +37,19 @@ DIALOGUE_CUT = (
     ('06-marina', 1.20, 3.5),
     ('07-combined', 1.10, 7.5),
 )
+TRAFFIC_CUT = (
+    ('01-district', .70, 3.5),
+    ('10-traffic-sedan', .40, 2.5),
+    ('11-traffic-suv', .40, 2.5),
+    ('08-head', .33, 2.5),
+    ('02-crosswalk', .80, 4.5),
+    ('03-market', 3.25, 2.),
+    ('09-dialogue', .10, 6.),
+    ('04-football', 2.10, 4.5),
+    ('05-quay', 2., 3.5),
+    ('06-marina', 1.20, 2.5),
+    ('07-combined', 1.10, 6.),
+)
 SANS = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 IVORY = (255, 244, 222, 255)
@@ -222,11 +235,20 @@ def finish(reel, output):
     by_name = {shot['shot']: shot for shot in metadata['shots']}
     assert metadata['fps'] == FPS and tuple(metadata['resolution']) == RESOLUTION
     assert metadata['successful'] == metadata['robots']
-    cuts = DIALOGUE_CUT if '09-dialogue' in by_name else CUT
+    dialogue = '09-dialogue' in by_name
+    if '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
+        cuts = TRAFFIC_CUT
+        if not dialogue:
+            extended = {'01-district': 4.5, '02-crosswalk': 6.5, '03-market': 4.,
+                        '05-quay': 4., '06-marina': 3.}
+            cuts = tuple((name, offset, extended.get(name, duration)) for name, offset, duration in cuts
+                         if name != '09-dialogue')
+    else:
+        cuts = DIALOGUE_CUT if dialogue else CUT
     assert sum(duration for _, _, duration in cuts) == LENGTH
     subtitles = []
     speech = []
-    if cuts is DIALOGUE_CUT:
+    if dialogue:
         from hashlib import sha256
 
         source = (Path(metadata['run']) / 'fleet-result.json').read_bytes()
@@ -263,12 +285,13 @@ def finish(reel, output):
             if number == 0:
                 args += ['-loop', '1', '-framerate', FPS, '-i', directory / 'open.png',
                          '-filter_complex', '[1:v]format=rgba,fade=in:st=0.4:d=0.6:alpha=1,'
-                         'fade=out:st=2.95:d=0.75:alpha=1[title];[0:v][title]overlay,setsar=1[out]',
+                         f'fade=out:st={min(2.95, duration - .8):.2f}:d=0.75:alpha=1[title];'
+                         '[0:v][title]overlay,setsar=1[out]',
                          '-map', '[out]']
             elif number == len(cuts) - 1:
                 args += ['-loop', '1', '-framerate', FPS, '-i', directory / 'close.png',
                          '-filter_complex', '[1:v]format=rgba,fade=in:st=1.5:d=0.85:alpha=1[title];'
-                         '[0:v][title]overlay,setsar=1,fade=out:st=6.7:d=0.8[out]', '-map', '[out]']
+                         f'[0:v][title]overlay,setsar=1,fade=out:st={duration - .8:.2f}:d=0.8[out]', '-map', '[out]']
             elif name == '09-dialogue':
                 filters = ['setsar=1']
                 for index, (line, begin, end) in enumerate(subtitles):

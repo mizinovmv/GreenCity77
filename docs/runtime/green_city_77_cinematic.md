@@ -48,9 +48,13 @@ A run needs measured forward speed and alternating landings. Aerial running also
 
 An experimental extended aerial schedule is available as `--run-airborne` in propulsion training and in the fleet launcher with its matching `--run-checkpoint`. It shortens the stance reference and increases the push-off and flight rewards during training. The same contact and route checks apply.
 
+Add `--runners 1 --run-spring --run-checkpoint "$runner"` to the fleet command for the verified mixed take. The runner uses a 22.2 m lane on the quay. The slower posture changes and push-off references are synchronized to measured touchdowns. Lane feedback remains active through the supported stop. The stride and effort settings are simulation tuning assumptions.
+
+The runner actor on mlrig is `/home/mmv/isaac_lab_arena/green-city-77-current.b1Kouugg/airborne-training/model/unified.pt`. It was fine-tuned with 512 environments for 100 iterations at seed 187 using `--phase-gait --run-propulsion --run-airborne`, resuming `/home/mmv/isaac_lab_arena/green-walk-run.vANzNuq4/propulsion-training/model/final.pt`. Seeds 17 and 43 passed all 20 and 12 assignments respectively with this runner. The verified spans averaged 1.91 and 1.90 m/s and had seven and three spring-like stances.
+
 ## Market conversation
 
-Add `--conversation --seconds 36` to hold a pair of walking market pedestrians at an intermediate checkpoint. Their head, shoulder and elbow references produce alternating conversational gestures through the whole-body controller. The controller uses the arrival pose to correct forward drift, and lane feedback continues during the hold when enabled. Both turns require measured shoulder and elbow movement while the speaker stays supported and nearly stationary. The original final checkpoints remain required.
+Add `--conversation --seconds 36` to hold a pair of walking market pedestrians at an intermediate checkpoint. Their head, shoulder and elbow references produce alternating conversational gestures through the whole-body controller. The controller uses the arrival pose to correct forward drift, and lane feedback continues during the hold when enabled. Both turns require measured shoulder and elbow movement while the speaker stays supported and nearly stationary. The walking references ramp back in when the pair continues toward the final checkpoints.
 
 ## Render and check the cut
 
@@ -68,5 +72,7 @@ The ordered cut is district dolly, crosswalk, market check-in, football strike a
 The headless RTX product supplies 2560×1440 frames directly to FFmpeg. The encoder applies a light color grade. The launcher checks the resulting H.264 stream for 16:9, 30 fps, duration and frame count. The renderer writes `green_city_77_.mp4`. The output also includes seven stills, `ffprobe.json` and `cinematic.json` with the source and video hashes and the source/reel time of each shot. [NVIDIA Replicator capture API](https://docs.omniverse.nvidia.com/kit/docs/omni_replicator/1.12.16/source/extensions/omni.replicator.core/docs/API.html)
 
 Render with `--head-closeup`, then run `python3 scripts/finish_green_city_77_trailer.py /path/to/new-reel /path/to/new-trailer` to edit the reel into the 40-second trailer and generate the original stereo score and cover. When the take has a verified conversation, the editor synthesizes the two lines and subtitles at their recorded turn times. The dialogue export uses FFmpeg with `libflite` and `drawtext` support.
+
+Use `--traffic-closeups` to capture two low sunset dollies of the parked cars. The trailer editor includes the close-ups when both are present. The replay uses the traffic USDZ bundled with the physics run.
 
 `--benchmark` times 60 consecutive source timestamps per shot in each DLSS mode, using the render product before readback and encoding. The metrics also include the time taken to capture and pass the shot to FFmpeg. A real-time factor of 1 means one second of source footage per elapsed second. The 30 fps file playback rate is fixed regardless of production throughput. [NVIDIA DLSS settings](https://docs.omniverse.nvidia.com/materials-and-rendering/latest/rtx-renderer_rt.html)

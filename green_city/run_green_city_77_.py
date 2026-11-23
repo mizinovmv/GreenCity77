@@ -72,7 +72,7 @@ def world_geometry(cfg, district, coast):
 
 
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
-                run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False,
+                run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False):
     import numpy as np
     import torch
@@ -100,7 +100,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     checkpoint_metadata = {}
     phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
-    lane_rows = np.flatnonzero(phased & ~running) if lane_feedback else ()
+    lane_rows = np.flatnonzero(phased & (~running | run_spring)) if lane_feedback else ()
     if checkpoint is not None:
         groups = [('checkpoint', checkpoint, np.flatnonzero(~phased))]
         if phase_checkpoint:
@@ -110,7 +110,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             groups.append(('run_checkpoint', run_checkpoint, np.flatnonzero(running)))
         checkpoint_metadata = attach_fleet_actor(policy, env, groups)
     phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=run_checkpoint is not None,
-                           walk_rhythm=walk_rhythm, airborne=run_airborne)
+                           walk_rhythm=walk_rhythm, airborne=run_airborne, spring_run=run_spring)
                   if phase_checkpoint else None)
     guard_root(robot)
     pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
@@ -157,6 +157,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if holding:
                 vx[holding] = dialogue.hold_forward(holding, pose, velocity, yaw)
                 wz[holding] = 0.
+            elif dialogue:
+                resumed = dialogue.resume(t, vx)
+                if resumed and phase_gait is not None:
+                    phase_gait.reset(list(resumed))
             shoulder_pitch = neutral_pitch + arm_swing.advance(feet_xyz[:, :, :2], yaw, vx)
             command = {'lin_vel_x': vx, 'ang_vel_z': wz, **dict(zip(pitch_names, shoulder_pitch.T))}
             if lane_feedback:
@@ -164,7 +168,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                     vy[i] = duties[i].lateral_command(t, pose[i], velocity[i], yaw[i])
                 command['lin_vel_y'] = vy
             if phase_gait is not None:
-                refs, _, blend, run = phase_gait.advance(np.where(phased, vx, 0.), running)
+                contact_time = sensor.data.current_contact_time.torch[:, feet].cpu().numpy() if run_spring else None
+                refs, _, blend, run = phase_gait.advance(np.where(phased, vx, 0.), running, contact_time=contact_time)
                 command.update(refs, pitch=(.03 + .06 * run) * blend)
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
@@ -247,7 +252,9 @@ def main():
     parser.add_argument('--runners', type=int, choices=range(4), default=0,
                         help='Number of experimental runners (default: zero)')
     parser.add_argument('--run-checkpoint', type=Path, help='Optional actor trained with --run-propulsion for runners')
-    parser.add_argument('--run-airborne', action='store_true', help='Use the extended flight schedule for runners')
+    run_modes = parser.add_mutually_exclusive_group()
+    run_modes.add_argument('--run-airborne', action='store_true', help='Use the extended flight schedule for runners')
+    run_modes.add_argument('--run-spring', action='store_true', help='Use the spring-loaded running references')
     parser.add_argument('--walk-rhythm', action='store_true', help='Use an actor trained for longer walking steps')
     parser.add_argument('--lane-feedback', action='store_true', help='Correct sideways drift for phase-conditioned walkers')
     parser.add_argument('--conversation', action='store_true', help='Add a supported two-turn conversation at the market')
@@ -274,6 +281,8 @@ def main():
         parser.error('--run-checkpoint requires a valid actor file and at least one runner')
     if args.run_airborne and run_checkpoint is None:
         parser.error('--run-airborne requires --run-checkpoint')
+    if args.run_spring and run_checkpoint is None:
+        parser.error('--run-spring requires --run-checkpoint')
     if args.walk_rhythm and (phase_checkpoint is None or (runners and run_checkpoint is None)):
         parser.error('--walk-rhythm requires a walking checkpoint and a separate actor for any runners')
     coast = args.coast.resolve() if args.coast else None
@@ -290,7 +299,8 @@ def main():
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
     seed = randbits(32) if args.seed is None else args.seed
-    assignments = assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners)
+    assignments = assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners,
+                         spring_run=args.run_spring)
     conversation_pair = None
     if args.conversation:
         from .green_city_77_dialogue import plan_dialogue
@@ -325,11 +335,11 @@ def main():
                 view = GreenCity77Camera(env, coast, args.seconds)
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
-                                 lane_feedback=args.lane_feedback, run_airborne=args.run_airborne,
+                                 lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)', lane_feedback=args.lane_feedback,
-                          run_airborne=args.run_airborne)
+                          run_airborne=args.run_airborne, run_spring=args.run_spring)
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')
             print(f'green_city_77_: {result["successful"]}/{result["robots"]} successful', flush=True)
         finally:

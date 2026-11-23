@@ -179,3 +179,19 @@ def test_mixed_fleet_preserves_spawn_task_identity_and_selects_continuous_runnin
             assert duty.command(candidate.depart_at, candidate.route.point(candidate.route.checkpoints[-1] - .72), candidate.route.heading)[0] < 1.
         elif candidate.route.duty == 'football':
             assert candidate == original
+
+
+@pytest.mark.parametrize('seed,count', [(17, 20), (43, 12)])
+def test_spring_run_uses_a_clear_waterfront_lane_and_keeps_other_tasks(seed, count):
+    normal = assign(seed, count, phase_gait=True, runners=1)
+    sprung = assign(seed, count, phase_gait=True, runners=1, spring_run=True)
+    for original, candidate in zip(normal, sprung):
+        if not original.running:
+            assert candidate == original
+            continue
+        assert candidate.running and candidate.route.duty == 'quay_run'
+        assert candidate.start_xy[1] > 9.
+        assert candidate.depart_at == original.depart_at
+        assert candidate.speed > original.speed
+        assert candidate.route.checkpoints[0] > original.route.checkpoints[0]
+        assert Duty(candidate).command(candidate.depart_at - .01, candidate.start_xy, candidate.route.heading) == (0., 0.)

@@ -72,6 +72,17 @@ def test_head_closeup_tracks_the_recorded_neck(take_directory):
     assert .8 < np.linalg.norm(eye - target) < 1.1
 
 
+def test_traffic_closeups_frame_the_existing_parking_bays(take_directory):
+    take = RecordedTake(take_directory)
+    sedan, suv = plan_shots(take, traffic_closeups=True)[1:3]
+    assert [shot.name for shot in (sedan, suv)] == ['10-traffic-sedan', '11-traffic-suv']
+    assert sedan.target[:2] == (-45.6, -4.15)
+    assert suv.target[:2] == (-23.4, 3.88)
+    for shot in (sedan, suv):
+        assert shot.frames == 135
+        assert take.first_s <= shot.time(0) < shot.time(shot.frames - 1) <= take.last_s
+
+
 def test_timeline_uses_the_stage_time_code_rate():
     from green_city.render_green_city_77_ import sync_timeline_rate
 
@@ -125,6 +136,18 @@ def test_cinematic_rejects_fast_walk_labeled_as_run(take_directory):
     crosswalk = plan_shots(RecordedTake(take_directory))[1]
     assert crosswalk.actor == 3
     assert crosswalk.start_s + .8 <= 7.2 < 10.1 <= crosswalk.start_s + 5.8
+
+
+def test_quay_shot_tracks_the_verified_runner_at_speed(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report['phase_checkpoint_sha256'] = 'b' * 64
+    report['missions'][0].update(duty='quay_run', requested_gait='run',
+                                 running={'running_verified': True, 'window_s': [7., 13.]})
+    path.write_text(json.dumps(report))
+    quay = next(shot for shot in plan_shots(RecordedTake(take_directory)) if shot.name == '05-quay')
+    assert quay.actor == 0
+    assert 7. < quay.start_s + 2. < quay.start_s + 6. < 13.
 
 
 def test_conversation_coverage_requires_both_physical_turns(take_directory):

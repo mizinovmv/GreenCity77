@@ -31,6 +31,7 @@ class MarketDialogue:
         self.pair = pair
         self.routes = [assignments[i].route.name for i in pair]
         self.start = None
+        self.resumed = False
         self.hold_positions = {}
         self.names = (*ARMS[0], *ARMS[1], 'neck_yaw_joint')
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
@@ -61,6 +62,21 @@ class MarketDialogue:
             motion = speed - np.clip(speed, -.05, .05)
             commands.append(np.clip(-1.10 * drift - .72 * motion, -.19, .15))
         return commands
+
+    def resume(self, t, forward):
+        """Reapply forward commands gradually when the pair leaves the conversation."""
+        if self.start is None:
+            return ()
+        elapsed = t - (self.start + 2 * TURN_S + SETTLE_S)
+        if elapsed < 0.:
+            return ()
+        gain = min(1., elapsed / .65)
+        for i in self.pair:
+            if forward[i] > 0.:
+                forward[i] = gain * max(.53, forward[i])
+        just_resumed = not self.resumed
+        self.resumed = True
+        return self.pair if just_resumed else ()
 
     def references(self, t, pose, yaw, command):
         refs = {name: command.get(name, self.neutral[name]).copy() for name in self.names}
