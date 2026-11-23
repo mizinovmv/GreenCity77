@@ -20,16 +20,20 @@
 GREEN_CITY_MODULE=green_telemetry.run_trace GREEN_RUN_ROOT=<новый каталог> bash scripts/run_green_city.sh detailed
 ```
 
-## Подъём на бордюр с обученной политикой
+## Climb the city curb with a trained terrain residual
 
 ```bash
-GREEN_CITY_MODULE=green_telemetry.run_trace GREEN_RUN_ROOT=<новый каталог> \
-  bash scripts/run_green_city.sh detailed --curb-policy /path/to/unified.pt --seed 17
+export GREEN_CITY_MODULE=green_telemetry.run_trace GREEN_CITY_GPU=0
+GREEN_RUN_ROOT=/path/to/new-run \
+  bash scripts/run_green_city.sh detailed --seed 17 \
+  --curb-residual /home/mmv/isaac_lab_arena/issue57/train-t6/model/residual.pt
 ```
 
-Green начинает в 4 м от бордюра высотой 10 см. После 2 с стояния он получает команду 0,5 м/с с поправкой курса к центру маршрута. При выходе на площадку команда скорости обнуляется. Зачёт требует пройти хотя бы 3 м до бордюра и удержать обе стопы на верхней площадке 1 с. Порог нагрузки на стопу 20 Н принят для оценки. Профиль `detailed` использует шаг физики 1 мс для контракта v1. Лимиты приводов `real-v1` и задержка 8 мс являются допущениями симуляции.
+The residual augments the pinned Green whole-body controller with a 17 × 9 height scan from the city's collision boxes. The frozen controller handles the flat approach. The residual checkpoint SHA-256 is `675ecc991c88834876a1b994b99085eca6e41182a86923180cee833d3f9ed2fb`. To evaluate a standalone unified actor instead, pass `--curb-policy /path/to/unified.pt` in place of `--curb-residual`.
 
-Политика получает сетку высот 17 × 9, рассчитанную от таза по физическим поверхностям улицы. `result.json` содержит вердикт и SHA-256 весов. В `edge-clearance.json` сохраняются время, сторона и вертикальный зазор подошвы в плоскости передней кромки. Расчёт использует ориентацию коллизионного бокса из URDF на каждом физическом шаге до регистрации падения. Отрицательный зазор означает пересечение ниже верхней линии бордюра. Если стопа не пересекла плоскость, её зазор равен `null`. Отчёт указывает минимальное горизонтальное расстояние до кромки и высоту носка относительно верха бордюра в точке максимального приближения.
+Green starts 4 m from the 10 cm curb and receives a 0.5 m/s command after 2 s of standing. It follows the route centerline and stops on top. The verdict requires at least 3 m of approach and one continuous second with both feet on the upper platform. The contact threshold is 20 N per foot. The `detailed` profile uses 1 ms physics steps. The `real-v1` actuator limits and 8 ms command delay are simulation assumptions.
+
+Check `result.json` for `curb.success`, the phase sequence, and the checkpoint digest. Replay the verdict by reading `trace.jsonl.gz` with `green_telemetry.contract.read_trace` and passing the metadata and samples to `green_city.episode.evaluate_episode` with `curb_start(load_layout())`. The `edge-clearance.json` file records the measured clearance of each sole collision box through the leading plane of the curb at the physics rate. Negative values indicate a crossing below the curb lip. The report also records the closest approach when a sole does not cross the plane.
 
 ## Контрольный прогон, 2026-11-22
 

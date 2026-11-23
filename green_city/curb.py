@@ -131,6 +131,24 @@ class CurbApproach:
         }
 
 
+def curb_ground(layout, missing=float('nan')):
+    """Sample the top of the authored road, sidewalk, and curb collision boxes."""
+    import torch
+
+    names = ('road', 'sidewalk', layout['route']['curb'], layout['route']['top'])
+    surfaces = (layout['boxes'][name] for name in names)
+    bounds = [(world_center(layout, box[:3]), world_center(layout, box[3:])) for box in surfaces]
+
+    def height_at(x, y):
+        ground = torch.full_like(x, missing)
+        for (left, near, _), (right, far, height) in bounds:
+            within = (left <= x) & (x <= right) & (near <= y) & (y <= far)
+            ground = torch.where(within, height, ground)
+        return ground
+
+    return height_at
+
+
 def attach_curb_actor(policy, env, checkpoint, layout):
     """Use the exported 116 + 153 observation actor through the native Green joint interface."""
     import torch
@@ -146,18 +164,13 @@ def attach_curb_actor(policy, env, checkpoint, layout):
         raise ValueError('Unexpected city scan grid')
     robot = env.scene['robot']
     pelvis = robot.body_names.index('pelvis_link')
-    surfaces = [layout['boxes'][name] for name in ('road', 'sidewalk', layout['route']['curb'], layout['route']['top'])]
-    bounds = [(world_center(layout, box[:3]), world_center(layout, box[3:])) for box in surfaces]
+    height_at = curb_ground(layout)
 
     def infer(observations):
         obs = torch.as_tensor(observations, device=env.device)
         pose = robot.data.body_link_pose_w.torch[0, pelvis]
         points = pose[:3] + quat_apply_yaw(pose[3:].expand(len(grid), -1).contiguous(), grid)
-        x, y = points[:, :2].T
-        ground = torch.full_like(x, float('nan'))
-        for (left, near, _), (right, far, height) in bounds:
-            within = (left <= x) & (x <= right) & (near <= y) & (y <= far)
-            ground = torch.where(within, height, ground)
+        ground = height_at(*points[:, :2].T)
         scan = (pose[2] - ground - .9).nan_to_num(0.).clamp(-.5, .5).unsqueeze(0)
         return model(torch.cat((obs, scan), dim=-1)).clamp(-10., 10.).cpu().numpy()
 
