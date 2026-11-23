@@ -27,3 +27,54 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     assert {'art_marquee_nacre.png', 'art_marquee_marche.png', 'art_stallsign_0.png',
             'art_ferry.png', 'art_marina.png', 'art_quayposter_0.png',
             'art_clubboard.png', 'art_courtposter.png'} <= maps
+
+
+def test_head_finish_overrides_only_the_instanced_head_visuals():
+    pytest.importorskip('pxr')
+    from pxr import Sdf, Usd, UsdGeom, UsdShade
+    from green_city.green_head_finish import apply_green_head_finish
+
+    stage = Usd.Stage.CreateInMemory()
+    original = UsdShade.Material.Define(stage, '/Original')
+    source = UsdGeom.Xform.Define(stage, '/Source').GetPrim()
+    mesh = UsdGeom.Mesh.Define(stage, '/Source/neck_pitch_link')
+    mesh.CreatePointsAttr([(0., 0., 0.), (1., 0., 0.), (0., 1., 0.), (0., 0., 1.)])
+    mesh.CreateFaceVertexCountsAttr([3, 3])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 0, 3, 1])
+    normal = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
+        'normals', Sdf.ValueTypeNames.Normal3fArray, UsdGeom.Tokens.faceVarying)
+    normal.Set([(0., 0., 1.), (0., 1., 0.)])
+    normal.SetIndices([0, 0, 0, 1, 1, 1])
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(original)
+    robot = '/World/Fleet/Green_0'
+    head = robot + '/Geometry/root/pelvis_link/torso_yaw_link/neck_yaw_link/neck_pitch_link'
+    shell = head + '/neck_pitch_link'
+    left = head + '/left_head_camera'
+    right = head + '/right_head_camera'
+    collision = head + '/neck_pitch_link_1'
+    for path in (shell, left, right, collision):
+        instance = UsdGeom.Xform.Define(stage, path).GetPrim()
+        instance.GetReferences().AddInternalReference(source.GetPath())
+        instance.SetInstanceable(True)
+    authored = stage.GetRootLayer().ExportToString()
+
+    apply_green_head_finish(stage, [robot])
+
+    def bound(path):
+        proxy = stage.GetPrimAtPath(path + '/neck_pitch_link')
+        assert proxy.IsInstanceProxy()
+        return UsdShade.MaterialBindingAPI(proxy).ComputeBoundMaterial()[0].GetPath().pathString
+
+    assert bound(shell) == '/World/GreenHeadFinishes/Shell'
+    assert bound(left) == bound(right) == '/World/GreenHeadFinishes/StereoHousing'
+    assert bound(collision) == '/Original'
+    shell_mesh = UsdGeom.Mesh.Get(stage, shell + '/neck_pitch_link')
+    smoothed = UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('normals')
+    assert smoothed.GetInterpolation() == UsdGeom.Tokens.vertex and not smoothed.IsIndexed()
+    assert len(smoothed.Get()) == 4
+    assert tuple(smoothed.Get()[0]) == pytest.approx((0., 2**-.5, 2**-.5))
+    assert shell_mesh.GetPointsAttr().Get() == mesh.GetPointsAttr().Get()
+    assert shell_mesh.GetFaceVertexIndicesAttr().Get() == mesh.GetFaceVertexIndicesAttr().Get()
+    original_normals = UsdGeom.PrimvarsAPI.Get(stage, collision + '/neck_pitch_link').GetPrimvar('normals')
+    assert original_normals.IsIndexed()
+    assert stage.GetRootLayer().ExportToString() == authored

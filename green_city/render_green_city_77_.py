@@ -12,6 +12,7 @@ import numpy as np
 
 from .green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from .green_city_77_recording import RecordedTake, file_sha256
+from .green_head_finish import apply_green_head_finish
 
 
 CAMERA = '/World/CinematicCamera'
@@ -282,6 +283,7 @@ def render(app, args, take, replay, shots):
     stage = context.get_stage()
     # Render settings are session opinions. Keep the recorded replay layer intact.
     stage.SetEditTarget(stage.GetSessionLayer())
+    apply_green_head_finish(stage, (f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])))
     stage.SetFramesPerSecond(1. / take.period)
     camera = UsdGeom.Camera.Define(stage, CAMERA)
     sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)

@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from .green_city_77_routes import CROSSINGS
+from .green_head_finish import apply_green_head_finish
 
 # Cut positions are fractions of the episode. Dolly offsets are metres per shot.
 SHOTS = (
@@ -62,6 +63,7 @@ class GreenCity77Camera:
 
         self.env, self.coast, self.seconds = env, coast, seconds
         self.stage = env.scene.stage
+        apply_green_head_finish(self.stage, (f'{path}/Robot' for path in env.scene.env_prim_paths))
         self.crosswalk_green = [False] * len(CROSSINGS)
         self.shot = None
         settings = carb.settings.get_settings()
