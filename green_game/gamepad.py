@@ -69,14 +69,17 @@ def stick_command(state):
 class CommandFilter:
     """Rate-limit commands and stop on silence, an unplugged pad or the emergency button."""
 
-    def __init__(self):
+    def __init__(self, max_forward=MAX_FORWARD_M_S):
+        self.max_forward = max_forward
         self.speed, self.yaw = 0., 0.
 
     def update(self, state, connected, now, dt):
         # evdev reports only changes, so a stick held at full travel is silent. The motion stream proves the link.
-        stale = state.heartbeat_s is not None and now - state.heartbeat_s > INPUT_TIMEOUT_S
+        fresh_at = max((t for t in (state.last_event_s, state.heartbeat_s) if t is not None), default=-math.inf)
+        stale = now - fresh_at > INPUT_TIMEOUT_S
         stopped = not connected or stale or 'circle' in state.buttons
         target_speed, target_yaw = (0., 0.) if stopped else stick_command(state)
+        target_speed = min(target_speed, self.max_forward)
         self.speed += max(-ACCELERATION_M_S2 * dt, min(ACCELERATION_M_S2 * dt, target_speed - self.speed))
         self.yaw += max(-YAW_ACCELERATION_RAD_S2 * dt, min(YAW_ACCELERATION_RAD_S2 * dt, target_yaw - self.yaw))
         return {'lin_vel_x': self.speed, 'ang_vel_z': self.yaw}
