@@ -2,7 +2,7 @@
 
 На mlrig команда `GREEN_RUN_ROOT=/tmp/sirocco-city-98 scripts/run_green_city.sh base --terrain city --courtyard --seed 17` добавляет площадки вдоль северной границы улицы. Для лёгкой сцены используйте свежий каталог и `base --terrain light --seed 17`. Green начинает на ровной полосе. Геометрию задаёт один файл configs/green_city_terrain.json. Каждая запись задаёт длину и две высоты верхней поверхности. Движение от start_x к goal_x соответствует подъёму, обратное направление — спуску. Штатный запуск измеряет стояние Green, прохождение маршрутов требует отдельного эпизода.
 
-Параметры двора заданы в configs/green_city_courtyard.json. Размеры оборудования, массы и трение приняты как проектные допущения. Для доставки подход со стороны x<3 ведёт через бордюр, полоса с центром y=11.3 ведёт по пандусу. Координаты локальны относительно origin_xy. Физическое получение и отпускание коробки зависят от #26, обучение ходьбе по рельефу — от #57 и #94.
+The courtyard specifications live in `configs/green_city_courtyard.json`. Equipment dimensions, masses and friction are simulation assumptions. In courtyard coordinates, parcels can approach the platform edge from `x < 3` or use the ramp at `y = 11.3`. The receiver and scoring stages use native contacts and poses. A full city delivery still requires Green to lift, carry and release the parcel. The retired factory mallet task in #26 used different assets and geometry.
 
 ## Упражнения и зачёт
 
@@ -37,3 +37,5 @@ scripts/run_green_city.sh base --terrain light --courtyard --quay-probes --seed 
 | 15 см | падение | падение | 0% / 0% |
 
 Тайм-аутов в этих шести попытках не было. Оценка нескольких seed и изменение весов относятся к #57 и #94. Для проверки исходного поведения на ровной полосе используйте `--lane flat`.
+
+The current city and lightweight court were replayed at seed 17 on mlrig. The probe scored the test football and basketball, held the low bar using the test load and received the falling parcel in both courts. Resetting court 0 reproduced its scores while court 1 kept its positions and counters. The idle city run recorded zero scores and contact holds. Full parcel delivery remained at `pickup`. The six baseline curb outcomes reproduced the table above. The trained terrain controller for 5, 10 and 15 cm ascent and descent is documented in the [capability matrix](../robot/green-capability-matrix.md#curb-ascent-and-descent).
