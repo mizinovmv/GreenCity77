@@ -1,3 +1,3 @@
-![Green City 77 YouTube poster](assets/youtube_poster_concept%202.png)
+[![Watch the GreenCity77 trailer featuring Green’s symmetric-wave visor at the Port Lazurny waterfront](assets/green-city-77-symmetric-wave.png)](https://github.com/mizinovmv/GreenCity77/releases/download/symmetric-wave-trailer/GreenCity77-Symmetric-Wave.mp4)
 
 Модель Green используется с указанием авторства Sber Robotics Center по [лицензии MIT](https://github.com/greenvla/GreenSim/blob/8daa5cb5f8632a8a4e7a07553028cc580542c465/LICENSE). Все упоминаемые товарные знаки, логотипы и фирменные наименования (включая «Грин», «Сбер», «Сбербанк» и производные) принадлежат ПАО Сбербанк. Проект является полностью независимым, не спонсируется, не поддерживается и не одобряется правообладателем.

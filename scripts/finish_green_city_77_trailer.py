@@ -71,6 +71,13 @@ NEIGHBORHOOD_CUT = (
     ('06-marina', 1.20, 2.5),
     ('07-combined', 1.10, 5.),
 )
+# A captured visor close-up shares the opening ten seconds with the crossing.
+NEIGHBORHOOD_VISOR_CUT = (
+    NEIGHBORHOOD_CUT[0],
+    ('08-head', .45, 2.5),
+    ('15-crossing-follow', .35, 5.),
+    *NEIGHBORHOOD_CUT[2:],
+)
 SANS = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 IVORY = (255, 244, 222, 255)
@@ -289,7 +296,7 @@ def finish(reel, output, waterfront=None):
         by_name.update(course)
         cuts = WATERFRONT_CUT
     elif '01-district' in by_name and by_name['01-district'][2]['layout'] == 'neighborhood':
-        cuts = NEIGHBORHOOD_CUT
+        cuts = NEIGHBORHOOD_VISOR_CUT if '08-head' in by_name else NEIGHBORHOOD_CUT
     elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT
         if not dialogue:
@@ -348,6 +355,8 @@ def finish(reel, output, waterfront=None):
         cover_name = '16-pack-follow' if waterfront else '02-crosswalk'
         if cuts == NEIGHBORHOOD_CUT:
             cover_name = '19-courier-follow'
+        elif cuts == NEIGHBORHOOD_VISOR_CUT:
+            cover_name = '08-head'
         cover_video, cover_shot, _ = by_name[cover_name]
         cover_time = cover_shot['still_reel_s']
         create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
