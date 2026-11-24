@@ -61,6 +61,16 @@ WATERFRONT_CUT = (
     ('06-marina', 1.20, 2.5),
     ('07-combined', 1.10, 5.),
 )
+NEIGHBORHOOD_CUT = (
+    ('01-district', .70, 2.5),
+    ('15-crossing-follow', .35, 7.5),
+    ('09-dialogue', .35, 5.),
+    ('17-football-follow', 2.10, 5.),
+    ('18-harbor-signal', .20, 5.),
+    ('19-courier-follow', .30, 7.5),
+    ('06-marina', 1.20, 2.5),
+    ('07-combined', 1.10, 5.),
+)
 SANS = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 IVORY = (255, 244, 222, 255)
@@ -249,6 +259,13 @@ def read_reel(reel):
     if sha256(data).hexdigest() != metadata['fleet_result_sha256']:
         raise ValueError('The measured fleet report does not match this reel')
     report = json.loads(data)
+    metadata['layout'] = report.get('layout')
+    if metadata['layout'] == 'neighborhood':
+        if any(name not in shots for name, _, _ in NEIGHBORHOOD_CUT):
+            raise ValueError('The neighborhood edit requires all eight resident shots')
+        signal = next((m.get('harbor_signal', {}) for m in report['missions'] if m['route'] == 'quay_2_0'), {})
+        if not signal.get('success') or signal.get('elbow_pulses') != 2 or signal.get('hand_above_shoulder_s', 0.) < .40:
+            raise ValueError('The harbor shot requires two measured pulses with the hand raised')
     identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
                 'run_checkpoint_sha256', 'observations_sha256')
     if (any(report.get(key) != metadata.get(key) for key in identity)
@@ -271,6 +288,8 @@ def finish(reel, output, waterfront=None):
             raise ValueError('The two takes must use the same fleet seed, size, walking actor and running actor')
         by_name.update(course)
         cuts = WATERFRONT_CUT
+    elif '01-district' in by_name and by_name['01-district'][2]['layout'] == 'neighborhood':
+        cuts = NEIGHBORHOOD_CUT
     elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT
         if not dialogue:
@@ -326,7 +345,10 @@ def finish(reel, output, waterfront=None):
                    '-af', 'loudnorm=I=-16:TP=-1.1:LRA=8', '-ar', SAMPLE_RATE, '-t', LENGTH,
                    '-metadata', 'title=green_city_77 | Port Lazurny',
                    '-movflags', '+faststart', output / 'green_city_77.mp4')
-        cover_video, cover_shot, _ = by_name['16-pack-follow' if waterfront else '02-crosswalk']
+        cover_name = '16-pack-follow' if waterfront else '02-crosswalk'
+        if cuts == NEIGHBORHOOD_CUT:
+            cover_name = '19-courier-follow'
+        cover_video, cover_shot, _ = by_name[cover_name]
         cover_time = cover_shot['still_reel_s']
         create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
         manifest = dict(title='green_city_77', fps=FPS, resolution=RESOLUTION, seconds=LENGTH,
