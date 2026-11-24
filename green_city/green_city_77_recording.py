@@ -16,6 +16,27 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
+def verify_human_control(report, frames):
+    from green_locomotion.human_motion import MODES
+
+    counts = np.asarray(report['human_motion_mode_steps'])
+    missions = report['missions']
+    if (counts.shape != (len(missions), len(MODES)) or counts.dtype.kind not in 'iu'
+            or np.any(counts < 0) or np.any(counts.sum(axis=1) != frames)):
+        raise ValueError('Every recorded robot needs a policy decision on every control step')
+    speakers = {turn['route'] for turn in report['conversation']['turns']}
+    for mission, row in zip(missions, counts):
+        required = {mission['requested_gait'], 'rest'}
+        if 'ball' in mission:
+            required.add('kick')
+        if 'harbor_signal' in mission:
+            required.add('signal')
+        if mission['route'] in speakers:
+            required.add('speak')
+        if any(row[MODES.index(mode)] == 0 for mode in required):
+            raise ValueError(f"Missing trained motion for {mission['route']}")
+
+
 class PoseRecorder:
     def __init__(self, robot, assignments, steps, period):
         self.route_names = [assignment.route.name for assignment in assignments]
@@ -116,6 +137,8 @@ class RecordedTake:
         if not np.isclose(self.period, self.report['control_dt_s']) or self.period <= 0:
             raise ValueError('Recording interval does not match the physics control interval')
         frames = round(self.report['sim_seconds'] / self.period)
+        if self.report.get('human_motion_sha256'):
+            verify_human_control(self.report, frames)
         expected_routes = [mission['route'] for mission in missions]
         expected_balls = [mission['route'] for mission in missions if mission['duty'] == 'football']
         if (routes != expected_routes or self.ball_names != expected_balls

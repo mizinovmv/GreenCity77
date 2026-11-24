@@ -73,7 +73,8 @@ def world_geometry(cfg, district, surroundings):
 
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
-                conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False):
+                conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
+                human_motion_checkpoint=None, human_motion_gain=.75):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -102,7 +103,13 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         from .green_city_77_neighborhood import HarborSignal
         attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt)
+    human = None
     checkpoint_metadata = {}
+    if human_motion_checkpoint:
+        from green_locomotion.human_motion import HumanMotionPolicy
+        human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt)
+        checkpoint_metadata.update(human_motion_sha256=sha256(human_motion_checkpoint.read_bytes()).hexdigest(),
+                                   human_motion_gain=human_motion_gain)
     phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
     lane_rows = np.flatnonzero(phased & (~running | run_spring)) if lane_feedback else ()
@@ -120,7 +127,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             groups.append(('phase_checkpoint', phase_checkpoint, np.flatnonzero(walking_rows)))
         if run_checkpoint:
             groups.append(('run_checkpoint', run_checkpoint, np.flatnonzero(running)))
-        checkpoint_metadata = attach_fleet_actor(policy, env, groups)
+        checkpoint_metadata.update(attach_fleet_actor(policy, env, groups))
     phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=run_checkpoint is not None,
                            walk_rhythm=walk_rhythm, airborne=run_airborne, spring_run=run_spring)
                   if phase_checkpoint else None)
@@ -187,11 +194,31 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 resumed = dialogue.resume(t, vx)
                 if resumed and phase_gait is not None:
                     phase_gait.reset(list(resumed))
+            if human:
+                for i in np.flatnonzero(running):
+                    route = assignments[i].route
+                    progress, _ = route.coordinates(pose[i])
+                    remaining = route.checkpoints[-1] - progress
+                    if vx[i] > 0. and remaining < 3.:
+                        vx[i] = min(vx[i], max(.22, .68 * remaining))
+            if human and human.velocity_model and holding:
+                for i in holding:
+                    # Resolve the full station error in the current base frame.
+                    # Allow small recovery steps once the stationary deadband is exceeded.
+                    anchor = dialogue.hold_positions[i]
+                    forward = np.array([np.cos(yaw[i]), np.sin(yaw[i])])
+                    lateral = np.array([-forward[1], forward[0]])
+                    error_xy = anchor - pose[i, :2]
+                    vx[i] = np.clip(.98 * (error_xy @ forward) - .71 * (velocity[i] @ forward), -.38, .42)
+                    vy[i] = np.clip(.85 * (error_xy @ lateral) - .41 * (velocity[i] @ lateral), -.25, .25)
+                    heading = assignments[i].route.heading - yaw[i]
+                    wz[i] = np.clip(.70 * np.arctan2(np.sin(heading), np.cos(heading)), -.22, .22)
             shoulder_pitch = neutral_pitch + arm_swing.advance(feet_xyz[:, :, :2], yaw, vx)
             command = {'lin_vel_x': vx, 'ang_vel_z': wz, **dict(zip(pitch_names, shoulder_pitch.T))}
             if lane_feedback:
                 for i in lane_rows:
-                    vy[i] = duties[i].lateral_command(t, pose[i], velocity[i], yaw[i])
+                    if not (human and human.velocity_model and i in holding):
+                        vy[i] = duties[i].lateral_command(t, pose[i], velocity[i], yaw[i])
                 command['lin_vel_y'] = vy
             if phase_gait is not None:
                 contact_time = sensor.data.current_contact_time.torch[:, feet].cpu().numpy() if run_spring else None
@@ -202,6 +229,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 command.update(dialogue.references(t, pose, yaw, command))
             if signal:
                 signal.apply(command, duties[signal.index], t)
+            if human:
+                human.apply(command, robot, assignments, running, dialogue, signal, balls, t, human_motion_gain)
             policy.command(command)
             _, _, terminated, truncated, _ = env.step(policy.action(env))
             if bool((terminated | truncated).any()):
@@ -259,6 +288,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                        final_supported_hold_s=round(duty.held_s, 3) if duty.complete else 0.)
             if row['success'] and not row['walking_verified']:
                 row.update(success=False, reason='walking_unverified')
+    if human:
+        checkpoint_metadata['human_motion_mode_steps'] = human.counts.tolist()
     if dialogue:
         conversation = dialogue.report()
         checkpoint_metadata['conversation'] = conversation
@@ -300,6 +331,8 @@ def main():
     parser.add_argument('--record', action='store_true')
     parser.add_argument('--record-poses', action='store_true',
                         help='Save native body and ball observations for an offline cinematic')
+    parser.add_argument('--human-motion-checkpoint', type=Path, help='Trained human-marker reference policy for the neighborhood')
+    parser.add_argument('--human-motion-gain', type=float, default=.75)
     parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
     parser.add_argument('--phase-checkpoint', type=Path,
                         help='Phase-conditioned actor for pedestrians, trained with --phase-gait')
@@ -344,6 +377,10 @@ def main():
         parser.error('--seconds must be between 1 and 120')
     if args.seed is not None and not 0 <= args.seed < 2**32:
         parser.error('--seed must be an unsigned 32-bit integer')
+    if args.human_motion_checkpoint:
+        args.human_motion_checkpoint = args.human_motion_checkpoint.resolve()
+        if not (args.neighborhood and args.human_motion_checkpoint.is_file() and 0 < args.human_motion_gain <= 3.):
+            parser.error('Human motion requires --neighborhood, an existing checkpoint and a gain in (0, 3]')
     checkpoint = args.checkpoint.resolve() if args.checkpoint else None
     if checkpoint is not None and not checkpoint.is_file():
         parser.error('--checkpoint must be a file')
@@ -427,6 +464,7 @@ def main():
                 view = GreenCity77Camera(env, coast, args.seconds)
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
+                                 human_motion_checkpoint=args.human_motion_checkpoint, human_motion_gain=args.human_motion_gain,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
                                  neighborhood=bool(args.neighborhood or args.resident_pair),

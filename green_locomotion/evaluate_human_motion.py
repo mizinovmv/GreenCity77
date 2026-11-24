@@ -1,0 +1,102 @@
+"""Compare measured world-link motion to held-out human recordings by task and gait phase."""
+
+import argparse
+import json
+from pathlib import Path
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from .human_motion import anatomy, joint_ids
+from .train_human_motion import DT, mirror
+
+
+def signature(q, stride, mode):
+    # Circular angular differences keep upper arm crossings at +/-pi continuous.
+    q = np.unwrap(q, axis=0)
+    vel = gaussian_filter1d(q, 1.0, axis=0, order=1, mode='nearest') / DT
+    if mode in ('walk', 'run'):
+        x = stride[:, 0]
+        dx = gaussian_filter1d(x, 1.0, order=1) / DT
+        phase = np.arctan2(-dx / (np.std(dx) + 1e-6), (x - np.mean(x)) / (np.std(x) + 1e-6))
+        centers = np.linspace(-np.pi, np.pi, 17)[:-1]
+        distances = np.abs(np.angle(np.exp(1j * (phase[:, None] - centers))))
+    else:
+        distances = np.abs(np.linspace(0, 1, len(q))[:, None] - np.linspace(0, 1, 16))
+    picks = np.argsort(distances, axis=0)[: max(2, int(len(q) / 12))].T
+    pose = np.angle(np.exp(1j * q[picks]).mean(axis=1))
+    return pose, np.median(vel[picks], axis=1), np.abs(vel).mean(axis=0)
+
+
+def compare(a, b):
+    pose = np.angle(np.exp(1j * (a[0] - b[0])))
+    motion = a[1] - b[1]
+    return np.degrees(np.array([np.abs(pose).mean(), np.abs(motion).mean(), np.abs(a[2] - b[2]).mean()]))
+
+
+def evaluate(root, refs, split="heldout"):
+    tables = {}
+    for f in sorted(refs.glob(f'{split}-*.npz')):
+        _, mode, _ = f.stem.split('-')
+        d = np.load(f)
+        tables.setdefault(mode, []).append(signature(d['q'], d['stride'], mode))
+    human = {
+        m: np.mean([compare(a, b) for i, a in enumerate(rows) for b in rows[:i]], axis=0).tolist()
+        for m, rows in tables.items()
+        if len(rows) > 1
+    }
+    fleet = json.loads((root / 'fleet-result.json').read_text())
+    f = np.load(root / 'physics-observations.npz')
+    ids = joint_ids(list(f['body_names']))
+    dt, first = float(f['frame_period_s']), float(f['first_sample_s'])
+    if not np.isclose(dt, DT):
+        raise ValueError('Expected 50 Hz physical observations')
+    ts = first + dt * np.arange(len(f['body_poses']))
+    poses = gaussian_filter1d(f['body_poses'][:, :, ids, :3], 1.0, axis=0, mode='nearest')
+    scores = []
+    turns = fleet['conversation']['turns']
+    for idx, row in enumerate(fleet['missions']):
+        name = row['route']
+        if str(f['route_names'][idx]) != name:
+            raise ValueError('Pose route order mismatch')
+        gait = row.get('running', row.get('walking', {}))
+        windows = []
+        if gait.get('window_s'):
+            windows.append(('run' if 'running' in row else 'walk', *gait['window_s'], False))
+        if 'ball' in row and row['ball'].get('first_contact_s') is not None:
+            t = row['ball']['first_contact_s']
+            windows.append(('kick', t - 0.60, t + 0.56, False))
+        if 'harbor_signal' in row and row['harbor_signal']['start_s'] is not None:
+            s = row['harbor_signal']
+            windows.append(('signal', s['start_s'], s['start_s'] + s['duration_s'], False))
+        for i, turn in enumerate(turns):
+            if turn['route'] == name and turn['start_s'] is not None:
+                windows.append(('speak', turn['start_s'], turn['start_s'] + turn['duration_s'], i == 1))
+        if 'rest' in tables:
+            windows.append(('rest', ts[-1] - 2.5, ts[-1], False))
+        for mode, start, end, flip in windows:
+            p = poses[(ts >= start) & (ts < end), idx]
+            if len(p) < 10:
+                continue
+            q, stride, _ = anatomy(p)
+            if flip:
+                q, stride = mirror(q, stride)
+            sig = signature(q, stride, mode)
+            angles, velocity, rate = np.mean([compare(sig, h) for h in tables[mode]], axis=0)
+            scores.append(
+                dict(
+                    route=name,
+                    mode=mode,
+                    angle_mae_deg=round(angles, 3),
+                    angular_velocity_mae_deg_s=round(velocity, 3),
+                    mean_angular_speed_mae_deg_s=round(rate, 3),
+                )
+            )
+    return dict(successful=fleet['successful'], scores=scores, human_pair_mean=human)
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('take', type=Path)
+    ap.add_argument('references', type=Path)
+    ap.add_argument('--split', choices=('heldout', 'verification'), default='heldout')
+    a = ap.parse_args()
+    print(json.dumps(evaluate(a.take, a.references, a.split), indent=2))
