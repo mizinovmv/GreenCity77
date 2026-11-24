@@ -23,6 +23,7 @@ class PoseRecorder:
         self.ball_names = [a.route.name for a in assignments if a.route.duty == 'football']
         self.body_poses = np.empty((steps, len(assignments), len(self.body_names), 7), dtype=np.float32)
         self.ball_positions = np.empty((steps, len(self.ball_names), 3), dtype=np.float32)
+        self.ball_orientations = np.empty((steps, len(self.ball_names), 4), dtype=np.float32)
         self.period = period
 
     def capture(self, step, robot, balls):
@@ -30,10 +31,12 @@ class PoseRecorder:
         self.body_poses[step] = robot.data.body_link_pose_w.torch.cpu().numpy()
         for index, name in enumerate(self.ball_names):
             self.ball_positions[step, index] = balls[name].xyz
+            self.ball_orientations[step, index] = balls[name].orientation_xyzw
 
     def save(self, path):
         np.savez_compressed(path, body_poses=self.body_poses, body_names=self.body_names,
                             route_names=self.route_names, ball_positions=self.ball_positions,
+                            ball_orientations=self.ball_orientations,
                             ball_names=self.ball_names, frame_period_s=self.period,
                             first_sample_s=self.period, signal_times_s=[t for _, t in CROSSINGS])
         return file_sha256(path)
@@ -70,6 +73,7 @@ class RecordedTake:
             self.body_poses = recording['body_poses']
             self.body_names = recording['body_names'].tolist()
             self.ball_positions = recording['ball_positions']
+            self.ball_orientations = recording.get('ball_orientations')
             self.ball_names = recording['ball_names'].tolist()
             self.period = float(recording['frame_period_s'])
             self.first_s = float(recording['first_sample_s'])
@@ -87,6 +91,11 @@ class RecordedTake:
                 or not np.isclose(self.first_s, self.period)
                 or not np.isfinite(self.body_poses).all() or not np.isfinite(self.ball_positions).all()):
             raise ValueError('Invalid native pose samples or fleet ordering')
+        rotations = self.ball_orientations
+        if rotations is not None and (
+                rotations.shape != (frames, len(self.ball_names), 4)
+                or not np.allclose(np.linalg.norm(rotations, axis=-1), 1., atol=1e-3)):
+            raise ValueError('Invalid native ball orientations')
         self.root = self.body_names.index('root')
         self.times = self.first_s + np.arange(frames) * self.period
         self.last_s = float(self.times[-1])
