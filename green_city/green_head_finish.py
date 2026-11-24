@@ -6,9 +6,9 @@ import numpy as np
 
 HEAD = 'Geometry/root/pelvis_link/torso_yaw_link/neck_yaw_link/neck_pitch_link'
 SHELL = 'neck_pitch_link'
-BLACK_SHELL = (.012, .014, .016)
-BLACK_VISOR = (.005, .008, .012)
-WAVE_EMISSION = (.024, 1.65, .013)
+SHELL_FINISH = ((.028, .032, .039), .36, .23)
+VISOR_FINISH = ((.007, .011, .017), .255, .30)
+WAVE_EMISSION = (.066, 1.18, .034)
 LIGHT_MASK = Path(__file__).resolve().parent / 'assets' / 'green_visor_mask.png'
 
 
@@ -26,10 +26,28 @@ def shell_finish(points):
     face = smooth_mask(x - .055, .016) * smooth_mask(z - chin, .012)
     visor = face * smooth_mask(-brow_height, .009)
     shell = 1. - visor
-    color = shell[:, None] * BLACK_SHELL + visor[:, None] * BLACK_VISOR
-    roughness = .40 * shell + .22 * visor
-    metallic = .22 * shell + .44 * visor
+    shell_color, shell_roughness, shell_metallic = SHELL_FINISH
+    visor_color, visor_roughness, visor_metallic = VISOR_FINISH
+    color = shell[:, None] * shell_color + visor[:, None] * visor_color
+    roughness = shell_roughness * shell + visor_roughness * visor
+    metallic = shell_metallic * shell + visor_metallic * visor
     return color, roughness, metallic
+
+
+def smooth_shell_normals(points, triangles):
+    """Weight the native shell normals by each triangle's angle at the vertex."""
+    corners = points[triangles]
+    edges = np.roll(corners, -1, axis=1) - corners
+    face_normals = np.cross(edges[:, 0], -edges[:, 2])
+    double_areas = np.linalg.norm(face_normals, axis=1, keepdims=True)
+    directions = np.divide(face_normals, double_areas, out=np.zeros_like(face_normals),
+                           where=double_areas > 0)
+    corner_dots = -np.sum(edges * np.roll(edges, 1, axis=1), axis=-1)
+    angles = np.arctan2(double_areas, corner_dots)
+    normals = np.zeros_like(points)
+    np.add.at(normals, triangles.ravel(), (directions[:, None, :] * angles[:, :, None]).reshape(-1, 3))
+    lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+    return np.divide(normals, lengths, out=normals, where=lengths > 0)
 
 
 def define_visor(stage, path):
@@ -37,11 +55,13 @@ def define_visor(stage, path):
 
     # Fit one curved cover over both stereo apertures in the neck-pitch frame.
     # The head faces +X, with native camera mounts at Y = +/-47 mm and Z = 159 mm.
-    u, v = np.meshgrid(np.linspace(-1., 1., 65, dtype=np.float32),
-                       np.linspace(-1., 1., 21, dtype=np.float32))
-    points = np.stack((.136 - .061 * u**6 - .014 * v**2,
-                       .070 * u,
-                       .163 + .041 * v * (1. - .46 * u**2)), axis=-1)
+    u, v = np.meshgrid(np.linspace(-1., 1., 81, dtype=np.float32),
+                       np.linspace(-1., 1., 31, dtype=np.float32))
+    # Span the aperture rims and roll the ends into the forehead and chin.
+    height = .162 + .010 * u**2 + .067 * (1. - .40 * u**2) * v
+    depth = .1355 - .018 * u**4 - .045 * u**8 - 4.8 * (height - .158)**2
+    depth -= (.012 + .004 * u**2) * v**6
+    points = np.stack((depth, .070 * u * (1. - .05 * v**2), height), axis=-1)
     normals = np.cross(np.gradient(points, axis=1), np.gradient(points, axis=0))
     normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
     grid = np.arange(u.size, dtype=np.int32).reshape(u.shape)
@@ -68,13 +88,7 @@ def define_head_style(stage, visual, materials):
     if not np.all(np.asarray(mesh.GetFaceVertexCountsAttr().Get()) == 3):
         raise ValueError('Expected the audited triangular Green head shell')
     triangles = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
-    a, b, c = points[triangles].transpose(1, 0, 2)
-    face_normals = np.cross(b - a, c - a)
-    normals = np.zeros_like(points)
-    for corner in triangles.T:
-        np.add.at(normals, corner, face_normals)
-    length = np.linalg.norm(normals, axis=1, keepdims=True)
-    np.divide(normals, length, out=normals, where=length > 0)
+    normals = smooth_shell_normals(points, triangles)
 
     # Inherit the native shell geometry and share the finish across Green instances.
     style = stage.CreateClassPrim('/GreenCitySmoothHead')
@@ -101,9 +115,9 @@ def apply_green_head_finish(stage, robot_paths):
 
     with Usd.EditContext(stage, stage.GetSessionLayer()):
         materials = {}
-        for name, color, roughness, metallic, clearcoat in (
-            ('Shell', BLACK_SHELL, .40, .22, .26),
-            ('Visor', BLACK_VISOR, .22, .44, .26),
+        for name, (color, roughness, metallic), clearcoat, coat_roughness in (
+            ('Shell', SHELL_FINISH, .35, .24),
+            ('Visor', VISOR_FINISH, .52, .19),
         ):
             path = f'/World/GreenHeadFinishes/{name}'
             material = UsdShade.Material.Define(stage, path)
@@ -111,7 +125,7 @@ def apply_green_head_finish(stage, robot_paths):
             shader.CreateIdAttr('UsdPreviewSurface')
             shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(color)
             for key, value in (('roughness', roughness), ('metallic', metallic),
-                               ('clearcoat', clearcoat), ('clearcoatRoughness', .24)):
+                               ('clearcoat', clearcoat), ('clearcoatRoughness', coat_roughness)):
                 shader.CreateInput(key, Sdf.ValueTypeNames.Float).Set(value)
             if name == 'Shell':
                 for key, primvar, reader_type, kind in (
