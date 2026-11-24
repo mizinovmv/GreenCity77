@@ -11,7 +11,7 @@ import time
 from green_locomotion.phase_gait import PhaseGait
 
 from .green_city_77_gait import ArmSwing, FleetGait, verified_walk
-from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, assign, assign_waterfront
+from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, WaterfrontMuster, assign, assign_waterfront
 from .green_city_77_sport import observe_balls, spawn_balls
 
 
@@ -104,6 +104,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     waterfront = assignments[0].route.duty == 'waterfront_run'
     switch_step = None
     if waterfront:
+        muster = WaterfrontMuster()
         ids = np.arange(len(duties))
         checkpoint_metadata = attach_fleet_actor(policy, env, [('phase_checkpoint', phase_checkpoint, ids)])
         checkpoint_metadata.update(checkpoint=str(phase_checkpoint),
@@ -163,10 +164,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if waterfront and switch_step is None:
                 # Regroup at the first supported stop before changing the actor.
                 # Preserve the physical state, proprioception and action history.
-                if all(d.reached and t >= d.reached[0] + 1. for d in duties):
+                if muster.ready:
                     checkpoint_metadata.update(attach_fleet_actor(policy, env, [('run_checkpoint', run_checkpoint, ids)]))
                     phase_gait.reset(ids)
                     switch_step = step
+                    checkpoint_metadata['muster_release_s'] = round(t, 3)
                 else:
                     vx[[bool(d.reached) for d in duties]] = 0.
             if waterfront and switch_step is not None:
@@ -216,6 +218,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
+            if waterfront and switch_step is None:
+                muster.observe(dt, duties, pose, force, speeds)
             if dialogue:
                 dialogue.observe(t, robot, speeds, force)
             if recording is not None:

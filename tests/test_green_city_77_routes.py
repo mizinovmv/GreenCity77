@@ -7,7 +7,7 @@ import pytest
 
 from green_city import green_city_77_routes
 from green_city.green_city_77_routes import (
-    CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, assign_waterfront, district_routes,
+    CORRIDOR_M, Duty, GOAL_M, WaterfrontMuster, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, assign_waterfront, district_routes,
 )
 
 
@@ -35,6 +35,30 @@ def test_waterfront_runners_walk_first_and_brake_at_each_assigned_station():
         assert len(duty.reached) == 1 and not duty.complete
         assert duty.command(18., route.point(route.checkpoints[0]), 0.)[0] > 2.
         assert duty.command(35., route.point(route.checkpoints[-1]), 0.) == (0., 0.)
+
+
+@pytest.mark.parametrize('interruption', ['position', 'support', 'speed'])
+def test_muster_needs_an_uninterrupted_stop_from_the_whole_fleet(interruption):
+    duties = [Duty(a, reached=[10.]) for a in assign_waterfront(17, 12)]
+    stations = [d.assignment.route.point(6.) for d in duties]
+    forces, speeds = [(400., 0.)] * len(duties), [0.] * len(duties)
+    muster = WaterfrontMuster()
+    for _ in range(49):
+        muster.observe(.02, duties, stations, forces, speeds)
+    assert not muster.ready
+    xy, load, velocity = stations.copy(), forces.copy(), speeds.copy()
+    if interruption == 'position':
+        xy[3] = (xy[3][0] + GOAL_M + .01, xy[3][1])
+    elif interruption == 'support':
+        load[3] = (0., 0.)
+    else:
+        velocity[3] = .19
+    muster.observe(.02, duties, xy, load, velocity)
+    for _ in range(49):
+        muster.observe(.02, duties, stations, forces, speeds)
+    assert not muster.ready
+    muster.observe(.02, duties, stations, forces, speeds)
+    assert muster.ready
 
 
 @pytest.mark.parametrize('count', range(12, 21))

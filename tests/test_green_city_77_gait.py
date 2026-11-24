@@ -48,8 +48,11 @@ def test_walk_needs_reciprocal_arms_and_planted_feet_in_the_same_window():
     assert verified_walk(summarize_walk(*samples))
     report = summarize_walk(*samples[:-2], -samples[-2], samples[-1])
     assert not verified_walk(report)
+    lead = samples[-1]
+    same_direction = np.stack((.32 * lead, .16 * lead), axis=1)
+    assert not verified_walk(summarize_walk(*samples[:-2], same_direction, lead))
     dt, _, _, _, feet, *_ = samples
-    feet[:, :, 0] += .2 * np.arange(len(feet))[:, None] * dt
+    feet[:, 1, 0] += .2 * np.arange(len(feet)) * dt
     assert not verified_walk(summarize_walk(*samples))
 
 

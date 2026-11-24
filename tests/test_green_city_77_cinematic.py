@@ -177,6 +177,8 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
                                 'alternation_fraction': 1., 'no_support_fraction': 0.,
                                 'median_ankle_lift_m': .06, 'median_supported_ankle_speed_m_s': .01,
                                 'reciprocal_arm_swing_correlation': .9,
+                                'arm_stride_correlation_left_right': [.91, .89],
+                                'supported_ankle_speed_m_s_left_right': [.01, .02],
                                 'shoulder_pitch_range_rad_left_right': [.45, .43]},
                        running={'window_s': [13., 22.], 'running_verified': True})
     recordings = take_directory / 'physics-observations.npz'
@@ -192,7 +194,7 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
     assert 13. <= shots[1].start_s < shots[1].time(shots[1].frames - 1) <= 22.
     assert shots[2].start_s < 25. < shots[2].time(shots[2].frames - 1)
     last = report['missions'][-1]
-    for group, key, value in [('walking', 'reciprocal_arm_swing_correlation', 0.),
+    for group, key, value in [('walking', 'arm_stride_correlation_left_right', [.91, -.81]),
                               ('running', 'running_verified', False), ('running', 'window_s', [4., 8.])]:
         original = last[group][key]
         last[group][key] = value

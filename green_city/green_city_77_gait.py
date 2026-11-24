@@ -95,13 +95,19 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
     clearance = [event['clearance_m'] for event in gait.step_events]
     old, new = feet_xyz[start:end-1, :, :2], feet_xyz[start+1:end, :, :2]
     planted = support[:-1] & support[1:]
-    slip = np.linalg.norm(new - old, axis=-1)[planted] / dt
+    ankle_speed = np.linalg.norm(new - old, axis=-1) / dt
+    slip = ankle_speed[planted]
+    foot_slip = [round(float(np.median(ankle_speed[mask, i])), 3) if mask.any() else None
+                 for i, mask in enumerate(planted.T)]
     elapsed_s = (end - start) * dt
     shoulders = shoulder_pitch[start:end]
     shoulder_difference = shoulders[:, 0] - shoulders[:, 1]
     stride_lead = lead[start:end]
     reciprocal = (float(np.corrcoef(shoulder_difference, stride_lead)[0, 1])
                   if min(shoulder_difference.std(), stride_lead.std()) > 1e-6 else None)
+    arm_phase = [round(float(np.corrcoef(pitch, direction * stride_lead)[0, 1]), 3)
+                 if min(pitch.std(), stride_lead.std()) > 1e-6 else None
+                 for pitch, direction in zip(shoulders.T, (1., -1.))]
     # Contact history covers every physics substep. A jog can have only one
     # airborne control frame, so count continuous gaps at the physics rate.
     subsamples = (~support.any(axis=1))[:, None] if flight_samples is None else flight_samples[start:end]
@@ -150,12 +156,18 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
         'shoulder_pitch_range_rad_left_right': np.round(swing_range, 3).tolist(),
         'reciprocal_arm_swing_correlation': round(reciprocal, 3) if reciprocal is not None else None,
         'median_supported_ankle_speed_m_s': round(float(np.median(slip)), 3) if len(slip) else None,
+        'arm_stride_correlation_left_right': arm_phase,
+        'supported_ankle_speed_m_s_left_right': foot_slip,
     }
 
 
 def verified_walk(report):
     """Production criteria for reciprocal walking, evaluated independently per Green."""
     if not report.get('measured'):
+        return False
+    slip = report.get('supported_ankle_speed_m_s_left_right', ())
+    phase = report.get('arm_stride_correlation_left_right', ())
+    if len(slip) != 2 or len(phase) != 2:
         return False
     cadence = report['cadence_steps_per_min']
     reference = report['human_reference_steps_per_min']
@@ -164,9 +176,8 @@ def verified_walk(report):
             and .70 * reference <= cadence <= 1.40 * reference
             and report['no_support_fraction'] <= .05
             and (report['median_ankle_lift_m'] or 0.) >= .025
-            and report['median_supported_ankle_speed_m_s'] is not None
-            and report['median_supported_ankle_speed_m_s'] <= .08
-            and (report['reciprocal_arm_swing_correlation'] or 0.) >= .65
+            and all(v is not None and v <= .08 for v in slip)
+            and all(v is not None and v >= .65 for v in phase)
             and min(report['shoulder_pitch_range_rad_left_right']) >= .15)
 
 

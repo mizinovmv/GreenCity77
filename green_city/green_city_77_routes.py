@@ -129,12 +129,31 @@ def assign_waterfront(seed, count=None):
     entries = []
     for index in range(size):
         rank, lane = divmod(index, 3)
-        x = -32. - 4.6 * rank + rng.uniform(-.18, .18)
+        # Finish before the cycle garden at x=-8.1 on the harbour promenade.
+        x = -43. - 3.05 * rank + rng.uniform(-.18, .18)
         y = (5.95, 7.65, 9.35)[lane]
         route = Route(f'waterfront_{rank}_{lane}', 'waterfront_run', (x, y), 0., (6., 33.))
         entries.append(Assignment(route, 2. + .07 * rank + rng.uniform(0., .22),
                                   SPRING_RUN_SPEED, 0., running=True))
     return entries
+
+
+@dataclass
+class WaterfrontMuster:
+    held_s: float = 0.
+
+    def observe(self, dt, duties, positions, force, speeds):
+        for duty, xy, feet, speed in zip(duties, positions, force, speeds, strict=True):
+            route = duty.assignment.route
+            if (duty.failure or not duty.reached or max(feet) <= CONTACT_N or speed > .18
+                    or dist(xy[:2], route.point(route.checkpoints[0])) > GOAL_M):
+                self.held_s = 0.
+                return
+        self.held_s += dt
+
+    @property
+    def ready(self):
+        return self.held_s + 1e-9 >= 1.
 
 
 @dataclass
