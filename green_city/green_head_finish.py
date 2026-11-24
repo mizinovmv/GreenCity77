@@ -99,7 +99,7 @@ def wave_uvs(points, triangles):
     """Project the mask across the front surface in the native neck-pitch frame."""
     corners = points[triangles]
     uv = np.empty((*triangles.shape, 2), dtype=np.float32)
-    uv[..., 0] = .5 + corners[..., 1] / .122
+    uv[..., 0] = .5 + corners[..., 1] / .136
     uv[..., 1] = .5 + (corners[..., 2] - .159) / .078
     uv[corners[..., 0].mean(axis=1) < .065] = 0.
     return uv.reshape(-1, 2)
