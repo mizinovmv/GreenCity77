@@ -47,15 +47,17 @@ class NativeGreenWBC:
         self.last_targets[ids] = self.defaults[ids]
         self.limit_clips[ids] = 0
 
-    def action(self, env):
-        import torch
+    def measurements(self, env):
         robot = env.scene['robot']
-        inputs = {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
+        return {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
                   'dof_vel': robot.data.joint_vel.torch.cpu().numpy()[:, self.joint_ids],
                   'projected_gravity': robot.data.projected_gravity_b.torch.cpu().numpy(),
                   'base_ang_vel': robot.data.root_ang_vel_b.torch.cpu().numpy()}
+
+    def action(self, env):
+        import torch
         targets = self.direct.copy()
-        targets[:, self.action_ids] = self.controller.step(inputs)
+        targets[:, self.action_ids] = self.controller.step(self.measurements(env))
         clipped = np.clip(targets, self.limits[:, :, 0], self.limits[:, :, 1])
         self.limit_clips += np.any(clipped != targets, axis=1)
         self.last_targets[:] = clipped

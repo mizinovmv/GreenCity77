@@ -61,7 +61,7 @@ class HarborSignal:
         self.start = None
         self.samples = []
 
-    def apply(self, command, duty, t):
+    def apply(self, command, duty, t, amplitude=1.):
         if self.start is None and duty.complete:
             self.start = round(t + .90, 3)
         if self.start is None or not 0. <= t - self.start <= self.duration:
@@ -73,7 +73,7 @@ class HarborSignal:
         beat = .5 - .5 * cos(2 * pi * phase)
         for joint, offset in zip(self.joints, (-1.48, -.91 - .60 * beat, .38, -.30)):
             values = command.get(joint, self.neutral[joint]).copy()
-            values[self.index] = self.neutral[joint][self.index] + offset * envelope
+            values[self.index] = self.neutral[joint][self.index] + amplitude * offset * envelope
             command[joint] = values
 
     def observe(self, t, robot, speeds, force):

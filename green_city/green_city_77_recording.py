@@ -97,7 +97,7 @@ class RecordedTake:
                                          and all(turn['success'] for turn in dialogue['turns'])):
             raise ValueError('The cinematic needs both verified conversation turns')
         if any(m.get('requested_gait') == 'run' for m in missions):
-            if not self.report.get('phase_checkpoint_sha256') or any(
+            if not (self.report.get('phase_checkpoint_sha256') or self.report.get('shared_motor_sha256')) or any(
                     not m.get('running', {}).get('running_verified')
                     for m in missions if m.get('requested_gait') == 'run'):
                 raise ValueError('The fleet result lacks verified running or the phase checkpoint SHA-256')
@@ -137,6 +137,10 @@ class RecordedTake:
         if not np.isclose(self.period, self.report['control_dt_s']) or self.period <= 0:
             raise ValueError('Recording interval does not match the physics control interval')
         frames = round(self.report['sim_seconds'] / self.period)
+        if self.report.get('shared_motor_sha256'):
+            if (self.report['shared_motor_sha256'] != self.report['checkpoint_sha256']
+                    or self.report.get('shared_motor_steps_per_robot') != frames):
+                raise ValueError('Shared motor evidence does not cover the whole take')
         if self.report.get('human_motion_sha256'):
             verify_human_control(self.report, frames)
         expected_routes = [mission['route'] for mission in missions]

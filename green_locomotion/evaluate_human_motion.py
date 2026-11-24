@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from .human_motion import anatomy, joint_ids
-from .train_human_motion import DT, mirror
+from .train_human_motion import DT, HOLDOUT, VERIFICATION, RESERVED, mirror
 
 
 def signature(q, stride, mode):
@@ -32,12 +32,40 @@ def compare(a, b):
     return np.degrees(np.array([np.abs(pose).mean(), np.abs(motion).mean(), np.abs(a[2] - b[2]).mean()]))
 
 
-def evaluate(root, refs, split="heldout"):
+METRICS = ("angle_mae_deg", "angular_velocity_mae_deg_s", "mean_angular_speed_mae_deg_s")
+
+
+def human_variation(signatures):
+    """Score each recording against the other recordings in the same activity."""
+    if len(signatures) < 2:
+        return None
+    distances = [
+        np.mean([compare(row, other) for j, other in enumerate(signatures) if i != j], axis=0)
+        for i, row in enumerate(signatures)
+    ]
+    return dict(recordings=len(signatures), p90=dict(zip(METRICS, np.percentile(distances, 90, axis=0))))
+
+
+def reference_signatures(refs, split):
     tables = {}
-    for f in sorted(refs.glob(f'{split}-*.npz')):
+    manifests = {"heldout": HOLDOUT, "verification": VERIFICATION, "reserved": RESERVED}
+    partitions = ("heldout", "verification") if split == "pooled" else (split,)
+    paths = [
+        refs / f"{partition}-{mode}-{take}.npz"
+        for partition in partitions
+        for mode, takes in manifests[partition].items()
+        for take in takes.split()
+    ]
+    for f in sorted(paths):
         _, mode, _ = f.stem.split('-')
-        d = np.load(f)
-        tables.setdefault(mode, []).append(signature(d['q'], d['stride'], mode))
+        with np.load(f) as d:
+            tables.setdefault(mode, []).append(signature(d['q'], d['stride'], mode))
+    return tables
+
+
+def evaluate(root, refs, split="heldout"):
+    tables = reference_signatures(refs, split)
+    variation = {mode: human_variation(rows) for mode, rows in tables.items()}
     human = {
         m: np.mean([compare(a, b) for i, a in enumerate(rows) for b in rows[:i]], axis=0).tolist()
         for m, rows in tables.items()
@@ -52,18 +80,27 @@ def evaluate(root, refs, split="heldout"):
     ts = first + dt * np.arange(len(f['body_poses']))
     poses = gaussian_filter1d(f['body_poses'][:, :, ids, :3], 1.0, axis=0, mode='nearest')
     scores = []
+    expected = set()
     turns = fleet['conversation']['turns']
     for idx, row in enumerate(fleet['missions']):
         name = row['route']
         if str(f['route_names'][idx]) != name:
             raise ValueError('Pose route order mismatch')
+        kinds = {'run' if 'running' in row else 'walk', 'rest'}
+        if 'ball' in row:
+            kinds.add('kick')
+        if 'harbor_signal' in row:
+            kinds.add('signal')
+        if any(t['route'] == name for t in turns):
+            kinds.add('speak')
+        expected.update((name, kind) for kind in kinds if kind in tables)
         gait = row.get('running', row.get('walking', {}))
         windows = []
         if gait.get('window_s'):
             windows.append(('run' if 'running' in row else 'walk', *gait['window_s'], False))
         if 'ball' in row and row['ball'].get('first_contact_s') is not None:
             t = row['ball']['first_contact_s']
-            windows.append(('kick', t - 0.60, t + 0.56, False))
+            windows.append(('kick', t - 0.60, t + 0.56, row['ball'].get('striking_foot') == 'right'))
         if 'harbor_signal' in row and row['harbor_signal']['start_s'] is not None:
             s = row['harbor_signal']
             windows.append(('signal', s['start_s'], s['start_s'] + s['duration_s'], False))
@@ -73,6 +110,8 @@ def evaluate(root, refs, split="heldout"):
         if 'rest' in tables:
             windows.append(('rest', ts[-1] - 2.5, ts[-1], False))
         for mode, start, end, flip in windows:
+            if mode not in tables:
+                continue
             p = poses[(ts >= start) & (ts < end), idx]
             if len(p) < 10:
                 continue
@@ -85,18 +124,38 @@ def evaluate(root, refs, split="heldout"):
                 dict(
                     route=name,
                     mode=mode,
+                    window_s=[float(start), float(end)],
+                    samples=len(p),
+                    mission_success=bool(row['success']),
                     angle_mae_deg=round(angles, 3),
                     angular_velocity_mae_deg_s=round(velocity, 3),
                     mean_angular_speed_mae_deg_s=round(rate, 3),
                 )
             )
-    return dict(successful=fleet['successful'], scores=scores, human_pair_mean=human)
+            if mode == 'kick':
+                scores[-1]['striking_foot'] = row['ball'].get('striking_foot')
+    for row in scores:
+        band = variation[row['mode']]
+        if band is not None and (row['mode'] != 'kick' or row.get('striking_foot') in ('left', 'right')):
+            row['within_human_p90'] = all(row[k] <= band['p90'][k] for k in METRICS)
+    return dict(
+        successful=fleet['successful'],
+        scores=scores,
+        human_pair_mean=human,
+        human_variation=variation,
+        missing_windows=sorted(expected - {(r['route'], r['mode']) for r in scores}),
+        reference_split=split,
+        checkpoint_sha256=fleet.get('checkpoint_sha256'),
+        observations_sha256=fleet.get('observations_sha256'),
+    )
 
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('take', type=Path)
     ap.add_argument('references', type=Path)
-    ap.add_argument('--split', choices=('heldout', 'verification'), default='heldout')
+    ap.add_argument(
+        '--split', choices=('heldout', 'verification', 'pooled', 'reserved'), default='heldout'
+    )
     a = ap.parse_args()
     print(json.dumps(evaluate(a.take, a.references, a.split), indent=2))

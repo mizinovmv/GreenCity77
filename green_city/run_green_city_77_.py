@@ -31,6 +31,10 @@ def attach_fleet_actor(policy, env, checkpoints):
     pelvis = robot.body_names.index('pelvis_link')
     actions = len(policy.controller.joint_names)
 
+    trace = [] if os.environ.get("GREEN_MOTOR_DEMONSTRATIONS") == "1" else None
+    if trace is not None:
+        policy.demonstrations = trace
+
     def infer(observations):
         proprioception = torch.as_tensor(observations, device=env.device)
         # The collision deck is at z=0, so all 153 scan points have the same height.
@@ -39,6 +43,8 @@ def attach_fleet_actor(policy, env, checkpoints):
         output = inputs.new_empty((len(inputs), actions))
         for actor, ids in groups:
             output[ids] = actor(inputs[ids])
+        if trace is not None:
+            trace.append(torch.cat((proprioception, height, output), dim=1).cpu().numpy().copy())
         return output.clamp(-10., 10.).cpu().numpy()
 
     policy.controller.inference = infer
@@ -74,7 +80,7 @@ def world_geometry(cfg, district, surroundings):
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
-                human_motion_checkpoint=None, human_motion_gain=.75):
+                human_motion_checkpoint=None, human_motion_gain=.75, shared_motor=None, population_parameters=None):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -105,12 +111,22 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt)
     human = None
     checkpoint_metadata = {}
-    if human_motion_checkpoint:
+    if shared_motor:
+        from green_locomotion.human_motion import HumanMotionPolicy
+        from green_locomotion.shared_motor import attach_shared_motor
+        motion_data, checkpoint_metadata = attach_shared_motor(policy, env, assignments, shared_motor)
+        human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt)
+        policy.motion_reference = human
+        if population_parameters is not None:
+            policy.population_parameters = torch.as_tensor(population_parameters, device=env.device, dtype=torch.float32)
+        checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
+                                   human_motion_gain=human_motion_gain)
+    elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
         human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt)
         checkpoint_metadata.update(human_motion_sha256=sha256(human_motion_checkpoint.read_bytes()).hexdigest(),
                                    human_motion_gain=human_motion_gain)
-    phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
+    phased = np.array([a.route.duty != 'football' for a in assignments]) if (phase_checkpoint or shared_motor) else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
     lane_rows = np.flatnonzero(phased & (~running | run_spring)) if lane_feedback else ()
     waterfront = assignments[0].route.duty == 'waterfront_run'
@@ -120,7 +136,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         checkpoint_metadata = attach_fleet_actor(policy, env, [('phase_checkpoint', phase_checkpoint, ids)])
         checkpoint_metadata.update(checkpoint=str(phase_checkpoint),
                                    checkpoint_sha256=checkpoint_metadata['phase_checkpoint_sha256'])
-    elif checkpoint is not None:
+    elif checkpoint is not None and shared_motor is None:
         groups = [('checkpoint', checkpoint, np.flatnonzero(~phased))]
         if phase_checkpoint:
             walking_rows = phased & ~running if run_checkpoint else phased
@@ -128,9 +144,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         if run_checkpoint:
             groups.append(('run_checkpoint', run_checkpoint, np.flatnonzero(running)))
         checkpoint_metadata.update(attach_fleet_actor(policy, env, groups))
-    phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=run_checkpoint is not None,
+    phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=bool(run_checkpoint or shared_motor),
                            walk_rhythm=walk_rhythm, airborne=run_airborne, spring_run=run_spring)
-                  if phase_checkpoint else None)
+                  if (phase_checkpoint or shared_motor) else None)
     guard_root(robot)
     pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
     starts = [a.start_xy for a in assignments]
@@ -157,6 +173,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     feet_xyz = robot.data.body_link_pos_w.torch[:, ankles].cpu().numpy()
     velocity = robot.data.root_lin_vel_w.torch[:, :2].cpu().numpy().copy()
     vy = np.zeros(len(duties))
+    forward_speed = np.zeros(len(duties))
     recording = None
     if record_poses:
         from .green_city_77_recording import PoseRecorder
@@ -194,14 +211,45 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 resumed = dialogue.resume(t, vx)
                 if resumed and phase_gait is not None:
                     phase_gait.reset(list(resumed))
+            if human and 'intercept' in human.weights:
+                for i, assignment in enumerate(assignments):
+                    ball = balls.get(assignment.route.name)
+                    if not ball or vx[i] <= .2:
+                        continue
+                    if ball.first_contact_s is None:
+                        if ball.xyz[0] > pose[i, 0]:
+                            ramp = np.clip((t - assignment.depart_at) / .75, 0., 1.)
+                            vx[i] += float(human.weights['intercept']) * ramp
+                    elif 'follow_time_s' in human.weights:
+                        # Carry approach momentum through the planted step after the strike.
+                        elapsed = (t - ball.first_contact_s) / float(human.weights['follow_time_s'])
+                        follow = .5 * (1. + np.cos(np.pi * np.clip(elapsed, 0., 1.)))
+                        vx[i] += float(human.weights['intercept']) * follow
             if human:
                 for i in np.flatnonzero(running):
                     route = assignments[i].route
-                    progress, _ = route.coordinates(pose[i])
+                    progress, lateral_error = route.coordinates(pose[i])
+                    forward = np.array([np.cos(route.heading), np.sin(route.heading)])
+                    along = velocity[i] @ forward
+                    if vx[i] > .2 and 'steering_preview_s' in human.weights:
+                        left = np.array([-forward[1], forward[0]])
+                        preview = float(human.weights['steering_preview_s'])
+                        predicted = lateral_error + preview * (velocity[i] @ left)
+                        desired = route.heading - np.arctan2(predicted, .72)
+                        error = desired - yaw[i]
+                        wz[i] = np.clip(2.25 * np.arctan2(np.sin(error), np.cos(error)), -1.05, 1.05)
+                    if 'cruise_speed_m_s' in human.weights:
+                        forward_speed[i] += (1. - np.exp(-dt / .24)) * (along - forward_speed[i])
+                        if vx[i] > .3:
+                            excess = max(0., forward_speed[i] - float(human.weights['cruise_speed_m_s']))
+                            vx[i] = max(.30, vx[i] - 1.8 * excess)
                     remaining = route.checkpoints[-1] - progress
-                    if vx[i] > 0. and remaining < 3.:
+                    if vx[i] > 0. and 'brake_preview_s' in human.weights:
+                        predicted = remaining - float(human.weights['brake_preview_s']) * max(0., along)
+                        vx[i] = min(vx[i], max(.24, .53 * predicted))
+                    elif vx[i] > 0. and remaining < 3.:
                         vx[i] = min(vx[i], max(.22, .68 * remaining))
-            if human and human.velocity_model and holding:
+            if human and (human.velocity_model or 'clips' in human.weights) and holding:
                 for i in holding:
                     # Resolve the full station error in the current base frame.
                     # Allow small recovery steps once the stationary deadband is exceeded.
@@ -217,8 +265,26 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             command = {'lin_vel_x': vx, 'ang_vel_z': wz, **dict(zip(pitch_names, shoulder_pitch.T))}
             if lane_feedback:
                 for i in lane_rows:
-                    if not (human and human.velocity_model and i in holding):
+                    if not (human and (human.velocity_model or 'clips' in human.weights) and i in holding):
                         vy[i] = duties[i].lateral_command(t, pose[i], velocity[i], yaw[i])
+                        if running[i] and human and 'lane_gain' in human.weights:
+                            vy[i] *= float(human.weights['lane_gain'])
+                if human and 'strike_recovery' in human.weights:
+                    for i, assignment in enumerate(assignments):
+                        ball = balls.get(assignment.route.name)
+                        if not ball or ball.first_contact_s is None or duties[i].complete or duties[i].failure:
+                            continue
+                        ramp = np.clip((t - ball.first_contact_s - .32) / .38, 0., 1.)
+                        route = assignment.route
+                        _, lateral = route.coordinates(pose[i])
+                        left = np.array([-np.sin(route.heading), np.cos(route.heading)])
+                        velocity_side = velocity[i] @ left
+                        aim = route.heading - np.arctan2(lateral + .40 * velocity_side, .72)
+                        error = aim - yaw[i]
+                        turn = np.clip(1.85 * np.arctan2(np.sin(error), np.cos(error)), -.95, .95)
+                        wz[i] += ramp * (turn - wz[i])
+                        correction = np.clip(-1.55 * lateral - .75 * velocity_side, -.40, .40)
+                        vy[i] = ramp * correction * np.cos(yaw[i] - route.heading)
                 command['lin_vel_y'] = vy
             if phase_gait is not None:
                 contact_time = sensor.data.current_contact_time.torch[:, feet].cpu().numpy() if run_spring else None
@@ -228,7 +294,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
             if signal:
-                signal.apply(command, duties[signal.index], t)
+                signal.apply(command, duties[signal.index], t, float(human.weights.get('signal_gain', 1.)) if human else 1.)
             if human:
                 human.apply(command, robot, assignments, running, dialogue, signal, balls, t, human_motion_gain)
             policy.command(command)
@@ -266,6 +332,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 print(f'{(step+1)*dt:.1f}s: {sum(d.complete for d in duties)}/{len(duties)} reached checkpoints', flush=True)
     elapsed = time.monotonic() - now
     if recording is not None:
+        if hasattr(policy, 'demonstrations'):
+            np.savez_compressed('motor-demonstrations.npz', transitions=np.asarray(policy.demonstrations),
+                                skills=np.array([2 if a.running else int(a.route.duty == 'football') for a in assignments]))
         checkpoint_metadata['observations_sha256'] = recording.save(Path('physics-observations.npz'))
     rows = [dict(duty.report(), start_xy=start, final_xyz=p[:3].tolist(), depart_at_s=a.depart_at,
                  speed_command_m_s=a.speed, checkpoint_xy=[a.route.point(d) for d in a.route.checkpoints])
@@ -288,6 +357,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                        final_supported_hold_s=round(duty.held_s, 3) if duty.complete else 0.)
             if row['success'] and not row['walking_verified']:
                 row.update(success=False, reason='walking_unverified')
+    if shared_motor:
+        checkpoint_metadata['shared_motor_steps_per_robot'] = policy.shared_motor_steps
     if human:
         checkpoint_metadata['human_motion_mode_steps'] = human.counts.tolist()
     if dialogue:
@@ -331,6 +402,7 @@ def main():
     parser.add_argument('--record', action='store_true')
     parser.add_argument('--record-poses', action='store_true',
                         help='Save native body and ball observations for an offline cinematic')
+    parser.add_argument('--shared-motor', type=Path, help='One trained neighborhood actuator policy with embedded reference clips')
     parser.add_argument('--human-motion-checkpoint', type=Path, help='Trained human-marker reference policy for the neighborhood')
     parser.add_argument('--human-motion-gain', type=float, default=.75)
     parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
@@ -352,13 +424,20 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.shared_motor:
+        if not args.neighborhood or any((args.checkpoint, args.phase_checkpoint, args.run_checkpoint,
+                                         args.human_motion_checkpoint)):
+            parser.error('--shared-motor runs the neighborhood on its own')
+        args.shared_motor = args.shared_motor.resolve()
+        if not args.shared_motor.is_file() or not 0. < args.human_motion_gain <= 3.:
+            parser.error('Expected an existing shared motor checkpoint and a reference gain in (0,3]')
     if args.neighborhood or args.resident_pair:
         if args.neighborhood and (args.resident_pair or args.waterfront_run):
             parser.error('Choose the six-resident street or a resident pair')
         if args.robots not in (None, 6 if args.neighborhood else 2):
             parser.error('The neighborhood has six residents and each gait take has two')
         if args.neighborhood:
-            if not (args.checkpoint and args.phase_checkpoint and args.run_checkpoint):
+            if not (args.shared_motor or (args.checkpoint and args.phase_checkpoint and args.run_checkpoint)):
                 parser.error('The neighborhood requires the street, walking and running checkpoints')
             args.runners = 1
             args.run_spring = args.walk_rhythm = args.lane_feedback = args.conversation = True
@@ -385,21 +464,23 @@ def main():
     if checkpoint is not None and not checkpoint.is_file():
         parser.error('--checkpoint must be a file')
     phase_checkpoint = args.phase_checkpoint.resolve() if args.phase_checkpoint else None
-    if args.lane_feedback and phase_checkpoint is None:
+    has_walk = phase_checkpoint is not None or args.shared_motor is not None
+    if args.lane_feedback and not has_walk:
         parser.error('--lane-feedback requires --phase-checkpoint')
     if phase_checkpoint is not None and (not phase_checkpoint.is_file() or (checkpoint is None and not args.waterfront_run)):
         parser.error('--phase-checkpoint requires a valid actor file and a --checkpoint for football')
     runners = args.runners
-    if runners and phase_checkpoint is None:
+    if runners and not has_walk:
         parser.error('--runners requires --phase-checkpoint')
     run_checkpoint = args.run_checkpoint.resolve() if args.run_checkpoint else None
     if run_checkpoint is not None and (not (runners or args.waterfront_run) or not run_checkpoint.is_file()):
         parser.error('--run-checkpoint requires a valid actor file and at least one runner')
-    if args.run_airborne and run_checkpoint is None:
-        parser.error('--run-airborne requires --run-checkpoint')
-    if args.run_spring and run_checkpoint is None:
+    has_run = run_checkpoint is not None or args.shared_motor is not None
+    if args.run_airborne and not has_run:
+        parser.error('--run-airborne requires a running actor')
+    if args.run_spring and not has_run:
         parser.error('--run-spring requires --run-checkpoint')
-    if args.walk_rhythm and (phase_checkpoint is None or (runners and run_checkpoint is None)):
+    if args.walk_rhythm and (not has_walk or (runners and not has_run)):
         parser.error('--walk-rhythm requires a walking checkpoint and a separate actor for any runners')
     coast = args.coast.resolve() if args.coast else None
     if coast and not (coast / 'surroundings.usda').is_file():
@@ -407,7 +488,7 @@ def main():
     if args.record or args.record_poses:
         if not coast or any(not (coast / f'{preset}.jpg').is_file() for preset in ('sunset', 'twilight')):
             parser.error('Recording requires --coast with sunset.jpg and twilight.jpg')
-    if args.record_poses and checkpoint is None and not args.waterfront_run:
+    if args.record_poses and checkpoint is None and not args.waterfront_run and not args.shared_motor:
         parser.error('--record-poses requires --checkpoint for the frozen actor')
 
     from green_locomotion import wbc_task
@@ -455,7 +536,7 @@ def main():
         world_geometry(cfg, district, surroundings)
         spawn_balls(cfg, assignments)
         controller_config = (load_controller_config(os.environ['GREEN_WBC_FREEZE'])
-                             if checkpoint is not None or args.waterfront_run else None)
+                             if checkpoint is not None or args.waterfront_run or args.shared_motor else None)
         env = wbc_task.make_env(cfg, shared_world=True, controller_config=controller_config)
         try:
             view = None
@@ -465,6 +546,7 @@ def main():
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  human_motion_checkpoint=args.human_motion_checkpoint, human_motion_gain=args.human_motion_gain,
+                                 shared_motor=args.shared_motor,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
                                  neighborhood=bool(args.neighborhood or args.resident_pair),

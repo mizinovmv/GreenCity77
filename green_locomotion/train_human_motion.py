@@ -26,11 +26,14 @@ HOLDOUT = dict(
 VERIFICATION = dict(
     walk='02_01 105_10 105_29',
     run='02_03',
-    kick='10_04',
+    kick='10_05',
     signal='13_26',
     speak='19_08 19_10',
     rest='77_02 113_21',
 )
+# Later recordings reserved for the frozen shared motor. Other roles retain
+# the cataloged verification takes where no matching new take is available.
+RESERVED = dict(walk='38_01 139_28', run='139_10 141_01', signal='14_24 13_27')
 DT = 0.02
 
 
@@ -122,11 +125,12 @@ def examples(q, stride, speed, mode, velocity=False):
     return features(stride, rate, speed, clock, np.full(n, MODES.index(mode))), q
 
 
-def verification_references(data, out):
+def verification_references(data, out, split='verification'):
     # Generate separately after controller selection. The partner in 19_08
     # appeared in the training interaction but supplied no training markers.
     out.mkdir(parents=True, exist_ok=True)
-    for mode, names in VERIFICATION.items():
+    manifest = RESERVED if split == 'reserved' else VERIFICATION
+    for mode, names in manifest.items():
         for name in names.split():
             path = data / (name + '.c3d')
             p = markers(path, 'rory' if mode == 'speak' else None)
@@ -139,7 +143,7 @@ def verification_references(data, out):
                 p = p[start : start + n]
             q, s, v = sequence(p, mode)
             np.savez_compressed(
-                out / f'verification-{mode}-{name}.npz',
+                out / f'{split}-{mode}-{name}.npz',
                 q=q,
                 stride=s,
                 speed=v,
@@ -232,8 +236,11 @@ if __name__ == '__main__':
         '--velocity-for', type=Path, help='Train angular rates alongside an existing pose policy'
     )
     ap.add_argument('--verification-only', action='store_true')
+    ap.add_argument('--reserved-only', action='store_true')
     args = ap.parse_args()
-    if args.verification_only:
+    if args.reserved_only:
+        verification_references(args.data, args.output, 'reserved')
+    elif args.verification_only:
         verification_references(args.data, args.output)
     else:
         train(args.data, args.output, args.velocity_for)
