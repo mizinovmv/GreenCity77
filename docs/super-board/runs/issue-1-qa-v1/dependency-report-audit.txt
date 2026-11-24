@@ -1,8 +1,0 @@
-warning: The `if-necessary-or-explicit` pre-release mode is deprecated and will be removed in a future release. Use `if-necessary` instead.
-Would use project environment at: .venv
-Checked 421 packages in 5ms
-Would make no changes
-f99faae8c47e4559e7d34947c30de3028cd5aaf4599a024128c026cfc826a7b2  uv.lock
-outputs/2026-11-14_02-34-51/episode_results_rank0.jsonl
-outputs/2026-11-14_02-34-51/index.html
-    PID COMMAND

@@ -43,7 +43,7 @@ class ImportCommandTests(unittest.TestCase):
 
 class GateTests(unittest.TestCase):
     def test_documented_gate_rejects_missing_and_invalid_artifacts(self):
-        doc = SCRIPT.parents[1] / 'docs/green-usd-conversion.md'
+        doc = SCRIPT.with_name('green-usd-conversion.md')
         gate = next(line.strip().removesuffix(' || status=1') for line in doc.read_text().splitlines()
                     if '(cd "$out" && test ' in line)
         for case in ('valid', 'missing_report', 'missing_pass', 'missing_both', 'empty_both',

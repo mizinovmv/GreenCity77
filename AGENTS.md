@@ -10,7 +10,7 @@
 
 ## Runtime на mlrig
 
-- Версии закреплены в [configs/green_runtime.json](configs/green_runtime.json), порядок запуска описан в [docs/runtime/mlrig-runtime.md](docs/runtime/mlrig-runtime.md). Зависимости обновляй только по задаче. У Isaac Lab версия корня `3.0.0`, а версия Python-пакета `28.0.0`.
+- Версии закреплены в [configs/green_runtime.json](configs/green_runtime.json), порядок запуска описан в [scripts/mlrig-runtime.md](scripts/mlrig-runtime.md). Зависимости обновляй только по задаче. У Isaac Lab версия корня `3.0.0`, а версия Python-пакета `28.0.0`.
 - Подключайся через навык `ml-rig-ssh`. Перед запуском проверь текущие задания и ранее запущенный процесс.
 - Долгие задания запускай в удалённом tmux с логом и файлом кода завершения. Тайм-аут SSH не доказывает, что задание завершилось.
 - Не прерывай чужие процессы и не меняй обратный туннель.
@@ -25,6 +25,6 @@
 ## Работа с задачами
 
 - Навыки `super-board` и профили ролей находятся в `mizinovmv/mmv-team`. Не копируй их в этот репозиторий. Роль исполнителя задаёт поле `Specialty`.
-- Настройки доски лежат в `configs/super-board/isaac-arena.json`, формат карточек описан в [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+- Настройки доски лежат в `configs/super-board/isaac-arena.json`, формат карточек описан в [configs/super-board/issue-tracker.md](configs/super-board/issue-tracker.md).
 - Делай небольшие PR и сливай их после проверки текущего коммита и ревью.
 - Не добавляй в Git секреты, меши робота, веса моделей и результаты симуляции.
