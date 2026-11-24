@@ -7,9 +7,11 @@ import numpy as np
 HEAD = 'Geometry/root/pelvis_link/torso_yaw_link/neck_yaw_link/neck_pitch_link'
 SHELL = 'neck_pitch_link'
 STYLE_PATH = '/GreenCitySmoothHead'
-SHELL_FINISH = ((.028, .032, .039), .36, .23)
-WAVE_EMISSION = (.066, 1.18, .034)
+SHELL_FINISH = ((.011, .010, .014), .48, .15)
+WAVE_EMISSION = (.14, 1.42, .064)
 LIGHT_MASK = Path(__file__).resolve().parent / 'assets' / 'green_visor_mask.png'
+TRIM_MASK = LIGHT_MASK.with_name('green_visor_trim.png')
+BEVEL_MAP = LIGHT_MASK.with_name('green_visor_bevel.png')
 
 
 def smooth_shell_normals(points, triangles):
@@ -99,9 +101,12 @@ def wave_uvs(points, triangles):
     """Project the mask across the front surface in the native neck-pitch frame."""
     corners = points[triangles]
     uv = np.empty((*triangles.shape, 2), dtype=np.float32)
-    uv[..., 0] = .5 + corners[..., 1] / .136
-    uv[..., 1] = .5 + (corners[..., 2] - .159) / .078
-    uv[corners[..., 0].mean(axis=1) < .065] = 0.
+    # Elliptical projection carries the light continuously around both temples.
+    azimuth = np.arctan2(corners[..., 1] / .079, (corners[..., 0] - .018) / .108)
+    uv[..., 0] = .5 + azimuth / np.deg2rad(240.)
+    uv[..., 1] = (corners[..., 2] - .119) / .088
+    # Rear faces crossing the angular seam must sample the blank texture margin.
+    uv[np.ptp(azimuth, axis=1) > np.pi] = (0., 0.)
     return uv.reshape(-1, 2)
 
 
@@ -114,11 +119,20 @@ def define_head_style(stage, visual, material):
         raise ValueError('Expected the audited triangular Green head shell')
     triangles = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
     points, triangles = repair_optical_recesses(points, triangles)
+    # Broaden the jaw and crown above the native neck attachment.
+    blend = np.clip((points[:, 2] - .034) / .045, 0., 1.)
+    points[:, 1] *= 1. + .10 * blend * blend * (3. - 2. * blend)
+    # Flatten the chin slightly where the face projects forward of the native neck.
+    chin = np.clip((.102 - points[:, 2]) / .066, 0., 1.)
+    front = np.clip((points[:, 0] - .052) / .039, 0., 1.)
+    points[:, 1] *= 1. + .20 * chin * front
+    points[:, 2] += .008 * chin**2 * front
     normals = smooth_shell_normals(points, triangles)
 
     # Share the repaired visual and its finish across Green instances.
     style = stage.CreateClassPrim(STYLE_PATH)
     mesh = UsdGeom.Mesh.Define(stage, style.GetPath().AppendChild(SHELL))
+    mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(Vt.Vec3fArray.FromNumpy(points)))
     mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(points))
     mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(triangles), 3, dtype=np.int32)))
     mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(triangles.ravel()))
@@ -142,24 +156,33 @@ def apply_green_head_finish(stage, robot_paths):
         material = UsdShade.Material.Define(stage, path)
         shader = UsdShade.Shader.Define(stage, path + '/Surface')
         shader.CreateIdAttr('UsdPreviewSurface')
-        shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set(color)
         for key, value in (('roughness', roughness), ('metallic', metallic),
-                           ('clearcoat', .35), ('clearcoatRoughness', .24)):
+                           ('clearcoat', .17), ('clearcoatRoughness', .38)):
             shader.CreateInput(key, Sdf.ValueTypeNames.Float).Set(value)
         uv = UsdShade.Shader.Define(stage, path + '/LightUv')
         uv.CreateIdAttr('UsdPrimvarReader_float2')
         uv.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('st')
-        mask = UsdShade.Shader.Define(stage, path + '/LightMask')
-        mask.CreateIdAttr('UsdUVTexture')
-        mask.CreateInput('file', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(str(LIGHT_MASK)))
-        for key, value in (('sourceColorSpace', 'raw'), ('wrapS', 'clamp'), ('wrapT', 'clamp')):
-            mask.CreateInput(key, Sdf.ValueTypeNames.Token).Set(value)
-        mask.CreateInput('fallback', Sdf.ValueTypeNames.Float4).Set((0., 0., 0., 1.))
-        mask.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(
-            uv.CreateOutput('result', Sdf.ValueTypeNames.Float2))
-        shader.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).ConnectToSource(
-            mask.CreateOutput('rgb', Sdf.ValueTypeNames.Float3))
-        mask.CreateInput('scale', Sdf.ValueTypeNames.Float4).Set((*WAVE_EMISSION, 1.))
+        for name, texture, tint, surface_input, fallback in (
+            ('LightMask', LIGHT_MASK, WAVE_EMISSION, 'emissiveColor', 0.),
+            ('TrimMask', TRIM_MASK, color, 'diffuseColor', 1.),
+            ('Bevel', BEVEL_MAP, (2., 2., 2.), 'normal', .5),
+        ):
+            mask = UsdShade.Shader.Define(stage, path + '/' + name)
+            mask.CreateIdAttr('UsdUVTexture')
+            mask.CreateInput('file', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(str(texture)))
+            for key, value in (('sourceColorSpace', 'raw'), ('wrapS', 'clamp'), ('wrapT', 'clamp')):
+                mask.CreateInput(key, Sdf.ValueTypeNames.Token).Set(value)
+            mask.CreateInput('fallback', Sdf.ValueTypeNames.Float4).Set((fallback,) * 3 + (1.,))
+            mask.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(
+                uv.CreateOutput('result', Sdf.ValueTypeNames.Float2))
+            mask.CreateInput('scale', Sdf.ValueTypeNames.Float4).Set((*tint, 1.))
+            input_type = Sdf.ValueTypeNames.Color3f
+            if surface_input == 'normal':
+                input_type = Sdf.ValueTypeNames.Normal3f
+                mask.GetInput('fallback').Set((.5, .5, 1., 1.))
+                mask.CreateInput('bias', Sdf.ValueTypeNames.Float4).Set((-1., -1., -1., 0.))
+            shader.CreateInput(surface_input, input_type).ConnectToSource(
+                mask.CreateOutput('rgb', Sdf.ValueTypeNames.Float3))
         material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
 
         style = stage.GetPrimAtPath(STYLE_PATH)
