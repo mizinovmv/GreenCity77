@@ -393,6 +393,7 @@ def main():
     parser.add_argument('--benchmark', action='store_true', help='Time all three DLSS modes per shot before capturing')
     parser.add_argument('--shot', action='append', help='Render selected shot names for review')
     parser.add_argument('--head-closeup', action='store_true', help='Include the tracked twilight visor shot')
+    parser.add_argument('--harbor-reveal', action='store_true', help='Include the low sunset dolly over the boats')
     parser.add_argument('--traffic-closeups', action='store_true', help='Include low dolly shots of the parked cars')
     parser.add_argument('--third-person', action='store_true', help='Follow behind Green at the crossing, football court or group run')
     parser.add_argument('--gpu', type=int, default=1)
@@ -406,6 +407,7 @@ def main():
     selected = args.shot or ()
     traffic = args.traffic_closeups or bool({'10-traffic-sedan', '11-traffic-suv'}.intersection(selected))
     shots = plan_shots(take, head_closeup=args.head_closeup or '08-head' in selected,
+                       harbor_reveal=args.harbor_reveal or '20-harbor-reveal' in selected,
                        traffic_closeups=traffic,
                        third_person=args.third_person or any(shot.endswith('-follow') for shot in selected))
     if args.shot:
