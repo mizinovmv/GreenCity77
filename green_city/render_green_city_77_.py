@@ -12,6 +12,7 @@ import numpy as np
 
 from .green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from .green_city_77_recording import RecordedTake, file_sha256
+from .green_city_77_sport import add_ball_cover
 from .green_head_finish import apply_green_head_finish, update_green_head_light
 
 
@@ -20,16 +21,16 @@ DLSS = {'performance': 0, 'balanced': 1, 'quality': 2}
 
 
 def open_replay(path, take):
-    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
     from green_arena.inputs import USD
-    from .green_city_77_routes import BALL_RADIUS
 
     identity = {'observations_sha256': take.observations_sha256, 'fleet_result_sha256': take.report_sha256,
-                'replay_schema': 1}
+                'replay_schema': 2}
     if path.is_file():
         stage = Usd.Stage.Open(str(path))
-        if stage is None or stage.GetRootLayer().customLayerData != identity:
+        legacy = identity | {'replay_schema': 1}
+        if stage is None or stage.GetRootLayer().customLayerData not in (identity, legacy):
             raise ValueError('The cached replay belongs to a different fleet recording')
         if not stage.GetPrimAtPath('/World/green_city_77_'):
             raise ValueError('Build a new pose replay for the renamed district by omitting --scene')
@@ -79,18 +80,13 @@ def open_replay(path, take):
             ops.append((translate.GetAttr().GetPath(), orient.GetAttr().GetPath()))
         robot_ops.append(ops)
 
-    material = UsdShade.Material.Define(stage, '/World/ReplayBallMaterial')
-    shader = UsdShade.Shader.Define(stage, '/World/ReplayBallMaterial/Surface')
-    shader.CreateIdAttr('UsdPreviewSurface')
-    shader.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set((.83, .49, .047))
-    shader.CreateInput('roughness', Sdf.ValueTypeNames.Float).Set(.58)
-    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
     ball_ops = []
     for name in take.ball_names:
-        ball = UsdGeom.Sphere.Define(stage, '/World/Balls/' + name)
-        ball.CreateRadiusAttr(BALL_RADIUS)
-        UsdShade.MaterialBindingAPI.Apply(ball.GetPrim()).Bind(material)
-        ball_ops.append(ball.AddTranslateOp(UsdGeom.XformOp.PrecisionFloat).GetAttr().GetPath())
+        ball = UsdGeom.Xform.Define(stage, '/World/Balls/' + name)
+        add_ball_cover(ball.GetPrim())
+        translate = ball.AddTranslateOp(UsdGeom.XformOp.PrecisionFloat)
+        orient = ball.AddOrientOp(UsdGeom.XformOp.PrecisionFloat) if take.ball_orientations is not None else None
+        ball_ops.append((translate.GetAttr().GetPath(), orient.GetAttr().GetPath() if orient else None))
 
     print(f'Authoring {len(take.times)} native observations in {path}', flush=True)
     # Integer time codes 1..N correspond to one physics control step each.
@@ -101,8 +97,11 @@ def open_replay(path, take):
                     x, y, z, qx, qy, qz, qw = pose
                     layer.SetTimeSample(position, index, Gf.Vec3f(float(x), float(y), float(z)))
                     layer.SetTimeSample(rotation, index, Gf.Quatf(float(qw), Gf.Vec3f(float(qx), float(qy), float(qz))))
-            for op, (x, y, z) in zip(ball_ops, ball_states):
-                layer.SetTimeSample(op, index, Gf.Vec3f(float(x), float(y), float(z)))
+            for ball_index, ((position, rotation), (x, y, z)) in enumerate(zip(ball_ops, ball_states)):
+                layer.SetTimeSample(position, index, Gf.Vec3f(float(x), float(y), float(z)))
+                if rotation is not None:
+                    qx, qy, qz, qw = take.ball_orientations[index - 1, ball_index]
+                    layer.SetTimeSample(rotation, index, Gf.Quatf(float(qw), Gf.Vec3f(float(qx), float(qy), float(qz))))
 
     for signal, opens_at in enumerate(take.signal_times):
         for side in range(2):
@@ -283,6 +282,10 @@ def render(app, args, take, replay, shots):
     stage = context.get_stage()
     # Render settings are session opinions. Keep the recorded replay layer intact.
     stage.SetEditTarget(stage.GetSessionLayer())
+    if stage.GetRootLayer().customLayerData['replay_schema'] == 1:
+        # A cached replay of a position-only take still has the original sphere prims.
+        for name in take.ball_names:
+            add_ball_cover(stage.DefinePrim('/World/Balls/' + name, 'Xform'))
     head_light = apply_green_head_finish(stage, (f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])))
     stage.SetFramesPerSecond(1. / take.period)
     camera = UsdGeom.Camera.Define(stage, CAMERA)
