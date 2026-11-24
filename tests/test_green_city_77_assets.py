@@ -210,6 +210,7 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
     assert bound(collision) == '/Original'
     assert UsdGeom.Imageable.Get(stage, collision).ComputeVisibility() == UsdGeom.Tokens.inherited
     assert not stage.GetPrimAtPath(shell + '/Visor')
+    assert not stage.GetPrimAtPath(shell + '/NeckBoot')
     shell_mesh = UsdGeom.Mesh.Get(stage, shell + '/neck_pitch_link')
     assert shell_mesh.GetPrim().IsInstanceProxy()
     assert not shell_mesh.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
@@ -281,6 +282,7 @@ def test_visor_mask_contains_one_continuous_wave():
     with Image.open(LIGHT_MASK) as image:
         pixels = np.asarray(image.convert('L'))
     assert not pixels[[0, -1], :].any() and not pixels[:, [0, -1]].any()
+    np.testing.assert_array_equal(pixels, pixels[:, ::-1])
     stroke = pixels > 127
     columns = np.flatnonzero(stroke.any(axis=0))
     assert len(columns) > .8 * pixels.shape[1]

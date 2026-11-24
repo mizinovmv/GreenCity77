@@ -110,27 +110,6 @@ def wave_uvs(points, triangles):
     return uv.reshape(-1, 2)
 
 
-def define_neck_boot(stage, style, material):
-    """Form the flexible ribbed cover around the native pitch joint."""
-    from pxr import UsdGeom, UsdShade, Vt
-
-    z = np.linspace(-.018, .055, 81)
-    t = (z - z[0]) / (z[-1] - z[0])
-    ridge = .0021 * (1. + np.cos(2. * np.pi * (z - .002) / .014))
-    theta = np.linspace(0., 2. * np.pi, 96, endpoint=False)
-    x = (.053 - .009 * t + ridge)[:, None] * np.cos(theta)
-    y = (.053 - .013 * t + ridge)[:, None] * np.sin(theta)
-    points = np.stack((x, y, np.broadcast_to(z[:, None], x.shape)), axis=-1)
-    rings = np.arange(x.size).reshape(x.shape)
-    around = np.roll(rings, -1, axis=1)
-    quads = np.stack((rings[:-1], around[:-1], around[1:], rings[1:]), axis=-1)
-    boot = UsdGeom.Mesh.Define(stage, style.GetPath().AppendChild('NeckBoot'))
-    boot.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(points.reshape(-1, 3).astype(np.float32)))
-    boot.CreateFaceVertexCountsAttr([4] * (quads.size // 4))
-    boot.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(quads.ravel().astype(np.int32)))
-    UsdShade.MaterialBindingAPI.Apply(boot.GetPrim()).Bind(material)
-
-
 def define_head_style(stage, visual, material):
     from pxr import Sdf, UsdGeom, UsdShade, Vt
 
@@ -143,9 +122,9 @@ def define_head_style(stage, visual, material):
     # Broaden the jaw and crown above the native neck attachment.
     blend = np.clip((points[:, 2] - .034) / .045, 0., 1.)
     points[:, 1] *= 1. + .10 * blend * blend * (3. - 2. * blend)
-    # Flatten the chin slightly where the face projects forward of the boot.
+    # Flatten the chin slightly where the face projects forward of the native neck.
     chin = np.clip((.102 - points[:, 2]) / .066, 0., 1.)
-    front = np.clip((points[:, 0] - .046) / .045, 0., 1.)
+    front = np.clip((points[:, 0] - .052) / .039, 0., 1.)
     points[:, 1] *= 1. + .20 * chin * front
     points[:, 2] += .008 * chin**2 * front
     normals = smooth_shell_normals(points, triangles)
@@ -165,7 +144,6 @@ def define_head_style(stage, visual, material):
     uv.Set(Vt.Vec2fArray.FromNumpy(wave_uvs(points, triangles)))
     uv.BlockIndices()
     UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material, UsdShade.Tokens.strongerThanDescendants)
-    define_neck_boot(stage, style, material)
     return style
 
 
