@@ -1,4 +1,4 @@
-"""Session-layer finishes for the audited Green head and stereo camera housings."""
+"""Session-layer shell finish and neon visor for the audited Green head."""
 
 from pathlib import Path
 
@@ -7,14 +7,13 @@ import numpy as np
 HEAD = 'Geometry/root/pelvis_link/torso_yaw_link/neck_yaw_link/neck_pitch_link'
 SHELL = 'neck_pitch_link'
 BLACK_SHELL = (.012, .014, .016)
-TRIM = (.013, .032, .027)
-LIGHT_PERIOD_S = 3.
-LIGHT_COLORS = ((.009, .72, .59), (.035, .088, 1.05), (.037, .82, .078))
+BLACK_VISOR = (.005, .008, .012)
+WAVE_EMISSION = (.024, 1.65, .013)
 LIGHT_MASK = Path(__file__).resolve().parent / 'assets' / 'green_visor_mask.png'
 
 
 def shell_finish(points):
-    """Fit the black finish and light mask to Green's native head coordinates."""
+    """Fit the dark finish to Green's native head coordinates."""
     x, y, z = points.T
 
     def smooth_mask(distance, width):
@@ -26,35 +25,43 @@ def shell_finish(points):
     chin = .068 + .040 * sweep
     face = smooth_mask(x - .055, .016) * smooth_mask(z - chin, .012)
     visor = face * smooth_mask(-brow_height, .009)
-    rim = face * smooth_mask(.008 - brow_height, .009) - visor
-    shell = 1. - visor - rim
-    color = (shell[:, None] * BLACK_SHELL
-             + visor[:, None] * (.005, .008, .012)
-             + rim[:, None] * TRIM)
-    roughness = .40 * shell + .22 * visor + .30 * rim
-    metallic = .22 * shell + .44 * visor + .28 * rim
-    # The texture's centerline follows the visor brow. Its left edge fades out at the temples.
-    light_uv = np.column_stack(((x - .047) / .021, .5 + (brow_height - .004) / .022))
-    return color, roughness, metallic, light_uv
+    shell = 1. - visor
+    color = shell[:, None] * BLACK_SHELL + visor[:, None] * BLACK_VISOR
+    roughness = .40 * shell + .22 * visor
+    metallic = .22 * shell + .44 * visor
+    return color, roughness, metallic
 
 
-def visor_light_color(seconds):
-    position = (seconds % LIGHT_PERIOD_S) / LIGHT_PERIOD_S * len(LIGHT_COLORS)
-    index = int(position)
-    blend = position - index
-    blend = blend * blend * (3. - 2. * blend)
-    return tuple(a + (b - a) * blend for a, b in zip(LIGHT_COLORS[index], LIGHT_COLORS[(index + 1) % len(LIGHT_COLORS)]))
-
-
-def update_green_head_light(stage, light, seconds):
-    from pxr import Usd
-
-    with Usd.EditContext(stage, stage.GetSessionLayer()):
-        light.Set((*visor_light_color(seconds), 1.))
-
-
-def define_smooth_shell(stage, visual):
+def define_visor(stage, path):
     from pxr import Sdf, UsdGeom, Vt
+
+    # Fit one curved cover over both stereo apertures in the neck-pitch frame.
+    # The head faces +X, with native camera mounts at Y = +/-47 mm and Z = 159 mm.
+    u, v = np.meshgrid(np.linspace(-1., 1., 65, dtype=np.float32),
+                       np.linspace(-1., 1., 21, dtype=np.float32))
+    points = np.stack((.136 - .061 * u**6 - .014 * v**2,
+                       .070 * u,
+                       .163 + .041 * v * (1. - .46 * u**2)), axis=-1)
+    normals = np.cross(np.gradient(points, axis=1), np.gradient(points, axis=0))
+    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+    grid = np.arange(u.size, dtype=np.int32).reshape(u.shape)
+    faces = np.stack((grid[:-1, :-1], grid[:-1, 1:], grid[1:, 1:], grid[1:, :-1]), axis=-1).reshape(-1, 4)
+
+    mesh = UsdGeom.Mesh.Define(stage, path)
+    mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+    mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(points.reshape(-1, 3)))
+    mesh.CreateFaceVertexCountsAttr(Vt.IntArray([4] * len(faces)))
+    mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(faces.ravel()))
+    mesh.CreateNormalsAttr(Vt.Vec3fArray.FromNumpy(normals.reshape(-1, 3)))
+    mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+    uv = .5 + .5 * np.column_stack((u.ravel(), v.ravel()))
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar('st', Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
+    st.Set(Vt.Vec2fArray.FromNumpy(uv))
+    return mesh.GetPrim()
+
+
+def define_head_style(stage, visual, materials):
+    from pxr import Sdf, UsdGeom, UsdShade, Vt
 
     mesh = UsdGeom.Mesh(visual.GetChild(SHELL))
     points = np.asarray(mesh.GetPointsAttr().Get())
@@ -69,21 +76,23 @@ def define_smooth_shell(stage, visual):
     length = np.linalg.norm(normals, axis=1, keepdims=True)
     np.divide(normals, length, out=normals, where=length > 0)
 
-    # Instance the shared appearance and inherit all geometry from the native asset.
+    # Inherit the native shell geometry and share the finish across Green instances.
     style = stage.CreateClassPrim('/GreenCitySmoothHead')
     mesh = UsdGeom.Mesh.Define(stage, style.GetPath().AppendChild(SHELL))
     api = UsdGeom.PrimvarsAPI(mesh)
     primvar = api.CreatePrimvar('normals', Sdf.ValueTypeNames.Normal3fArray, UsdGeom.Tokens.vertex)
     primvar.Set(Vt.Vec3fArray.FromNumpy(normals))
     primvar.BlockIndices()
-    color, roughness, metallic, light_uv = shell_finish(points)
+    color, roughness, metallic = shell_finish(points)
     for name, kind, values in (
         ('greenHeadColor', Sdf.ValueTypeNames.Color3fArray, Vt.Vec3fArray.FromNumpy(color.astype(np.float32))),
         ('greenHeadRoughness', Sdf.ValueTypeNames.FloatArray, Vt.FloatArray.FromNumpy(roughness)),
         ('greenHeadMetallic', Sdf.ValueTypeNames.FloatArray, Vt.FloatArray.FromNumpy(metallic)),
-        ('greenHeadLightUv', Sdf.ValueTypeNames.TexCoord2fArray, Vt.Vec2fArray.FromNumpy(light_uv)),
     ):
         api.CreatePrimvar(name, kind, UsdGeom.Tokens.vertex).Set(values)
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(materials['Shell'], UsdShade.Tokens.strongerThanDescendants)
+    visor = define_visor(stage, style.GetPath().AppendChild('Visor'))
+    UsdShade.MaterialBindingAPI.Apply(visor).Bind(materials['Visor'])
     return style.GetPath()
 
 
@@ -94,7 +103,7 @@ def apply_green_head_finish(stage, robot_paths):
         materials = {}
         for name, color, roughness, metallic, clearcoat in (
             ('Shell', BLACK_SHELL, .40, .22, .26),
-            ('StereoHousing', (.011, .018, .023), .19, .40, .34),
+            ('Visor', BLACK_VISOR, .22, .44, .26),
         ):
             path = f'/World/GreenHeadFinishes/{name}'
             material = UsdShade.Material.Define(stage, path)
@@ -116,9 +125,10 @@ def apply_green_head_finish(stage, robot_paths):
                     surface_input = shader.GetInput(key)
                     reader.CreateInput('fallback', kind).Set(surface_input.Get())
                     surface_input.ConnectToSource(reader.CreateOutput('result', kind))
+            else:
                 uv = UsdShade.Shader.Define(stage, path + '/LightUv')
                 uv.CreateIdAttr('UsdPrimvarReader_float2')
-                uv.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('greenHeadLightUv')
+                uv.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('st')
                 mask = UsdShade.Shader.Define(stage, path + '/LightMask')
                 mask.CreateIdAttr('UsdUVTexture')
                 mask.CreateInput('file', Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(str(LIGHT_MASK)))
@@ -129,25 +139,22 @@ def apply_green_head_finish(stage, robot_paths):
                     uv.CreateOutput('result', Sdf.ValueTypeNames.Float2))
                 shader.CreateInput('emissiveColor', Sdf.ValueTypeNames.Color3f).ConnectToSource(
                     mask.CreateOutput('rgb', Sdf.ValueTypeNames.Float3))
-                light = mask.CreateInput('scale', Sdf.ValueTypeNames.Float4)
-                light.Set((*visor_light_color(0.), 1.))
+                mask.CreateInput('scale', Sdf.ValueTypeNames.Float4).Set((*WAVE_EMISSION, 1.))
             material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
             materials[name] = material
 
-        smooth_shell = None
+        style = None
         for robot_path in robot_paths:
             head = Sdf.Path(robot_path).AppendPath(HEAD)
-            for child, finish in ((SHELL, 'Shell'), ('left_head_camera', 'StereoHousing'),
-                                  ('right_head_camera', 'StereoHousing')):
+            for child in (SHELL, 'left_head_camera', 'right_head_camera'):
                 path = head.AppendChild(child)
                 visual = stage.GetPrimAtPath(path)
                 if not visual or visual.IsInstanceProxy():
                     raise ValueError(f'Expected an editable Green head visual at {path}')
                 if child == SHELL:
-                    if smooth_shell is None:
-                        smooth_shell = define_smooth_shell(stage, visual)
-                    visual.GetInherits().AddInherit(smooth_shell)
-                # Bind at each visual's instance root so the native mesh stays instanced.
-                UsdShade.MaterialBindingAPI.Apply(visual).Bind(
-                    materials[finish], UsdShade.Tokens.strongerThanDescendants)
-        return light
+                    if style is None:
+                        style = define_head_style(stage, visual, materials)
+                    visual.GetInherits().AddInherit(style)
+                else:
+                    # These instance roots are the imported stereo housing visuals.
+                    visual.SetActive(False)

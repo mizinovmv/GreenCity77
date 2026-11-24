@@ -13,7 +13,7 @@ import numpy as np
 from .green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from .green_city_77_recording import RecordedTake, file_sha256
 from .green_city_77_sport import add_ball_cover
-from .green_head_finish import apply_green_head_finish, update_green_head_light
+from .green_head_finish import apply_green_head_finish
 
 
 CAMERA = '/World/CinematicCamera'
@@ -288,7 +288,7 @@ def render(app, args, take, replay, shots):
         # A cached replay of a position-only take still has the original sphere prims.
         for name in take.ball_names:
             add_ball_cover(stage.DefinePrim('/World/Balls/' + name, 'Xform'))
-    head_light = apply_green_head_finish(stage, (f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])))
+    apply_green_head_finish(stage, (f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])))
     stage.SetFramesPerSecond(1. / take.period)
     camera = UsdGeom.Camera.Define(stage, CAMERA)
     sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)
@@ -318,7 +318,6 @@ def render(app, args, take, replay, shots):
                 set_shot(stage, camera, shot, take)
 
                 def aim_camera(index):
-                    update_green_head_light(stage, head_light, shot.time(index))
                     set_camera_frame(camera, transform, shot, index, take)
 
                 still = min(shot.frames - 1, max(0, round(shot.still_s * FPS)))
