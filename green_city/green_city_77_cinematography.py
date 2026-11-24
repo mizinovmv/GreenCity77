@@ -10,6 +10,15 @@ FPS = 30
 RESOLUTION = (2560, 1440)
 
 
+def gait_window(interval, seconds):
+    first, last = interval
+    low = (round(first * 1000) * FPS + 999) // 1000
+    high = round(last * 1000) * FPS // 1000
+    frames = min(round(seconds * FPS), high - low + 1)
+    start = min(max(round((first + last) * FPS / 2 - frames / 2), low), high - frames + 1)
+    return start / FPS, frames / FPS
+
+
 @dataclass(frozen=True)
 class Shot:
     name: str
@@ -103,16 +112,8 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
             missions[i]['start_xy'][1], -missions[i]['start_xy'][0]))
 
         def steady_shot(gait, seconds, order=front):
-            candidates = []
-            for i in order:
-                first, last = missions[i][gait]['window_s']
-                low = (round(first * 1000) * FPS + 999) // 1000
-                high = round(last * 1000) * FPS // 1000
-                frames = min(round(seconds * FPS), high - low + 1)
-                start = min(max(round((first + last) * FPS / 2 - frames / 2), low), high - frames + 1)
-                candidates.append((frames, i, start))
-            frames, i, start = max(candidates, key=lambda candidate: candidate[0])
-            return i, start / FPS, frames / FPS
+            candidates = [(i, *gait_window(missions[i][gait]['window_s'], seconds)) for i in order]
+            return max(candidates, key=lambda candidate: candidate[2])
 
         walker, walk_start, walk_length = steady_shot('walking', 4.)
         runner, run_start, run_length = steady_shot('running', 6.)
@@ -233,4 +234,13 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
         crossing_start = window(missions[walker]['depart_at_s'], .25, 8.5)
         shots += (follow('15-crossing-follow', walker, crossing_start, 8.5),
                   follow('17-football-follow', football, football_start, 8.))
+    if take.report.get('layout') == 'neighborhood':
+        attendant = next(i for i, m in enumerate(missions) if m.get('harbor_signal'))
+        signal_start = window(missions[attendant]['harbor_signal']['start_s'], .45, 5.5)
+        sx, sy = take.smoothed_xy(signal_start, attendant)
+        start, length = gait_window(quay_row['running']['window_s'], 8.)
+        shots += (Shot('18-harbor-signal', 'sunset', signal_start, 5.5, 2.8,
+                       (sx+2.75, sy-2.55, 1.68), (-.32, -.12, .10),
+                       (sx, sy, .99), (.10, .05, .04), 27., 8., attendant),
+                  follow('19-courier-follow', quay, start, length))
     return shots

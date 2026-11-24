@@ -61,6 +61,16 @@ WATERFRONT_CUT = (
     ('06-marina', 1.20, 2.5),
     ('07-combined', 1.10, 5.),
 )
+NEIGHBORHOOD_CUT = (
+    ('01-district', .70, 2.5),
+    ('15-crossing-follow', .35, 7.5),
+    ('09-dialogue', .35, 5.),
+    ('17-football-follow', 2.10, 5.),
+    ('18-harbor-signal', .20, 5.),
+    ('19-courier-follow', .30, 7.5),
+    ('06-marina', 1.20, 2.5),
+    ('07-combined', 1.10, 5.),
+)
 SANS = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 IVORY = (255, 244, 222, 255)
@@ -271,6 +281,8 @@ def finish(reel, output, waterfront=None):
             raise ValueError('The two takes must use the same fleet seed, size, walking actor and running actor')
         by_name.update(course)
         cuts = WATERFRONT_CUT
+    elif '18-harbor-signal' in by_name:
+        cuts = NEIGHBORHOOD_CUT
     elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT
         if not dialogue:
@@ -326,7 +338,10 @@ def finish(reel, output, waterfront=None):
                    '-af', 'loudnorm=I=-16:TP=-1.1:LRA=8', '-ar', SAMPLE_RATE, '-t', LENGTH,
                    '-metadata', 'title=green_city_77 | Port Lazurny',
                    '-movflags', '+faststart', output / 'green_city_77.mp4')
-        cover_video, cover_shot, _ = by_name['16-pack-follow' if waterfront else '02-crosswalk']
+        cover_name = '16-pack-follow' if waterfront else '02-crosswalk'
+        if cuts == NEIGHBORHOOD_CUT:
+            cover_name = '19-courier-follow'
+        cover_video, cover_shot, _ = by_name[cover_name]
         cover_time = cover_shot['still_reel_s']
         create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
         manifest = dict(title='green_city_77', fps=FPS, resolution=RESOLUTION, seconds=LENGTH,

@@ -73,7 +73,7 @@ def world_geometry(cfg, district, surroundings):
 
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
-                conversation_pair=None, record_poses=False, controller_config=None):
+                conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -97,6 +97,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     env.reset(seed=seed)
     policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'], controller_config=controller_config)
     dialogue = MarketDialogue(conversation_pair, assignments, policy.controller, robot) if conversation_pair else None
+    signal = None
+    if neighborhood and conversation_pair:
+        from .green_city_77_neighborhood import HarborSignal
+        attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
+        signal = HarborSignal(attendant, policy.controller, robot)
     checkpoint_metadata = {}
     phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
@@ -173,6 +178,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if waterfront and switch_step is not None:
                 vx = np.minimum(vx, .30 + (step - switch_step) * dt * 1.05)
             holding = dialogue.hold(t, duties) if dialogue else []
+            if signal and duties[signal.index].complete:
+                holding = [*holding, signal.index]
             if holding:
                 vx[holding] = dialogue.hold_forward(holding, pose, velocity, yaw)
                 wz[holding] = 0.
@@ -193,6 +200,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 command.update(refs, pitch=(.03 + .06 * run) * blend)
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
+            if signal:
+                signal.apply(command, duties[signal.index], t)
             policy.command(command)
             _, _, terminated, truncated, _ = env.step(policy.action(env))
             if bool((terminated | truncated).any()):
@@ -220,6 +229,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v, hold_support=held)
             if dialogue:
                 dialogue.observe(t, robot, speeds, force)
+            if signal:
+                signal.observe(t, robot, speeds, force)
             if recording is not None:
                 recording.capture(step, robot, balls)
             if (step+1) % 250 == 0:
@@ -254,6 +265,19 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         for i, turn in zip(dialogue.pair, conversation['turns']):
             if rows[i]['success'] and not turn['success']:
                 rows[i].update(success=False, reason='conversation_unverified')
+    if neighborhood:
+        from .green_city_77_neighborhood import peak_neighbors
+        xy = np.concatenate((np.asarray(starts)[None], gait.pose[:, :, :2]))
+        for row, count in zip(rows, peak_neighbors(xy)):
+            row['peak_residents_within_4m'] = int(count)
+            if count > 2:
+                row.update(success=False, reason='crowded_residents')
+        if signal:
+            row = rows[signal.index]
+            row['harbor_signal'] = signal.report()
+            if not row['harbor_signal']['success']:
+                row.update(success=False, reason='harbor_signal_unverified')
+        checkpoint_metadata['layout'] = 'resident_pair' if waterfront else 'neighborhood'
     return dict(seed=seed, robots=robot.num_instances, joints_per_robot=robot.num_joints,
                 shared_world=True, physics_dt_s=env.cfg.sim.dt, control_dt_s=dt,
                 physics_steps=steps*env.cfg.decimation, sim_seconds=steps*dt, wall_seconds=elapsed,
@@ -267,7 +291,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int)
-    parser.add_argument('--robots', type=int, choices=range(FLEET_RANGE[0], FLEET_RANGE[1]+1))
+    parser.add_argument('--robots', type=int)
     parser.add_argument('--seconds', type=int, help='Episode duration (43 s for the waterfront course, 32 s otherwise)')
     parser.add_argument('--profile', choices=('fast', 'balanced', 'reference'), default='balanced')
     parser.add_argument('--coast', type=Path, help='Built Sirocco city pack')
@@ -288,16 +312,32 @@ def main():
     parser.add_argument('--conversation', action='store_true', help='Add a supported two-turn conversation at the market')
     parser.add_argument('--waterfront-run', action='store_true',
                         help='Every Green walks to the muster point, runs along the quay, then stops')
+    parser.add_argument('--neighborhood', action='store_true', help='Six residents on separate city errands')
+    parser.add_argument('--resident-pair', type=int, choices=(1, 2, 3), help='Walk and run two named residents on distant lanes')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.neighborhood or args.resident_pair:
+        if args.neighborhood and (args.resident_pair or args.waterfront_run):
+            parser.error('Choose the six-resident street or a resident pair')
+        if args.robots not in (None, 6 if args.neighborhood else 2):
+            parser.error('The neighborhood has six residents and each gait take has two')
+        if args.neighborhood:
+            if not (args.checkpoint and args.phase_checkpoint and args.run_checkpoint):
+                parser.error('The neighborhood requires the street, walking and running checkpoints')
+            args.runners = 1
+            args.run_spring = args.walk_rhythm = args.lane_feedback = args.conversation = True
+        else:
+            args.waterfront_run = True
+    elif args.robots is not None and not FLEET_RANGE[0] <= args.robots <= FLEET_RANGE[1]:
+        parser.error(f'The full fleet takes {FLEET_RANGE[0]} to {FLEET_RANGE[1]} robots')
     if args.waterfront_run:
         if (args.conversation or args.runners or args.checkpoint or not args.phase_checkpoint or not args.run_checkpoint
                 or args.run_airborne):
             parser.error('--waterfront-run takes --phase-checkpoint and --run-checkpoint, with no other street duties')
         args.walk_rhythm = args.lane_feedback = args.run_spring = True
     if args.seconds is None:
-        args.seconds = 43 if args.waterfront_run else 32
+        args.seconds = 43 if args.waterfront_run else (36 if args.neighborhood else 32)
     if not 1 <= args.seconds <= 120:
         parser.error('--seconds must be between 1 and 120')
     if args.seed is not None and not 0 <= args.seed < 2**32:
@@ -337,14 +377,19 @@ def main():
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
     seed = randbits(32) if args.seed is None else args.seed
-    assignments = (assign_waterfront(seed, args.robots) if args.waterfront_run else
-                   assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners,
-                          spring_run=args.run_spring))
+    if args.neighborhood or args.resident_pair:
+        from .green_city_77_neighborhood import assign_residents
+        assignments = assign_residents(seed, args.resident_pair)
+    elif args.waterfront_run:
+        assignments = assign_waterfront(seed, args.robots)
+    else:
+        assignments = assign(seed, args.robots, phase_gait=phase_checkpoint is not None,
+                             runners=runners, spring_run=args.run_spring)
     conversation_pair = None
     if args.conversation:
         from .green_city_77_dialogue import plan_dialogue
         try:
-            conversation_pair = plan_dialogue(assignments)
+            conversation_pair = plan_dialogue(assignments, stay_at_market=args.neighborhood)
         except ValueError as exc:
             parser.error(str(exc))
     print(f'green_city_77_: seed {seed}, {len(assignments)} Green', flush=True)
@@ -382,6 +427,7 @@ def main():
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
+                                 neighborhood=bool(args.neighborhood or args.resident_pair),
                                  controller_config=controller_config)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)', lane_feedback=args.lane_feedback,

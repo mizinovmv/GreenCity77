@@ -12,9 +12,37 @@ Install the DejaVu Sans and Serif fonts before generating the assets. With the p
 python -c 'from pathlib import Path; import sys; from green_city.assets.finishes import write_coast_signs; write_coast_signs(Path(sys.argv[1]) / "maps")' /path/to/copied-coast-pack
 ```
 
-## Record the fleet
+## Featured neighborhood film
 
-From the repository on mlrig, substitute a new directory for each run. The CPU physics process below selects GPU1 for Kit startup. The walking actor covers the crosswalks, market and quay. The unified actor controls the football players. The trailer uses the following coast pack and walking checkpoint on mlrig.
+Six Green residents share the district. One crosses at the signal, two meet and gesture at the market, a striker kicks a football, a harbor attendant gives a two-beat arm signal and a courier jogs the quay. The two market residents stay by their stall. Each robot's report records the maximum number of residents within four metres, including itself. An assignment fails if that number exceeds two.
+
+Run the street take and export its eight shots on mlrig. Use a fresh directory for every output. The camera follows Green from behind at the crossing, the football strike and the solo run. The film uses only this six-resident take and the original instrumental score.
+
+```bash
+coast=/home/mmv/isaac_lab_arena/green_city_77_.7npsjcY2/coast
+street_actor=/home/mmv/isaac_lab_arena/issue94/pilot-1/model/unified.pt
+walk_actor=/home/mmv/isaac_lab_arena/green-city-77-release.y6fdOWg5/natural-training/model/unified.pt
+runner=/home/mmv/isaac_lab_arena/green-city-77-current.b1Kouugg/airborne-training/model/unified.pt
+bash scripts/run_green_city_77_.sh /path/to/neighborhood --neighborhood --seed 17 --record-poses \
+  --coast "$coast" --checkpoint "$street_actor" --phase-checkpoint "$walk_actor" --run-checkpoint "$runner"
+bash scripts/render_green_city_77_.sh /path/to/neighborhood /path/to/neighborhood-reel --third-person \
+  --shot 01-district --shot 15-crossing-follow --shot 09-dialogue --shot 17-football-follow \
+  --shot 18-harbor-signal --shot 19-courier-follow --shot 06-marina --shot 07-combined --dlss quality
+python3 scripts/finish_green_city_77_trailer.py /path/to/neighborhood-reel /path/to/neighborhood-film
+```
+
+For a separate gait check, each pair below contains two of the same six resident IDs. They walk six metres, register supported stops, run another 27 metres and settle in their own finish zones. Repeat with seed 43 for an independent check.
+
+```bash
+for pair in 1 2 3; do
+  bash scripts/run_green_city_77_.sh "/path/to/gait-${pair}" --resident-pair "$pair" --seed 17 --record-poses \
+    --coast "$coast" --phase-checkpoint "$walk_actor" --run-checkpoint "$runner"
+done
+```
+
+## Full fleet variant
+
+From the repository on mlrig, substitute a new directory for each run. The CPU physics process below selects GPU1 for Kit startup. The walking actor covers the crosswalks, market and quay. The unified actor controls the football players. The full fleet variant uses the following coast pack and walking checkpoint on mlrig.
 
 ```bash
 export GREEN_RENDER_GPU=1 CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1

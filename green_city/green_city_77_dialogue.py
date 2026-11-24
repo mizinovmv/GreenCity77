@@ -13,7 +13,7 @@ ARMS = (('right_shoulder_pitch_joint', 'right_elbow_pitch_joint'),
         ('left_shoulder_pitch_joint', 'left_elbow_pitch_joint'))
 
 
-def plan_dialogue(assignments):
+def plan_dialogue(assignments, *, stay_at_market=False):
     market = [i for i, a in enumerate(assignments) if a.route.duty == 'market_checkin' and not a.running]
     pairs = [(i, j) for i, j in combinations(market, 2)
              if assignments[i].route.name.rsplit('_', 1)[0] == assignments[j].route.name.rsplit('_', 1)[0]]
@@ -22,13 +22,15 @@ def plan_dialogue(assignments):
     pair = min(pairs, key=lambda ids: dist(*(assignments[i].route.point(4.) for i in ids)))
     for i in pair:
         a = assignments[i]
-        assignments[i] = replace(a, route=replace(a.route, checkpoints=(4., *a.route.checkpoints)))
+        checkpoints = (4.,) if stay_at_market else (4., *a.route.checkpoints)
+        assignments[i] = replace(a, route=replace(a.route, checkpoints=checkpoints))
     return pair
 
 
 class MarketDialogue:
     def __init__(self, pair, assignments, controller, robot):
         self.pair = pair
+        self.stay = all(len(assignments[i].route.checkpoints) == 1 for i in pair)
         self.routes = [assignments[i].route.name for i in pair]
         self.start = None
         self.resumed = False
@@ -45,7 +47,7 @@ class MarketDialogue:
         at_meeting = [i for i in self.pair if duties[i].reached]
         if len(at_meeting) == 2 and self.start is None:
             self.start = t
-        if self.start is None or t < self.start + 2 * TURN_S + SETTLE_S:
+        if self.stay or self.start is None or t < self.start + 2 * TURN_S + SETTLE_S:
             return at_meeting
         return []
 
