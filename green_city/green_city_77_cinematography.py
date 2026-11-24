@@ -79,7 +79,8 @@ class HeadShot(Shot):
         return np.r_[eye, z + .23], np.r_[target, z + .14]
 
 
-def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person=False):
+def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person=False,
+               harbor_reveal=False):
     """Locate duties and the strike in the report instead of assuming fleet indices."""
     missions = take.report['missions']
 
@@ -212,6 +213,12 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
         closeup = HeadShot('08-head', 'twilight', window(market_start + 3.8, 0., 4.), 4., 1.7,
                            (), (), (), (), 48., 8., market)
         shots += (closeup,)
+    if harbor_reveal:
+        # Rise from the boats toward the promenade, with the hulls crossing
+        # the foreground as the camera travels parallel to the waterfront.
+        shots += (Shot('20-harbor-reveal', 'sunset', window(1.2, 0., 6.), 6., 2.9,
+                       (-54.6, 22.7, 1.55), (9.6, -1.45, 1.95),
+                       (-44.2, 5.4, 3.15), (6.3, -1.0, .75), 25., 8.),)
     if traffic_closeups:
         parked = (
             Shot('10-traffic-sedan', 'sunset', window(4.8, 0., 4.5), 4.5, 1.8,

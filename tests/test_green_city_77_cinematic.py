@@ -309,3 +309,20 @@ def test_neighborhood_editor_requires_all_native_errands(take_directory):
     (take_directory / 'cinematic.json').write_text(json.dumps(meta))
     with pytest.raises(ValueError, match='hand raised'):
         read_reel(take_directory)
+
+
+def test_port_trailer_matches_the_kick_across_angles_and_excludes_the_head_shot(take_directory):
+    from scripts.finish_green_city_77_trailer import NEIGHBORHOOD_CUT, PORT_CUT
+
+    take = RecordedTake(take_directory)
+    shots = {s.name: s for s in plan_shots(take, harbor_reveal=True, third_person=True)}
+    edit = {name: (offset, duration) for name, offset, duration in PORT_CUT}
+    assert PORT_CUT[0][0] == '20-harbor-reveal' and shots['20-harbor-reveal'].duration_s >= sum(PORT_CUT[0][1:])
+    for cut in (PORT_CUT, NEIGHBORHOOD_CUT):
+        assert all(name != '08-head' for name, _, _ in cut)
+        assert sum(round(duration * FPS) for _, _, duration in cut) == 1200
+    follow = shots['17-football-follow'].start_s + sum(edit['17-football-follow'])
+    contact = shots['04-football'].start_s + edit['04-football'][0]
+    assert follow == pytest.approx(contact)
+    ball = next(m['ball'] for m in take.report['missions'] if m['duty'] == 'football')
+    assert contact < ball['first_contact_s'] < ball['goal_s'] < contact + edit['04-football'][1]
