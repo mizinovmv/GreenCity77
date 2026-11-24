@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from .green_city_77_routes import CROSSINGS
-from .green_head_finish import apply_green_head_finish, update_green_head_light
+from .green_head_finish import apply_green_head_finish
 
 # Cut positions are fractions of the episode. Dolly offsets are metres per shot.
 SHOTS = (
@@ -72,7 +72,7 @@ class GreenCity77Camera:
 
         self.env, self.coast, self.seconds = env, coast, seconds
         self.stage = env.scene.stage
-        self.head_light = apply_green_head_finish(self.stage, (f'{path}/Robot' for path in env.scene.env_prim_paths))
+        apply_green_head_finish(self.stage, (f'{path}/Robot' for path in env.scene.env_prim_paths))
         self.crosswalk_green = [False] * len(CROSSINGS)
         self.shot = None
         settings = carb.settings.get_settings()
@@ -86,7 +86,6 @@ class GreenCity77Camera:
     def before_step(self, t):
         from pxr import UsdGeom
 
-        update_green_head_light(self.stage, self.head_light, t)
         for i, (_, opens_at) in enumerate(CROSSINGS):
             if t >= opens_at and not self.crosswalk_green[i]:
                 for side in range(2):
