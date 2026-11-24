@@ -85,6 +85,36 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
             raise ValueError(f'The recorded episode is too short for a {length:g}s shot')
         return min(max(round((anchor - lead) * FPS), earliest), latest) / FPS
 
+    if missions[0]['duty'] == 'waterfront_run':
+        # Face the front rank at street level. Keep the lens clear of the
+        # parked vehicles on the road side and the kiosks on the water side.
+        leader = min(range(len(missions)), key=lambda i: (
+            missions[i]['start_xy'][1], -missions[i]['start_xy'][0]))
+        row = missions[leader]
+
+        def steady_shot(gait, seconds):
+            first, last = row[gait]['window_s']
+            length = min(round(seconds * FPS), floor(last * FPS) - ceil(first * FPS)) / FPS
+            return window((first + last) / 2., length / 2., length), length
+
+        walk_start, walk_length = steady_shot('walking', 4.)
+        run_start, run_length = steady_shot('running', 6.)
+        finish_start = window(row['reached_at_s'][-1], 2.8, 4.)
+        wx, wy = take.smoothed_xy(walk_start, leader)
+        rx, ry = take.smoothed_xy(run_start, leader)
+        fx, fy = take.smoothed_xy(finish_start, leader)
+        return (
+            Shot('12-muster', 'sunset', walk_start, walk_length, walk_length/2.,
+                 (wx+5.5, wy-1.0, 1.02), (-.72, -.48, .32),
+                 (wx-.45, wy+.75, .99), (-.2, .1, .02), 34., 6.3, leader),
+            Shot('13-pack', 'sunset', run_start, run_length, run_length/2.,
+                 (rx+7.2, ry+3.6, 2.05), (-1.9, -.82, -.68),
+                 (rx-.64, ry+.27, .90), (.55, .02, .10), 32., 5.6, leader),
+            Shot('14-finish', 'twilight', finish_start, 4., 2.6,
+                 (fx+2.2, fy-4.6, 1.58), (.85, -.55, .35),
+                 (fx-.40, fy+.25, .94), (-.6, .22, .02), 27., 5.6, leader),
+        )
+
     crossing = actor('crosswalk', lambda m: (m.get('requested_gait') != 'run', abs(m['start_xy'][0] + 37.5),
                                              m['start_xy'][1] > 0))
     cross_row = missions[crossing]
