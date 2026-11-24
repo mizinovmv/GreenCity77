@@ -65,10 +65,14 @@ class RecordedTake:
         if waterfront:
             from .green_city_77_gait import verified_walk
 
+            coast_hash = self.report.get('waterfront_coast_sha256')
+            if coast_hash and file_sha256(directory / 'waterfront-coast.usda') != coast_hash:
+                raise ValueError('Race-day scenery does not match the fleet result')
             if (len(waterfront) != robots or not self.report.get('phase_checkpoint_sha256')
                     or not self.report.get('run_checkpoint_sha256') or any(
                         not (m.get('requested_gait') == 'walk_run' and verified_walk(m.get('walking', {}))
                              and m.get('running', {}).get('running_verified') and len(m['reached_at_s']) == 2
+                             and m.get('final_supported_hold_s', 0.) >= 1.
                              and m['walking']['window_s'][1] < m['reached_at_s'][0] < m['running']['window_s'][0]
                              and m['running']['window_s'][1] < m['reached_at_s'][1]) for m in waterfront)):
                 raise ValueError('The waterfront cut needs a measured walk, run and both stops for every Green')

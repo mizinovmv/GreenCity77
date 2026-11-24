@@ -11,7 +11,7 @@ import time
 from green_locomotion.phase_gait import PhaseGait
 
 from .green_city_77_gait import ArmSwing, FleetGait, verified_walk
-from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, WaterfrontMuster, assign, assign_waterfront
+from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, assign, assign_waterfront
 from .green_city_77_sport import observe_balls, spawn_balls
 
 
@@ -60,15 +60,15 @@ def reset_fleet(env, env_ids, starts):
     robot.write_root_pose_to_sim_index(root_pose=pose, env_ids=env_ids)
 
 
-def world_geometry(cfg, district, coast):
+def world_geometry(cfg, district, surroundings):
     import isaaclab.sim as sim
     from isaaclab.assets import AssetBaseCfg
 
     cfg.scene.ground = AssetBaseCfg(prim_path='/World/green_city_77_', collision_group=-1,
                                     spawn=sim.UsdFileCfg(usd_path=str(district)))
-    if coast:
+    if surroundings:
         cfg.scene.coast = AssetBaseCfg(prim_path='/World/Coast',
-                                      spawn=sim.UsdFileCfg(usd_path=str(coast / 'surroundings.usda')))
+                                      spawn=sim.UsdFileCfg(usd_path=str(surroundings)))
 
 
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
@@ -104,7 +104,6 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     waterfront = assignments[0].route.duty == 'waterfront_run'
     switch_step = None
     if waterfront:
-        muster = WaterfrontMuster()
         ids = np.arange(len(duties))
         checkpoint_metadata = attach_fleet_actor(policy, env, [('phase_checkpoint', phase_checkpoint, ids)])
         checkpoint_metadata.update(checkpoint=str(phase_checkpoint),
@@ -164,7 +163,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if waterfront and switch_step is None:
                 # Regroup at the first supported stop before changing the actor.
                 # Preserve the physical state, proprioception and action history.
-                if muster.ready:
+                if all(d.ready_to_run(t) for d in duties):
                     checkpoint_metadata.update(attach_fleet_actor(policy, env, [('run_checkpoint', run_checkpoint, ids)]))
                     phase_gait.reset(ids)
                     switch_step = step
@@ -218,8 +217,6 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
-            if waterfront and switch_step is None:
-                muster.observe(dt, duties, pose, force, speeds)
             if dialogue:
                 dialogue.observe(t, robot, speeds, force)
             if recording is not None:
@@ -244,8 +241,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if row['success'] and not row['ball']['success']:
                 row.update(success=False, reason=row['ball']['reason'])
     if waterfront:
-        for row, walk in zip(rows, gait.reports(walk_until=switch_step if switch_step is not None else steps)):
-            row.update(requested_gait='walk_run', walking=walk, walking_verified=verified_walk(walk))
+        walks = gait.reports(walk_until=switch_step if switch_step is not None else steps)
+        for row, walk, duty in zip(rows, walks, duties):
+            row.update(requested_gait='walk_run', walking=walk, walking_verified=verified_walk(walk),
+                       final_supported_hold_s=round(duty.held_s, 3) if duty.complete else 0.)
             if row['success'] and not row['walking_verified']:
                 row.update(success=False, reason='walking_unverified')
     if dialogue:
@@ -362,9 +361,13 @@ def main():
         from .green_city_77_camera import configure_video
         configure_video(cfg, args)
     with launch_simulation(cfg, args):
-        from .assets.green_city_77_ import write_district
-        district = write_district(Path('green_city_77_.usda').resolve(), coast)
-        world_geometry(cfg, district, coast)
+        from .assets.green_city_77_ import write_district, stage_waterfront_coast
+        district = write_district(Path('green_city_77_.usda').resolve(), coast,
+                                  course=assignments if args.waterfront_run else ())
+        surroundings = coast / 'surroundings.usda' if coast else None
+        if args.waterfront_run and surroundings:
+            surroundings = stage_waterfront_coast(Path('waterfront-coast.usda').resolve(), surroundings)
+        world_geometry(cfg, district, surroundings)
         spawn_balls(cfg, assignments)
         controller_config = (load_controller_config(os.environ['GREEN_WBC_FREEZE'])
                              if checkpoint is not None or args.waterfront_run else None)
@@ -382,6 +385,8 @@ def main():
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)', lane_feedback=args.lane_feedback,
                           run_airborne=args.run_airborne, run_spring=args.run_spring)
+            if args.waterfront_run and surroundings:
+                result['waterfront_coast_sha256'] = sha256(surroundings.read_bytes()).hexdigest()
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')
             print(f'green_city_77_: {result["successful"]}/{result["robots"]} successful', flush=True)
         finally:

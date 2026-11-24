@@ -172,6 +172,7 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
     report.update(phase_checkpoint_sha256='b' * 64, run_checkpoint_sha256='c' * 64)
     for mission in report['missions']:
         mission.update(duty='waterfront_run', requested_gait='walk_run', reached_at_s=[10., 25.],
+                       final_supported_hold_s=2.,
                        walking={'measured': True, 'window_s': [3., 8.], 'landings_left_right': [4, 4],
                                 'cadence_steps_per_min': 94., 'human_reference_steps_per_min': 88.,
                                 'alternation_fraction': 1., 'no_support_fraction': 0.,

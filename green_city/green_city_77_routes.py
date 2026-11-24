@@ -129,31 +129,12 @@ def assign_waterfront(seed, count=None):
     entries = []
     for index in range(size):
         rank, lane = divmod(index, 3)
-        # Finish before the cycle garden at x=-8.1 on the harbour promenade.
-        x = -43. - 3.05 * rank + rng.uniform(-.18, .18)
+        x = -32. - 4.6 * rank + rng.uniform(-.18, .18)
         y = (5.95, 7.65, 9.35)[lane]
         route = Route(f'waterfront_{rank}_{lane}', 'waterfront_run', (x, y), 0., (6., 33.))
         entries.append(Assignment(route, 2. + .07 * rank + rng.uniform(0., .22),
                                   SPRING_RUN_SPEED, 0., running=True))
     return entries
-
-
-@dataclass
-class WaterfrontMuster:
-    held_s: float = 0.
-
-    def observe(self, dt, duties, positions, force, speeds):
-        for duty, xy, feet, speed in zip(duties, positions, force, speeds, strict=True):
-            route = duty.assignment.route
-            if (duty.failure or not duty.reached or max(feet) <= CONTACT_N or speed > .18
-                    or dist(xy[:2], route.point(route.checkpoints[0])) > GOAL_M):
-                self.held_s = 0.
-                return
-        self.held_s += dt
-
-    @property
-    def ready(self):
-        return self.held_s + 1e-9 >= 1.
 
 
 @dataclass
@@ -174,6 +155,11 @@ class Duty:
     @property
     def complete(self):
         return len(self.reached) == len(self.assignment.route.checkpoints)
+
+    def ready_to_run(self, t):
+        route = self.assignment.route
+        return (not self.failure and bool(self.reached) and t >= self.reached[0] + 1.
+                and dist(self.previous, route.point(route.checkpoints[0])) <= GOAL_M)
 
     def command(self, t, xy, yaw):
         task = self.assignment
@@ -236,7 +222,12 @@ class Duty:
         if route.duty == 'crosswalk' and t < route.opens_at and progress >= 3.35 - ROAD_HALF_WIDTH:
             self.failure = 'entered_on_red'
             return
-        if self.complete or t < self.assignment.depart_at:
+        if self.complete:
+            if route.duty == 'waterfront_run':
+                still = hypot(route.checkpoints[-1] - progress, lateral) <= GOAL_M and supported and speed <= .18
+                self.held_s = self.held_s + dt if still else 0.
+            return
+        if t < self.assignment.depart_at:
             return
         remaining = route.checkpoints[len(self.reached)] - progress
         if remaining < -GOAL_M:
@@ -245,7 +236,8 @@ class Duty:
         self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and supported and speed <= .18 else 0.
         if self.held_s + 1e-9 >= HOLD_S:
             self.reached.append(round(t, 3))
-            self.held_s = 0.
+            if not (route.duty == 'waterfront_run' and self.complete):
+                self.held_s = 0.
 
     def report(self):
         fraction = self.support_controls / max(1, self.controls)
@@ -253,6 +245,8 @@ class Duty:
         if reason is None:
             if not self.complete:
                 reason = 'timeout'
+            elif self.assignment.route.duty == 'waterfront_run' and self.held_s + 1e-9 < 1.:
+                reason = 'finish_unsettled'
             else:
                 reason = 'success' if self.valid_support_controls >= .95 * self.controls else 'insufficient_support'
         return dict(route=self.assignment.route.name, duty=self.assignment.route.duty,

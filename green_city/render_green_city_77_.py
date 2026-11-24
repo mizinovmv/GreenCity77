@@ -42,6 +42,8 @@ def open_replay(path, take):
         if len(exported_layers) == 1:
             district, = exported_layers
     surrounds = coast / 'surroundings.usda'
+    if 'waterfront_coast_sha256' in take.report:
+        surrounds = take.directory / 'waterfront-coast.usda'
     if not all(source.is_file() for source in (district, surrounds, USD)):
         raise FileNotFoundError('The recorded district, coast and audited Green assets are required')
 
