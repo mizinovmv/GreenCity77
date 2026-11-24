@@ -260,8 +260,12 @@ def read_reel(reel):
         raise ValueError('The measured fleet report does not match this reel')
     report = json.loads(data)
     metadata['layout'] = report.get('layout')
-    if metadata['layout'] == 'neighborhood' and any(name not in shots for name, _, _ in NEIGHBORHOOD_CUT):
-        raise ValueError('The neighborhood edit requires all eight resident shots')
+    if metadata['layout'] == 'neighborhood':
+        if any(name not in shots for name, _, _ in NEIGHBORHOOD_CUT):
+            raise ValueError('The neighborhood edit requires all eight resident shots')
+        signal = next((m.get('harbor_signal', {}) for m in report['missions'] if m['route'] == 'quay_2_0'), {})
+        if not signal.get('success') or signal.get('elbow_pulses') != 2 or signal.get('hand_above_shoulder_s', 0.) < .40:
+            raise ValueError('The harbor shot requires two measured pulses with the hand raised')
     identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
                 'run_checkpoint_sha256', 'observations_sha256')
     if (any(report.get(key) != metadata.get(key) for key in identity)

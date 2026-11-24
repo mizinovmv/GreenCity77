@@ -290,7 +290,7 @@ def test_resident_pair_rejects_a_mixed_city_take(take_directory):
 
 
 def test_neighborhood_editor_requires_all_native_errands(take_directory):
-    from scripts.finish_green_city_77_trailer import read_reel
+    from scripts.finish_green_city_77_trailer import NEIGHBORHOOD_CUT, read_reel
 
     path = take_directory / 'fleet-result.json'
     report = json.loads(path.read_text())
@@ -302,4 +302,10 @@ def test_neighborhood_editor_requires_all_native_errands(take_directory):
                 shots=[{'shot': '01-district'}], video_sha256=file_sha256(video), fleet_result_sha256=file_sha256(path))
     (take_directory / 'cinematic.json').write_text(json.dumps(meta))
     with pytest.raises(ValueError, match='all eight resident shots'):
+        read_reel(take_directory)
+    report['missions'][0].update(route='quay_2_0', harbor_signal={'success': True, 'elbow_pulses': 2})
+    path.write_text(json.dumps(report))
+    meta.update(fleet_result_sha256=file_sha256(path), shots=[{'shot': name} for name, _, _ in NEIGHBORHOOD_CUT])
+    (take_directory / 'cinematic.json').write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match='hand raised'):
         read_reel(take_directory)
