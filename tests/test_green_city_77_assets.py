@@ -286,11 +286,11 @@ def test_visor_mask_contains_one_continuous_wave():
     assert len(columns) > .8 * pixels.shape[1]
     assert np.all(np.diff(columns) == 1)
     rows = [np.flatnonzero(stroke[:, column]) for column in columns]
-    # The folded lightning stroke crosses some columns twice near the right brow.
-    split = np.array([np.any(np.diff(row) > 1) for row in rows])
-    assert split.any()
-    assert np.all(columns[split] > pixels.shape[1] / 2)
-    assert np.max([len(row) for row in rows if np.all(np.diff(row) == 1)]) < .15 * pixels.shape[0]
+    assert all(np.all(np.diff(row) == 1) for row in rows)
+    assert max(map(len, rows)) < .08 * pixels.shape[0]
     centers = np.asarray([row.mean() for row in rows])
-    assert centers[len(centers) // 3] > centers[len(centers) // 2] + .06 * pixels.shape[0]
+    # Image rows increase downward. The crest is near the middle of the face.
+    midpoint = len(centers) // 2
+    assert centers[midpoint] <= centers.min() + 1
+    assert centers[len(centers) // 3] > centers[midpoint] + .06 * pixels.shape[0]
     assert centers[-1] > centers[len(centers) // 2] + .20 * pixels.shape[0]
