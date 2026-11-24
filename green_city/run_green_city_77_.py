@@ -10,8 +10,8 @@ import time
 
 from green_locomotion.phase_gait import PhaseGait
 
-from .green_city_77_gait import ArmSwing, FleetGait
-from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, assign
+from .green_city_77_gait import ArmSwing, FleetGait, verified_walk
+from .green_city_77_routes import CONTACT_N, Duty, FLEET_RANGE, MIN_START_SPACING_M, assign, assign_waterfront
 from .green_city_77_sport import observe_balls, spawn_balls
 
 
@@ -73,7 +73,7 @@ def world_geometry(cfg, district, coast):
 
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
-                conversation_pair=None, record_poses=False):
+                conversation_pair=None, record_poses=False, controller_config=None):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -95,13 +95,20 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     pitch_names = ('left_shoulder_pitch_joint', 'right_shoulder_pitch_joint')
     shoulders = [robot.joint_names.index(name) for name in pitch_names]
     env.reset(seed=seed)
-    policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+    policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'], controller_config=controller_config)
     dialogue = MarketDialogue(conversation_pair, assignments, policy.controller, robot) if conversation_pair else None
     checkpoint_metadata = {}
     phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
     lane_rows = np.flatnonzero(phased & (~running | run_spring)) if lane_feedback else ()
-    if checkpoint is not None:
+    waterfront = assignments[0].route.duty == 'waterfront_run'
+    switch_step = None
+    if waterfront:
+        ids = np.arange(len(duties))
+        checkpoint_metadata = attach_fleet_actor(policy, env, [('phase_checkpoint', phase_checkpoint, ids)])
+        checkpoint_metadata.update(checkpoint=str(phase_checkpoint),
+                                   checkpoint_sha256=checkpoint_metadata['phase_checkpoint_sha256'])
+    elif checkpoint is not None:
         groups = [('checkpoint', checkpoint, np.flatnonzero(~phased))]
         if phase_checkpoint:
             walking_rows = phased & ~running if run_checkpoint else phased
@@ -153,6 +160,17 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             _, _, yaw = euler_xyz_from_quat(robot.data.root_quat_w.torch)
             yaw = yaw.cpu().numpy()
             vx, wz = np.array([duty.command(t, p, y) for duty, p, y in zip(duties, pose, yaw)]).T
+            if waterfront and switch_step is None:
+                # Regroup at the first supported stop before changing the actor.
+                # Preserve the physical state, proprioception and action history.
+                if all(d.reached and t >= d.reached[0] + 1. for d in duties):
+                    checkpoint_metadata.update(attach_fleet_actor(policy, env, [('run_checkpoint', run_checkpoint, ids)]))
+                    phase_gait.reset(ids)
+                    switch_step = step
+                else:
+                    vx[[bool(d.reached) for d in duties]] = 0.
+            if waterfront and switch_step is not None:
+                vx = np.minimum(vx, .30 + (step - switch_step) * dt * 1.05)
             holding = dialogue.hold(t, duties) if dialogue else []
             if holding:
                 vx[holding] = dialogue.hold_forward(holding, pose, velocity, yaw)
@@ -169,7 +187,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 command['lin_vel_y'] = vy
             if phase_gait is not None:
                 contact_time = sensor.data.current_contact_time.torch[:, feet].cpu().numpy() if run_spring else None
-                refs, _, blend, run = phase_gait.advance(np.where(phased, vx, 0.), running, contact_time=contact_time)
+                running_now = running if not waterfront or switch_step is not None else np.zeros_like(running)
+                refs, _, blend, run = phase_gait.advance(np.where(phased, vx, 0.), running_now, contact_time=contact_time)
                 command.update(refs, pitch=(.03 + .06 * run) * blend)
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
@@ -220,6 +239,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             row['ball'] = balls[row['route']].report()
             if row['success'] and not row['ball']['success']:
                 row.update(success=False, reason=row['ball']['reason'])
+    if waterfront:
+        for row, walk in zip(rows, gait.reports(walk_until=switch_step if switch_step is not None else steps)):
+            row.update(requested_gait='walk_run', walking=walk, walking_verified=verified_walk(walk))
+            if row['success'] and not row['walking_verified']:
+                row.update(success=False, reason='walking_unverified')
     if dialogue:
         conversation = dialogue.report()
         checkpoint_metadata['conversation'] = conversation
@@ -240,7 +264,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--robots', type=int, choices=range(FLEET_RANGE[0], FLEET_RANGE[1]+1))
-    parser.add_argument('--seconds', type=int, default=32)
+    parser.add_argument('--seconds', type=int, help='Episode duration (43 s for the waterfront course, 32 s otherwise)')
     parser.add_argument('--profile', choices=('fast', 'balanced', 'reference'), default='balanced')
     parser.add_argument('--coast', type=Path, help='Built Sirocco city pack')
     parser.add_argument('--record', action='store_true')
@@ -258,9 +282,18 @@ def main():
     parser.add_argument('--walk-rhythm', action='store_true', help='Use an actor trained for longer walking steps')
     parser.add_argument('--lane-feedback', action='store_true', help='Correct sideways drift for phase-conditioned walkers')
     parser.add_argument('--conversation', action='store_true', help='Add a supported two-turn conversation at the market')
+    parser.add_argument('--waterfront-run', action='store_true',
+                        help='Every Green walks to the muster point, runs along the quay, then stops')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.waterfront_run:
+        if (args.conversation or args.runners or args.checkpoint or not args.phase_checkpoint or not args.run_checkpoint
+                or args.run_airborne):
+            parser.error('--waterfront-run takes --phase-checkpoint and --run-checkpoint, with no other street duties')
+        args.walk_rhythm = args.lane_feedback = args.run_spring = True
+    if args.seconds is None:
+        args.seconds = 43 if args.waterfront_run else 32
     if not 1 <= args.seconds <= 120:
         parser.error('--seconds must be between 1 and 120')
     if args.seed is not None and not 0 <= args.seed < 2**32:
@@ -271,13 +304,13 @@ def main():
     phase_checkpoint = args.phase_checkpoint.resolve() if args.phase_checkpoint else None
     if args.lane_feedback and phase_checkpoint is None:
         parser.error('--lane-feedback requires --phase-checkpoint')
-    if phase_checkpoint is not None and (not phase_checkpoint.is_file() or checkpoint is None):
+    if phase_checkpoint is not None and (not phase_checkpoint.is_file() or (checkpoint is None and not args.waterfront_run)):
         parser.error('--phase-checkpoint requires a valid actor file and a --checkpoint for football')
     runners = args.runners
     if runners and phase_checkpoint is None:
         parser.error('--runners requires --phase-checkpoint')
     run_checkpoint = args.run_checkpoint.resolve() if args.run_checkpoint else None
-    if run_checkpoint is not None and (not runners or not run_checkpoint.is_file()):
+    if run_checkpoint is not None and (not (runners or args.waterfront_run) or not run_checkpoint.is_file()):
         parser.error('--run-checkpoint requires a valid actor file and at least one runner')
     if args.run_airborne and run_checkpoint is None:
         parser.error('--run-airborne requires --run-checkpoint')
@@ -291,16 +324,18 @@ def main():
     if args.record or args.record_poses:
         if not coast or any(not (coast / f'{preset}.jpg').is_file() for preset in ('sunset', 'twilight')):
             parser.error('Recording requires --coast with sunset.jpg and twilight.jpg')
-    if args.record_poses and checkpoint is None:
+    if args.record_poses and checkpoint is None and not args.waterfront_run:
         parser.error('--record-poses requires --checkpoint for the frozen actor')
 
     from green_locomotion import wbc_task
+    from green_locomotion.old_wbc import load_controller_config
     from green_locomotion.actuator_profile import enable_profile
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
     seed = randbits(32) if args.seed is None else args.seed
-    assignments = assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners,
-                         spring_run=args.run_spring)
+    assignments = (assign_waterfront(seed, args.robots) if args.waterfront_run else
+                   assign(seed, args.robots, phase_gait=phase_checkpoint is not None, runners=runners,
+                          spring_run=args.run_spring))
     conversation_pair = None
     if args.conversation:
         from .green_city_77_dialogue import plan_dialogue
@@ -327,7 +362,9 @@ def main():
         district = write_district(Path('green_city_77_.usda').resolve(), coast)
         world_geometry(cfg, district, coast)
         spawn_balls(cfg, assignments)
-        env = wbc_task.make_env(cfg, shared_world=True)
+        controller_config = (load_controller_config(os.environ['GREEN_WBC_FREEZE'])
+                             if checkpoint is not None or args.waterfront_run else None)
+        env = wbc_task.make_env(cfg, shared_world=True, controller_config=controller_config)
         try:
             view = None
             if args.record or (coast and env.sim.has_gui):
@@ -336,7 +373,8 @@ def main():
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
-                                 conversation_pair=conversation_pair, record_poses=args.record_poses)
+                                 conversation_pair=conversation_pair, record_poses=args.record_poses,
+                                 controller_config=controller_config)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)', lane_feedback=args.lane_feedback,
                           run_airborne=args.run_airborne, run_spring=args.run_spring)

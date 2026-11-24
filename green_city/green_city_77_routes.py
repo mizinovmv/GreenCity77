@@ -119,6 +119,24 @@ def assign(seed, count=None, *, phase_gait=False, runners=0, spring_run=False):
     return assignments
 
 
+def assign_waterfront(seed, count=None):
+    """Stage a walk and a distance run in the three clear lanes along the quay."""
+    rng = Random(seed)
+    low, high = FLEET_RANGE
+    size = rng.randint(low, high) if count is None else count
+    if not low <= size <= high:
+        raise ValueError(f'Robot count must be between {low} and {high}')
+    entries = []
+    for index in range(size):
+        rank, lane = divmod(index, 3)
+        x = -32. - 4.6 * rank + rng.uniform(-.18, .18)
+        y = (5.95, 7.65, 9.35)[lane]
+        route = Route(f'waterfront_{rank}_{lane}', 'waterfront_run', (x, y), 0., (6., 33.))
+        entries.append(Assignment(route, 2. + .07 * rank + rng.uniform(0., .22),
+                                  SPRING_RUN_SPEED, 0., running=True))
+    return entries
+
+
 @dataclass
 class Duty:
     assignment: Assignment
@@ -149,10 +167,11 @@ class Duty:
         desired_yaw = task.route.heading - atan2(lateral, 1.5)
         error = (desired_yaw - yaw + pi) % (2*pi) - pi
         approach = remaining * .63
-        if task.running and remaining > GOAL_M:
+        warmup = task.route.duty == 'waterfront_run' and not self.reached
+        if task.running and not warmup and remaining > GOAL_M:
             # Brake before the checkpoint, with a slow final approach and stand.
             approach = max(approach, (2. * 1.15 * max(remaining - .85, 0.)) ** .5)
-        speed = max(.28, min(task.speed, approach)) * max(.28, cos(error))
+        speed = max(.28, min(.77 if warmup else task.speed, approach)) * max(.28, cos(error))
         return speed, max(-.45, min(.45, 1.8*error))
 
     def lateral_command(self, t, xy, velocity, yaw):
@@ -165,6 +184,10 @@ class Duty:
         lateral_speed = velocity[1] * cos(heading) - velocity[0] * sin(heading)
         # Ignore ordinary side-to-side sway around the lane center.
         error = lateral - max(-.08, min(.08, lateral))
+        if task.route.duty == 'waterfront_run':
+            # Counter the lateral impulse of the first loaded running step.
+            correction = -1.7 * error - .72 * lateral_speed
+            return max(-.42, min(.42, correction)) * cos(yaw - heading)
         correction = -1.15 * error - .38 * lateral_speed
         return max(-.22, min(.22, correction)) * cos(yaw - heading)
 

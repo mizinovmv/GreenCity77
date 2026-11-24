@@ -153,6 +153,23 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
     }
 
 
+def verified_walk(report):
+    """Production criteria for reciprocal walking, evaluated independently per Green."""
+    if not report.get('measured'):
+        return False
+    cadence = report['cadence_steps_per_min']
+    reference = report['human_reference_steps_per_min']
+    return (min(report['landings_left_right']) >= 2
+            and (report['alternation_fraction'] or 0.) >= .80
+            and .70 * reference <= cadence <= 1.40 * reference
+            and report['no_support_fraction'] <= .05
+            and (report['median_ankle_lift_m'] or 0.) >= .025
+            and report['median_supported_ankle_speed_m_s'] is not None
+            and report['median_supported_ankle_speed_m_s'] <= .08
+            and (report['reciprocal_arm_swing_correlation'] or 0.) >= .65
+            and min(report['shoulder_pitch_range_rad_left_right']) >= .15)
+
+
 class FleetGait:
     """Collect native quantities in fleet order without affecting policy inputs."""
 
@@ -180,14 +197,19 @@ class FleetGait:
         if dynamics is not None:
             self.dynamics[step] = dynamics
 
-    def reports(self):
+    def reports(self, *, walk_until=None):
         rows = []
         for i, assignment in enumerate(self.assignments):
             pose = self.pose[:, i]
             progress = [assignment.route.coordinates(xy)[0] for xy in pose[:, :2]]
-            rows.append(summarize_walk(self.dt, self.command[:, i], self.speed[:, i],
+            command = self.command[:, i]
+            if walk_until is not None:
+                command = command.copy()
+                command[walk_until:] = 0.
+            rows.append(summarize_walk(self.dt, command, self.speed[:, i],
                                        self.contact[:, i], self.feet_xyz[:, i], progress,
                                        pose[:, 2], pose[:, 3], self.shoulders[:, i],
                                        ankle_lead(self.feet_xyz[:, i, :, :2], assignment.route.heading),
-                                       running=assignment.running, flight_samples=self.flight[:, i], dynamics=self.dynamics[:, i]))
+                                       running=assignment.running and walk_until is None,
+                                       flight_samples=self.flight[:, i], dynamics=self.dynamics[:, i]))
         return rows

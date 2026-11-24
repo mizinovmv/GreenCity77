@@ -16,9 +16,18 @@ NATIVE_JOINT_MAP = {f'{side}_{old}_joint': f'{side}_{new}_joint'
 CONFIG_SHA = '3f69ace3e5fe65b59499b579d12376229942a2d08388e97efe3fb0942a9bdfb7'
 
 
+def load_controller_config(directory):
+    """Read the pinned joint and observation layout without loading any actor."""
+    import yaml
+
+    data = (Path(directory) / 'config.yaml').read_bytes()
+    if hashlib.sha256(data).hexdigest() != CONFIG_SHA:
+        raise ValueError('Unexpected Green controller configuration')
+    return yaml.safe_load(data)
+
+
 def load_frozen(directory):
     """Verify external artifacts; change ONNX IO batch labels only, in memory."""
-    import yaml
     import onnx
     import onnxruntime as ort
     directory = Path(directory)
@@ -32,7 +41,7 @@ def load_frozen(directory):
     for name, digest in [('body_latest.onnx', MODEL_SHA), ('config.yaml', CONFIG_SHA)]:
         if manifest['sha256'].get(name) != digest:
             raise ValueError(f'Unapproved original WBC artifact: {name}')
-    config = yaml.safe_load((directory / 'config.yaml').read_text())
+    config = load_controller_config(directory)
     graph = onnx.load(str(directory / 'body_latest.onnx'))
     if len(graph.graph.input) != 1 or len(graph.graph.output) != 1:
         raise ValueError('Expected original 116 -> 25 single-port model')

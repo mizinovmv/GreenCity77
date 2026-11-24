@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from green_city.green_city_77_gait import ArmSwing, summarize_walk
+from green_city.green_city_77_gait import ArmSwing, summarize_walk, verified_walk
 
 
 def walk_samples():
@@ -40,6 +40,17 @@ def test_contact_without_swing_does_not_count_as_a_step():
     assert report['landings_left_right'] == [0, 0]
     assert report['alternation_fraction'] is None
     assert report['double_support_fraction'] == 1.
+    assert not verified_walk(report)
+
+
+def test_walk_needs_reciprocal_arms_and_planted_feet_in_the_same_window():
+    samples = walk_samples()
+    assert verified_walk(summarize_walk(*samples))
+    report = summarize_walk(*samples[:-2], -samples[-2], samples[-1])
+    assert not verified_walk(report)
+    dt, _, _, _, feet, *_ = samples
+    feet[:, :, 0] += .2 * np.arange(len(feet))[:, None] * dt
+    assert not verified_walk(summarize_walk(*samples))
 
 
 def test_standing_and_failed_samples_do_not_supplant_the_walk():

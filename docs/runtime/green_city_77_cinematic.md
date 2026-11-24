@@ -56,6 +56,19 @@ The runner actor on mlrig is `/home/mmv/isaac_lab_arena/green-city-77-current.b1
 
 Add `--conversation --seconds 36` to hold a pair of walking market pedestrians at an intermediate checkpoint. Their head, shoulder and elbow references produce alternating conversational gestures through the whole-body controller. The controller uses the arrival pose to correct forward drift, and lane feedback continues during the hold when enabled. Both turns require measured shoulder and elbow movement while the speaker stays supported and nearly stationary. The walking references ramp back in when the pair continues toward the final checkpoints.
 
+## Walk and run with the whole fleet
+
+The waterfront course uses the same quayside and two fine-tuned actors from the mixed street take. Every Green walks to a marker 6 m from its start. After the last arrival the fleet holds for one second, changes to the running actor and accelerates along the quay. Each robot must stop at the 33 m marker within 0.57 m at 0.18 m/s or slower, with measured foot support for half a second. The controller preserves the physical state and previous action across the handoff.
+
+```bash
+runner=/home/mmv/isaac_lab_arena/green-city-77-current.b1Kouugg/airborne-training/model/unified.pt
+bash scripts/run_green_city_77_.sh /path/to/new-course \
+  --waterfront-run --seed 17 --robots 20 --profile balanced --record-poses \
+  --coast "$coast" --phase-checkpoint "$walk_actor" --run-checkpoint "$runner"
+```
+
+The default course duration is 43 s. For each robot the walking check measures alternating landings, ankle lift, planted-foot speed, cadence at the observed speed and reciprocal shoulder motion. The running check uses a separate interval with alternating contacts and either flight or repeated loaded compression of the centre of mass. The thresholds in `verified_walk` are production criteria for this simulation. The gait reports include both time windows and the supported arrivals for each route.
+
 ## Render and check the cut
 
 The launcher defaults to GPU1 and limits this render process's CUDA visibility to the selected device. A persistent `GREEN_KIT_ROOT` for these renders reuses the shader cache across sequential runs. Start with `--preview` to inspect one still per shot. A later render can reuse that preview's `pose-replay.usdc` via `--scene` if it belongs to the same physics run. To use a recording made before the scene rename, omit `--scene` so Kit rebuilds the replay layer.

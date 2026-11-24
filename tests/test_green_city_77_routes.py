@@ -7,7 +7,7 @@ import pytest
 
 from green_city import green_city_77_routes
 from green_city.green_city_77_routes import (
-    CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, district_routes,
+    CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, assign_waterfront, district_routes,
 )
 
 
@@ -15,6 +15,26 @@ def test_seed_selects_fleet_size_when_count_is_omitted():
     assert assign(17) == assign(17)
     assert len(assign(17)) == 20
     assert len(assign(43)) == 12
+
+
+def test_waterfront_runners_walk_first_and_brake_at_each_assigned_station():
+    fleet = assign_waterfront(17, 20)
+    assert fleet == assign_waterfront(17, 20)
+    assert min(dist(a.start_xy, b.start_xy) for a, b in combinations(fleet, 2)) > 1.5
+    for assignment in fleet:
+        duty = Duty(assignment)
+        route = assignment.route
+        assert X_MIN < route.start[0] < route.point(route.checkpoints[-1])[0] < X_MAX
+        assert 0. < duty.command(3., route.start, 0.)[0] < 1.
+        for step in range(round(route.checkpoints[0] / .02) + 1):
+            progress = step * .02
+            sample(duty, 3. + progress * 2, progress, speed=.5)
+        assert duty.command(16., route.point(route.checkpoints[0]), 0.) == (0., 0.)
+        for step in range(25):
+            sample(duty, 16. + step * .02, route.checkpoints[0])
+        assert len(duty.reached) == 1 and not duty.complete
+        assert duty.command(18., route.point(route.checkpoints[0]), 0.)[0] > 2.
+        assert duty.command(35., route.point(route.checkpoints[-1]), 0.) == (0., 0.)
 
 
 @pytest.mark.parametrize('count', range(12, 21))
