@@ -1,8 +1,6 @@
 # Ticket format
 
-Canonical copy of the super-board ticket format, from `writing-standard.md` § 3. Onboard writes
-it into the target's `docs/agents/issue-tracker.md` under `## Ticket format` (the file
-`/to-tickets` reads); the AGENTS.md block only links there, so there is one copy to keep current.
+This project uses the super-board ticket format from `writing-standard.md` § 3.
 
 ```markdown
 ## Problem
@@ -46,8 +44,8 @@ For recurring PR fixes, keep these sections. Context names the permitting shared
 and prior failing input/action; Evidence cites the prior PRs/findings. Fix names the intended
 prevention, not an implementation plan. An AC requires the retained behavioral witness:
 old failure for the reported reason, corrected pass and behavior-preserving refactor survival.
-See [correction prevention](../../super-collect/references/correction-prevention.md).
+See [correction prevention](https://github.com/mizinovmv/mmv-team/blob/bd098741ccb34c34af7212f062b446c6ef1cb8e0/super-board/skills/super-collect/references/correction-prevention.md).
 
-When an unsettled design triggers [design preflight](design-preflight.md), keep the
+When an unsettled design triggers [design preflight](https://github.com/mizinovmv/mmv-team/blob/bd098741ccb34c34af7212f062b446c6ef1cb8e0/super-board/skills/super-board/references/design-preflight.md), keep the
 approved choice and short rationale in Context, or link its applicable spec/ADR there.
 Keep the same sections. Lint saves only the exact issue edit the user approves.

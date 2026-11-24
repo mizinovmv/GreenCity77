@@ -34,8 +34,8 @@
   ],
   "paths": {
     "project_md": "README.md",
-    "pre_flight_md": "docs/super-board/pre-flight.md",
-    "runs_dir": "docs/super-board/runs"
+    "pre_flight_md": "configs/super-board/pre-flight.md",
+    "runs_dir": "artifacts/super-board/runs"
   },
   "human_approves_merge": false,
   "merge_policy": {
