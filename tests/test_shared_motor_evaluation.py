@@ -29,3 +29,26 @@ def test_reference_loader_requires_the_cataloged_soccer_kick(tmp_path):
     np.savez(tmp_path / 'verification-kick-10_04.npz', q=np.zeros((60, 12)), stride=np.zeros((60, 2)))
     with pytest.raises(FileNotFoundError, match="10_05"):
         reference_signatures(tmp_path, "verification")
+
+
+def test_launch_frame_ignores_missing_markers_and_uses_measured_departure():
+    from green_locomotion.soccer_contact import launch_frame
+
+    valid = np.ones((90, 3), dtype=bool)
+    points = np.zeros((90, 3, 3))
+    points[49:, :, 0] = np.arange(41)[:, None] * 0.035
+    valid[25:29] = False
+    points[25:29] = 35.0
+    assert launch_frame(points, valid, 120.0, 0.40) == (50, 'launch')
+
+
+def test_launch_frame_distinguishes_occlusion_from_a_visible_launch():
+    from green_locomotion.soccer_contact import launch_frame
+
+    points = np.zeros((90, 3, 3))
+    valid = np.ones((90, 3), dtype=bool)
+    points[46, :, 0] = [0.0039, 0.0052, 0.0033]
+    valid[47:] = False
+    assert launch_frame(points, valid, 120.0, 0.37) == (46, 'movement_before_occlusion')
+    with pytest.raises(ValueError):
+        launch_frame(points * 0, valid, 120.0, 0.37)

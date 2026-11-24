@@ -81,6 +81,7 @@ def fit(a):
             'run-fit.json',
             'kick-fit.json',
             'strike.json',
+            'identification.json',
             'stride.json',
         )
     }

@@ -39,13 +39,54 @@ class StrikeMotor(nn.Module):
         return action + self.gain * feedback[:, 26:27] * delta
 
 
+def spatial_pose(points):
+    """Angles and ankle offsets expressed in the pelvis frame and scaled by leg length."""
+    q, _, leg = anatomy(points)
+    hips = points[:, 0]
+    lateral = hips[:, 0] - hips[:, 1]
+    lateral[:, 2] = 0.0
+    lateral /= np.linalg.norm(lateral, axis=1, keepdims=True).clip(1e-8)
+    forward = np.cross(lateral, [0.0, 0.0, 1.0])
+    offsets = (points[:, 2] - hips.mean(1)[:, None, :]) / leg[:, None, None]
+    feet = np.stack(
+        (
+            (offsets * forward[:, None, :]).sum(-1),
+            (offsets * lateral[:, None, :]).sum(-1),
+            offsets[:, :, 2],
+        ),
+        axis=-1,
+    )
+    return np.column_stack((q, feet.reshape(-1, 6)))
+
+
+def mirror_spatial(q, stride):
+    angular, _ = mirror(q[:, :12], stride)
+    feet = q[:, 12:].reshape(-1, 2, 3)[:, ::-1, :].copy()
+    feet[:, :, 1] *= -1.0
+    return np.column_stack((angular, feet.reshape(-1, 6)))
+
+
 def fit(a):
     import yaml
 
     references = []
+    feet_by_take = {}
+    if a.spatial:
+        manifest = json.loads((a.references / 'ball-contact-events.json').read_text())
+        feet_by_take = {entry['source']: entry['foot'] for entry in manifest}
     for name in TRAIN['kick'].split():
         with np.load(a.references / f'train-kick-{name}.npz') as ref:
-            references.append(ref['q'])
+            if a.spatial:
+                from .train_human_motion import markers
+
+                p = markers(a.spatial / (name + '.c3d'))
+                event = round(float(ref['contact_s']) / DT)
+                # Raw CMU takes retain their original left or right striking side.
+                side = feet_by_take[name + '.c3d']
+                target = spatial_pose(p[event - 30 : event + 28])
+                references.append(mirror_spatial(target, ref['stride']) if side == 'right' else target)
+            else:
+                references.append(ref['q'])
     target = np.median(references, axis=0)
     n = len(target)
     # A short lead compensates for the finite response time of the native drives.
@@ -67,9 +108,19 @@ def fit(a):
             poses = obs['body_poses'][first : first + n, i]
             names = obs['body_names'].tolist()
         q, stride, _ = anatomy(poses[:, joint_ids(names), :3])
-        jac = differential_kinematics(poses, names, a.urdf)
-        target_side = mirror(goal, stride)[0] if side == 'right' else goal
+        if a.spatial:
+            q = spatial_pose(poses[:, joint_ids(names), :3])
+            jac = differential_kinematics(poses, names, a.urdf, measure=spatial_pose)
+            target_side = mirror_spatial(goal, stride) if side == 'right' else goal
+            importance = np.r_[np.ones(12), np.tile([2.1, 1.15, 1.75], 2)]
+            jac *= importance[None, :, None]
+        else:
+            jac = differential_kinematics(poses, names, a.urdf)
+            target_side = mirror(goal, stride)[0] if side == 'right' else goal
         error = np.angle(np.exp(1j * (target_side - q)))
+        if a.spatial:
+            error[:, 12:] = target_side[:, 12:] - q[:, 12:]
+            error *= importance
         diff = np.gradient(gaussian_filter1d(error, 2.0, axis=0), axis=0) / DT
         # Solve a damped inverse for each frame. The support leg carries a higher
         # penalty during the strike, while the swing leg can follow the human arc.
@@ -117,7 +168,13 @@ def fit(a):
         raise ValueError('Fit the strike correction before the stationary correction')
     extra['feedback.json'] = json.dumps(dict(layout, event_feedback=True))
     extra['strike.json'] = json.dumps(
-        dict(train=[p.name for p in a.recordings], gain=a.gain, lead=a.lead, support_gain=a.support_gain)
+        dict(
+            train=[p.name for p in a.recordings],
+            gain=a.gain,
+            lead=a.lead,
+            support_gain=a.support_gain,
+            spatial_tracking=bool(a.spatial),
+        )
     )
     torch.jit.save(
         torch.jit.script(StrikeMotor(actor, curves, a.gain, a.support_gain).eval()),
@@ -137,6 +194,9 @@ if __name__ == '__main__':
     for name in ('actor', 'references', 'urdf', 'config', 'output'):
         p.add_argument('--' + name, type=Path, required=True)
     p.add_argument('--recordings', nargs='+', type=Path, required=True)
+    p.add_argument(
+        '--spatial', type=Path, help='CMU C3D directory for tracking the ankle path around ball contact'
+    )
     p.add_argument('--support-gain', type=float, default=0.0)
     p.add_argument('--gain', type=float, default=0.65)
     p.add_argument('--lead', type=int, default=3)

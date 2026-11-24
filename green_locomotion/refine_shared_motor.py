@@ -21,7 +21,7 @@ NAMES += tuple(side + '_' + part + '_joint' for side in SIDES for part in ('hip_
 LIMITS = [0.17] + [0.52, 0.38, 0.18, 0.80] * 2 + [0.27, 0.43] * 2
 
 
-def differential_kinematics(poses, names, urdf):
+def differential_kinematics(poses, names, urdf, measure=None):
     """Differentiate anatomical marker angles about measured Green revolute axes."""
     tree = ET.parse(urdf)
     joints = {j.get('name'): j for j in tree.findall('joint')}
@@ -34,7 +34,7 @@ def differential_kinematics(poses, names, urdf):
         return link == root
 
     p = poses[:, joint_ids(names), :3]
-    q = anatomy(p)[0]
+    q = anatomy(p)[0] if measure is None else measure(p)
     result = []
     for name in NAMES:
         joint = joints[name]
@@ -44,7 +44,8 @@ def differential_kinematics(poses, names, urdf):
         axis = Rotation.from_quat(frame[:, 3:]).apply(local)
         active = np.array([descends(mark, child) for mark in marks]).reshape(1, 6, 2, 1)
         shift = np.cross(axis[:, None, None, :], p - frame[:, None, None, :3]) * active
-        delta = anatomy(p + shift * 0.001)[0] - q
+        shifted = p + shift * 0.001
+        delta = (anatomy(shifted)[0] if measure is None else measure(shifted)) - q
         result.append(np.arctan2(np.sin(delta), np.cos(delta)) / 0.001)
     return np.stack(result, axis=-1).astype('f')
 

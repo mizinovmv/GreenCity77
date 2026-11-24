@@ -105,3 +105,43 @@ def test_stride_motor_masks_slow_rows_and_limits_the_support_leg():
     expected = torch.ones(25)
     expected[[0, 3]] = 0.15
     torch.testing.assert_close(actual[2], expected)
+
+
+def test_identified_strike_keeps_other_tasks_and_training_parameters_separate():
+    pytest.importorskip('scipy')
+    from green_locomotion.identify_strike_response import IdentifiedStrike
+
+    class Zero(torch.nn.Module):
+        def forward(self, x, commands, feedback):
+            return torch.zeros((len(x), 25))
+
+    fit = SimpleNamespace(actor=Zero(), curves=torch.ones(2, 4, 25))
+    m = IdentifiedStrike(fit)
+    x = torch.zeros(3, 117)
+    command = torch.zeros(3, 2)
+    f = torch.zeros(3, 52)
+    f[:, 50] = torch.tensor([0.0, 1.0, 0.0])
+    f[:, 51] = torch.tensor([0.0, 1.0, 0.0])
+    f[:2, 26] = 1.0
+    coefficients = torch.arange(1.0, 9.0)
+    m.coefficients.copy_(coefficients)
+    deployed = m(x, command, f)
+    experiments = m(x, command, torch.cat((f, coefficients.expand(3, -1)), 1))
+    torch.testing.assert_close(deployed, experiments)
+    assert deployed[0, 13] == 1 and deployed[0, 18] == 2
+    assert deployed[1, 18] == 5 and deployed[1, 13] == 6
+    torch.testing.assert_close(deployed[2], torch.zeros(25))
+
+
+def test_spatial_mirroring_reverses_kicking_foot_and_preserves_vertical_motion():
+    pytest.importorskip('scipy')
+    import numpy as np
+    from green_locomotion.fit_strike_motion import mirror_spatial, spatial_pose
+
+    points = np.random.default_rng(711).normal(size=(12, 6, 2, 3))
+    row = spatial_pose(points)
+    stride = np.zeros((len(row), 2))
+    mirrored = mirror_spatial(row, stride)
+    np.testing.assert_allclose(mirrored[:, 12:15], row[:, 15:18] * [1, -1, 1])
+    np.testing.assert_allclose(mirror_spatial(mirrored, stride), row)
+    np.testing.assert_allclose(spatial_pose(points * 2.1 + [3.0, -5.0, 4.0]), row)

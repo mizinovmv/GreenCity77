@@ -80,3 +80,26 @@ python -m green_locomotion.fit_standing_motion --actor "$ACTOR" --output city.pt
 ```
 
 For experiments with the courier, `fit_stride_motion` learns a periodic actuator correction from running windows and the training-only human stride library. The trainer uses bilateral symmetry and applies smaller leg adjustments during stance. Evaluate any change in full city episodes including the approach, the airborne strides, the lane limits and the supported stop. The independent reference recordings in the reserved split provide a separate measurement of transfer.
+
+## Aligning soccer motion to the ball
+
+The CMU soccer captures include markers on the ball. `soccer_contact` locates its first observed movement near the swing, determines which ankle is closest, and extracts the same 0.60 seconds before and 0.56 seconds after the event used in the physics evaluation. When the markers disappear during the strike, the manifest distinguishes the last observed movement before occlusion. The original ankle-speed comparison remains available for comparison with earlier results. [CMU soccer recordings](https://mocap.cs.cmu.edu/search.php?maincat=4&subcat=7)
+
+```sh
+python -m green_locomotion.soccer_contact data ball_refs
+python -m green_locomotion.fit_strike_motion --actor "$ACTOR" --references ball_refs \
+  --urdf "$GREEN_URDF" --config "$GREEN_WBC_FREEZE/config.yaml" \
+  --recordings train67 train87 --lead 4 --support-gain .45 --gain .56 --output strike.pt
+python -m green_locomotion.identify_strike_response initialize --actor strike.pt --output initial.pt
+```
+
+The identification trainer perturbs the arm, torso and leg response independently before and after contact. Run each batch from its own empty directory, with absolute paths to the inputs. Each batch uses eight physical balls and records the striking foot, contact time, recovery trajectory and mission outcome. Change the perturbation seed and the initial distance across batches. The following fit selects the successful physical trial closest to the three training captures.
+
+```sh
+python -m green_locomotion.identify_strike_response record --actor "$INITIAL" \
+  --district "$DISTRICT_USDA" --seed 411 --start-offset 0 --radius .35 --visualizer none --device cpu
+python -m green_locomotion.identify_strike_response fit --actor "$INITIAL" --references "$BALL_REFS" \
+  --trials "$TRIAL1" "$TRIAL2" "$TRIAL3" "$TRIAL4" --observed-best --output contact-motor.pt
+```
+
+Apply the standing fit to the resulting actor and validate the whole fleet. The city’s footballer begins at the same distance on different city seeds. Additional soccer trials with changed starting distances test whether contact timing transfers. To compare a new policy and an older policy using ball timing, give the pooled evaluator a reference directory containing the same non-soccer references as the original and the kick files produced by `soccer_contact`.
