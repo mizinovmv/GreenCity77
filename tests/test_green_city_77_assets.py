@@ -227,6 +227,18 @@ def test_head_finish_distinguishes_the_dark_visor_and_shell():
     assert metallic[0] > metallic[2]
 
 
+def test_head_shell_normals_use_corner_angles_across_uneven_triangles():
+    import numpy as np
+    from green_city.green_head_finish import smooth_shell_normals
+
+    points = np.asarray([(0., 0., 0.), (4., 0., 0.), (0., 2., 0.), (0., 0., .5)])
+    triangles = np.asarray([(0, 1, 2), (0, 3, 1)])
+    normals = smooth_shell_normals(points, triangles)
+    assert normals[0] == pytest.approx((0., 2**-.5, 2**-.5))
+    assert normals[2] == pytest.approx((0., 0., 1.))
+    assert normals[3] == pytest.approx((0., 1., 0.))
+
+
 def test_visor_mask_contains_one_continuous_wave():
     import numpy as np
     from PIL import Image
@@ -241,5 +253,6 @@ def test_visor_mask_contains_one_continuous_wave():
     assert np.all(np.diff(columns) == 1)
     rows = [np.flatnonzero(stroke[:, column]) for column in columns]
     assert all(np.all(np.diff(row) == 1) for row in rows)
+    assert max(map(len, rows)) < .04 * pixels.shape[0]
     centers = np.asarray([row.mean() for row in rows])
     assert centers[len(centers) // 4] - centers[3 * len(centers) // 4] > .15 * pixels.shape[0]
