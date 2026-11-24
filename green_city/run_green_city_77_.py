@@ -327,7 +327,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if signal:
                 signal.observe(t, robot, speeds, force)
             if recording is not None:
-                recording.capture(step, robot, balls)
+                standing = None
+                if human and 'standing_support' in human.weights:
+                    standing = np.column_stack((human.idle_age, human.standing_feedback[:, 0]))
+                recording.capture(step, robot, balls, standing)
             if (step+1) % 250 == 0:
                 print(f'{(step+1)*dt:.1f}s: {sum(d.complete for d in duties)}/{len(duties)} reached checkpoints', flush=True)
     elapsed = time.monotonic() - now

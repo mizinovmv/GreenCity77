@@ -181,6 +181,24 @@ class HumanMotionPolicy:
                 lower = frame.astype(int)
                 rate = (frame - lower)[:, None]
                 stand = (1.0 - rate) * curve[lower] + rate * curve[(lower + 1) % len(curve)]
+                if 'standing_support' in self.weights:
+                    support = self.weights['standing_support']
+                    clock_s = t if 'standing_probe' in self.weights else self.idle_age
+                    phase = np.asarray(clock_s / self.dt) % len(support)
+                    index = phase.astype(int)
+                    mix = (phase - index)[..., None]
+                    offsets = (1.0 - mix) * support[index] + mix * support[(index + 1) % len(support)]
+                    names = (
+                        'root_height',
+                        'roll',
+                        'pitch',
+                        'left_knee_crank_joint',
+                        'right_knee_crank_joint',
+                        'left_hip_pitch_joint',
+                        'right_hip_pitch_joint',
+                    )
+                    for channel, name in enumerate(names[: support.shape[1]]):
+                        command[name] = command.get(name, 0.0) + blend * offsets[..., channel]
                 if 'slow_standing' not in self.weights:
                     sampled = sampled + blend[:, None] * (stand - sampled)
             target = sampled[:, :12].copy()
@@ -249,7 +267,11 @@ class HumanMotionPolicy:
         values[mode == 5] *= 0.35
         # The faster courier has less time to transfer weight. Use the fast
         # feedback path alone to preserve alternating spring-loaded stances.
-        values[running] = self.filtered[running] * gain * (0.8 / 0.75)
+        fast = self.filtered[running] * gain * (0.8 / 0.75)
+        if 'settled_running_feedback' in self.weights:
+            settled = self.standing_feedback[running, :1]
+            fast = fast + settled * (values[running] - fast)
+        values[running] = fast
         if self.velocity_model or 'clips' in self.weights:
             desired = (
                 sampled[:, 12:].copy() if 'clips' in self.weights else predict(self.velocity_model, x)

@@ -60,3 +60,57 @@ def test_recording_rejects_a_policy_that_only_controls_the_footballers_walk():
     report['human_motion_mode_steps'] = [[6, 0, 2, 0, 0, 1]]
     with pytest.raises(ValueError, match='every control step'):
         verify_human_control(report, 10)
+
+
+def test_standing_fit_preserves_input_phase_and_bounds_all_actuators():
+    import pytest
+
+    pytest.importorskip('scipy')
+    from green_locomotion.identify_standing_response import BINS, PERIOD, SCALES, command_curve
+
+    gain = np.zeros((len(BINS), 12, len(SCALES)), dtype=complex)
+    gain[:, 8, 3] = 0.8j
+    joint = np.zeros((PERIOD, 12))
+    t = 2 * np.pi * np.arange(PERIOD) / PERIOD
+    joint[:, 8] = np.sin(3 * t)
+    motion = command_curve(gain, joint, 1.0)
+    assert abs(motion[:, 3]).max() <= SCALES[3] + 1e-9
+    np.testing.assert_allclose(np.delete(motion, 3, axis=1), 0, atol=1e-10)
+    tracked = np.fft.rfft(motion[:, 3])[3] * gain[0, 8, 3]
+    np.testing.assert_allclose(np.angle(tracked / np.fft.rfft(joint[:, 8])[3]), 0, atol=1e-10)
+
+
+def test_standing_windows_weight_each_human_equally_and_drop_incomplete_tails():
+    import pytest
+
+    pytest.importorskip('scipy')
+    from green_locomotion.evaluate_standing_windows import distances, recording_windows
+
+    q = np.zeros((279, 12))
+    q[250:] = 1.0
+    stride = np.zeros((279, 2))
+    windows = recording_windows(q, stride, 125)
+    other = recording_windows(q[:125] + 0.3, stride[:125], 125)
+    assert len(windows) == 2
+    np.testing.assert_allclose(
+        distances(windows[0], [windows, other]), [np.degrees(0.15), 0, 0], atol=1e-8
+    )
+
+
+def test_running_control_releases_per_resident_only_in_settled_stance():
+    import pytest
+
+    torch = pytest.importorskip('torch')
+    pytest.importorskip('scipy')
+    from green_locomotion.standing_context import StandingContext
+
+    class ReadCommand(torch.nn.Module):
+        def forward(self, x, commands, feedback):
+            return commands
+
+    commands = torch.tensor([[0.0, 1.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
+    observations = torch.zeros(4, 117)
+    feedback = torch.zeros(4, 65)
+    feedback[:, 52] = torch.tensor([0.0, 1.0, 0.5, 1.0])
+    out = StandingContext(ReadCommand(), 1.0)(observations, commands, feedback)
+    torch.testing.assert_close(out, torch.tensor([[0.0, 1.0], [1.0, 0.0], [0.0, 0.5], [0.0, 0.0]]))

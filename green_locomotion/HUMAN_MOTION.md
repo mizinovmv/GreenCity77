@@ -103,3 +103,24 @@ python -m green_locomotion.identify_strike_response fit --actor "$INITIAL" --ref
 ```
 
 Apply the standing fit to the resulting actor and validate the whole fleet. The city’s footballer begins at the same distance on different city seeds. Additional soccer trials with changed starting distances test whether contact timing transfers. To compare a new policy and an older policy using ball timing, give the pooled evaluator a reference directory containing the same non-soccer references as the original and the kick files produced by `soccer_contact`.
+
+## Learning weight shifts after arrival
+
+Seven matched physics trials measure how pelvic height, roll, pitch, and each hip and knee affect the standing body. Each trial excites a single input at eight frequencies. A baseline from the same seed supplies the unperturbed motion. The fitter uses the observed response across settled residents to track a supported weight shift in the human training capture. The arm fit uses a separate supported standing interval. The running command fades as each robot settles. The complete controller travels in one checkpoint.
+
+Generate one probe per channel, then run the same neighborhood rollout for the original checkpoint and for each probe. Retain the fleet results and 50 Hz poses in directories named here as `baseline` and `probe0` through `probe6`.
+
+```sh
+for channel in 0 1 2 3 4 5 6; do
+  python -m green_locomotion.identify_standing_response probe --actor "$MOTOR" \
+    --channel "$channel" --output "probe$channel.pt"
+done
+python -m green_locomotion.identify_standing_response fit --actor "$MOTOR" \
+  --baseline baseline --probes probe{0,1,2,3,4,5,6} --capture data/140_06.c3d \
+  --amplitude 1.6 --output weight-shift.pt
+python -m green_locomotion.standing_context --actor weight-shift.pt \
+  --arms data/82_08.c3d --arm-gain 1.5 --release 1.0 --output standing.pt
+python -m green_locomotion.evaluate_standing_windows "$TAKE" "$REFERENCES"/verification-rest-*.npz
+```
+
+The duration-matched comparison scores the last 125 physical samples before the final timestamp against all complete, nonoverlapping 125-sample windows from each comparison recording. Each recording receives equal weight regardless of duration. Human comparison windows are scored against the other recording. The original pooled comparison uses each complete human take. Report both results. With two reference recordings, the empirical limits describe this sample of standing motion.
