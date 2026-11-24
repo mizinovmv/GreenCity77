@@ -154,7 +154,44 @@ def quay(asset):
         asset.box(path+'/Collision',(x,y,.27),(2.35,.63,.54))
 
 
-def write_district(path, coast=None):
+def stage_waterfront_coast(path, source):
+    """Stage the portable cycle garden on the market side for race day."""
+    from pxr import Usd
+
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.SetStageMetersPerUnit(stage, 1.)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    root = stage.DefinePrim('/Asset', 'Xform')
+    stage.SetDefaultPrim(root)
+    root.GetReferences().AddReference(str(source))
+    garden = stage.GetPrimAtPath('/Asset/CycleGarden_1')
+    if garden:
+        position = garden.GetAttribute('xformOp:translate')
+        x, _, z = position.Get()
+        position.Set((x, -6.6, z))
+    stage.GetRootLayer().Save()
+    return path
+
+
+def course_marks(asset, course):
+    paint = Details()
+    for assignment in course:
+        route = assignment.route
+        for station in route.checkpoints:
+            x, y = route.point(station)
+            for side in (-1, 1):
+                paint.box((x, y + side * .48, .007), (.07, .42, .004), 'road_ivory')
+                paint.box((x - .19, y + side * .66, .007), (.44, .065, .004), 'jetty_inlay')
+    paint.write(asset, '/Asset/WaterfrontCourse/Stations')
+    board = '/Asset/WaterfrontCourse/RaceBoard'
+    for x in (-17.8, -15.2):
+        asset.cylinder(board + ('/West' if x < -17. else '/East'), (x, 10.86, .8), .042, 1.6, 'marine_frame')
+    asset.box(board + '/Back', (-16.5, 10.86, 1.58), (2.9, .09, .78), 'marine_frame')
+    lettered_panel(asset, board + '/Race77', 'Вечерний забег 77', (-16.5, 10.80, 1.58),
+                   (2.82, .70), reverse=True, style='enamel')
+
+
+def write_district(path, coast=None, *, course=()):
     length, width = X_MAX-X_MIN, Y_MAX-Y_MIN
     asset = Asset(path, (length, width, .24), 'coastal street', 0.)
     PALETTE.update({
@@ -182,6 +219,8 @@ def write_district(path, coast=None):
     waterfront_dressing(asset)
     street_traffic(asset)
     football_court(asset)
+    if course:
+        course_marks(asset, course)
     if coast:
         write_green_city_77_skies(asset, coast)
     return asset.save()

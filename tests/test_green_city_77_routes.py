@@ -7,7 +7,7 @@ import pytest
 
 from green_city import green_city_77_routes
 from green_city.green_city_77_routes import (
-    CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, district_routes,
+    CORRIDOR_M, Duty, GOAL_M, X_MAX, X_MIN, Y_MAX, Y_MIN, assign, assign_waterfront, district_routes,
 )
 
 
@@ -15,6 +15,53 @@ def test_seed_selects_fleet_size_when_count_is_omitted():
     assert assign(17) == assign(17)
     assert len(assign(17)) == 20
     assert len(assign(43)) == 12
+
+
+def test_waterfront_runners_walk_first_and_brake_at_each_assigned_station():
+    fleet = assign_waterfront(17, 20)
+    assert fleet == assign_waterfront(17, 20)
+    assert min(dist(a.start_xy, b.start_xy) for a, b in combinations(fleet, 2)) > 1.5
+    for assignment in fleet:
+        duty = Duty(assignment)
+        route = assignment.route
+        assert X_MIN < route.start[0] < route.point(route.checkpoints[-1])[0] < X_MAX
+        assert 0. < duty.command(3., route.start, 0.)[0] < 1.
+        for step in range(round(route.checkpoints[0] / .02) + 1):
+            progress = step * .02
+            sample(duty, 3. + progress * 2, progress, speed=.5)
+        assert duty.command(16., route.point(route.checkpoints[0]), 0.) == (0., 0.)
+        for step in range(25):
+            sample(duty, 16. + step * .02, route.checkpoints[0])
+        assert len(duty.reached) == 1 and not duty.complete
+        assert duty.command(18., route.point(route.checkpoints[0]), 0.)[0] > 2.
+        assert not duty.ready_to_run(duty.reached[0] + .5)
+        assert duty.ready_to_run(duty.reached[0] + 1.)
+        assert duty.command(35., route.point(route.checkpoints[-1]), 0.) == (0., 0.)
+
+
+def test_finish_hold_is_lost_if_the_runner_moves_or_loses_support():
+    duty = Duty(assign_waterfront(43, 12)[0])
+    t = duty.assignment.depart_at
+    for gate in duty.assignment.route.checkpoints:
+        progress = duty.assignment.route.coordinates(duty.previous)[0]
+        while progress < gate:
+            progress = min(progress + .02, gate)
+            t += .02
+            sample(duty, t, progress, speed=1.)
+        for _ in range(50):
+            t += .02
+            sample(duty, t, gate)
+    assert duty.report()['success']
+    duty.observe(t + .02, .02, duty.previous, -1., .9, (400., 0.), 0., hold_support=False)
+    assert duty.report()['reason'] == 'finish_unsettled'
+    for speed, force in ((.3, 400.), (0., 0.)):
+        sample(duty, t + .02, gate, speed=speed, foot=force)
+        assert duty.report()['reason'] == 'finish_unsettled'
+        t += .02
+        for _ in range(50):
+            t += .02
+            sample(duty, t, gate)
+        assert duty.report()['success']
 
 
 @pytest.mark.parametrize('count', range(12, 21))

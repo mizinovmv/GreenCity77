@@ -4,8 +4,11 @@ from .old_wbc import GreenWBC, load_frozen, NATIVE_JOINT_MAP
 
 
 class NativeGreenWBC:
-    def __init__(self, env, freeze):
-        config, inference, self.provenance = load_frozen(freeze)
+    def __init__(self, env, freeze, *, controller_config=None):
+        if controller_config is None:
+            config, inference, self.provenance = load_frozen(freeze)
+        else:
+            config, inference, self.provenance = controller_config, None, None
         robot = env.scene['robot']
         self.controller = GreenWBC(config, inference, env.num_envs)
         if env.step_dt != self.controller.period:

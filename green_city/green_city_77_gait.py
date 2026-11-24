@@ -93,15 +93,23 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
     count = sum(gait.steps)
     swing = [event['landing_s'] - event['lift_s'] for event in gait.step_events]
     clearance = [event['clearance_m'] for event in gait.step_events]
+    lifts = [[event['clearance_m'] for event in gait.step_events if event['foot'] == side]
+             for side in range(2)]
     old, new = feet_xyz[start:end-1, :, :2], feet_xyz[start+1:end, :, :2]
     planted = support[:-1] & support[1:]
-    slip = np.linalg.norm(new - old, axis=-1)[planted] / dt
+    ankle_speed = np.linalg.norm(new - old, axis=-1) / dt
+    slip = ankle_speed[planted]
+    foot_slip = [round(float(np.median(ankle_speed[mask, i])), 3) if mask.any() else None
+                 for i, mask in enumerate(planted.T)]
     elapsed_s = (end - start) * dt
     shoulders = shoulder_pitch[start:end]
     shoulder_difference = shoulders[:, 0] - shoulders[:, 1]
     stride_lead = lead[start:end]
     reciprocal = (float(np.corrcoef(shoulder_difference, stride_lead)[0, 1])
                   if min(shoulder_difference.std(), stride_lead.std()) > 1e-6 else None)
+    arm_phase = [round(float(np.corrcoef(pitch, direction * stride_lead)[0, 1]), 3)
+                 if min(pitch.std(), stride_lead.std()) > 1e-6 else None
+                 for pitch, direction in zip(shoulders.T, (1., -1.))]
     # Contact history covers every physics substep. A jog can have only one
     # airborne control frame, so count continuous gaps at the physics rate.
     subsamples = (~support.any(axis=1))[:, None] if flight_samples is None else flight_samples[start:end]
@@ -147,10 +155,34 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
         'no_support_fraction': round(float(flight.mean()), 3),
         'median_swing_s': round(float(np.median(swing)), 3) if swing else None,
         'median_ankle_lift_m': round(float(np.median(clearance)), 3) if clearance else None,
+        'median_ankle_lift_m_left_right': [round(float(np.median(v)), 3) if v else None for v in lifts],
         'shoulder_pitch_range_rad_left_right': np.round(swing_range, 3).tolist(),
         'reciprocal_arm_swing_correlation': round(reciprocal, 3) if reciprocal is not None else None,
         'median_supported_ankle_speed_m_s': round(float(np.median(slip)), 3) if len(slip) else None,
+        'arm_stride_correlation_left_right': arm_phase,
+        'supported_ankle_speed_m_s_left_right': foot_slip,
     }
+
+
+def verified_walk(report):
+    """Production criteria for reciprocal walking, evaluated independently per Green."""
+    if not report.get('measured'):
+        return False
+    slip = report.get('supported_ankle_speed_m_s_left_right', ())
+    phase = report.get('arm_stride_correlation_left_right', ())
+    lifts = report.get('median_ankle_lift_m_left_right', ())
+    if len(slip) != 2 or len(phase) != 2 or len(lifts) != 2:
+        return False
+    cadence = report['cadence_steps_per_min']
+    reference = report['human_reference_steps_per_min']
+    return (min(report['landings_left_right']) >= 2
+            and (report['alternation_fraction'] or 0.) >= .80
+            and .70 * reference <= cadence <= 1.40 * reference
+            and report['no_support_fraction'] <= .05
+            and all(v is not None and v >= .025 for v in lifts)
+            and all(v is not None and v <= .08 for v in slip)
+            and all(v is not None and v >= .65 for v in phase)
+            and min(report['shoulder_pitch_range_rad_left_right']) >= .15)
 
 
 class FleetGait:
@@ -180,14 +212,19 @@ class FleetGait:
         if dynamics is not None:
             self.dynamics[step] = dynamics
 
-    def reports(self):
+    def reports(self, *, walk_until=None):
         rows = []
         for i, assignment in enumerate(self.assignments):
             pose = self.pose[:, i]
             progress = [assignment.route.coordinates(xy)[0] for xy in pose[:, :2]]
-            rows.append(summarize_walk(self.dt, self.command[:, i], self.speed[:, i],
+            command = self.command[:, i]
+            if walk_until is not None:
+                command = command.copy()
+                command[walk_until:] = 0.
+            rows.append(summarize_walk(self.dt, command, self.speed[:, i],
                                        self.contact[:, i], self.feet_xyz[:, i], progress,
                                        pose[:, 2], pose[:, 3], self.shoulders[:, i],
                                        ankle_lead(self.feet_xyz[:, i, :, :2], assignment.route.heading),
-                                       running=assignment.running, flight_samples=self.flight[:, i], dynamics=self.dynamics[:, i]))
+                                       running=assignment.running and walk_until is None,
+                                       flight_samples=self.flight[:, i], dynamics=self.dynamics[:, i]))
         return rows

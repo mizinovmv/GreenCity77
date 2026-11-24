@@ -119,6 +119,24 @@ def assign(seed, count=None, *, phase_gait=False, runners=0, spring_run=False):
     return assignments
 
 
+def assign_waterfront(seed, count=None):
+    """Stage a walk and a distance run in the three clear lanes along the quay."""
+    rng = Random(seed)
+    low, high = FLEET_RANGE
+    size = rng.randint(low, high) if count is None else count
+    if not low <= size <= high:
+        raise ValueError(f'Robot count must be between {low} and {high}')
+    entries = []
+    for index in range(size):
+        rank, lane = divmod(index, 3)
+        x = -32. - 4.6 * rank + rng.uniform(-.18, .18)
+        y = (5.95, 7.65, 9.35)[lane]
+        route = Route(f'waterfront_{rank}_{lane}', 'waterfront_run', (x, y), 0., (6., 33.))
+        entries.append(Assignment(route, 2. + .07 * rank + rng.uniform(0., .22),
+                                  SPRING_RUN_SPEED, 0., running=True))
+    return entries
+
+
 @dataclass
 class Duty:
     assignment: Assignment
@@ -138,6 +156,11 @@ class Duty:
     def complete(self):
         return len(self.reached) == len(self.assignment.route.checkpoints)
 
+    def ready_to_run(self, t):
+        route = self.assignment.route
+        return (not self.failure and bool(self.reached) and t >= self.reached[0] + 1.
+                and dist(self.previous, route.point(route.checkpoints[0])) <= GOAL_M)
+
     def command(self, t, xy, yaw):
         task = self.assignment
         if self.failure or self.complete or t < task.depart_at:
@@ -149,10 +172,11 @@ class Duty:
         desired_yaw = task.route.heading - atan2(lateral, 1.5)
         error = (desired_yaw - yaw + pi) % (2*pi) - pi
         approach = remaining * .63
-        if task.running and remaining > GOAL_M:
+        warmup = task.route.duty == 'waterfront_run' and not self.reached
+        if task.running and not warmup and remaining > GOAL_M:
             # Brake before the checkpoint, with a slow final approach and stand.
             approach = max(approach, (2. * 1.15 * max(remaining - .85, 0.)) ** .5)
-        speed = max(.28, min(task.speed, approach)) * max(.28, cos(error))
+        speed = max(.28, min(.77 if warmup else task.speed, approach)) * max(.28, cos(error))
         return speed, max(-.45, min(.45, 1.8*error))
 
     def lateral_command(self, t, xy, velocity, yaw):
@@ -165,10 +189,14 @@ class Duty:
         lateral_speed = velocity[1] * cos(heading) - velocity[0] * sin(heading)
         # Ignore ordinary side-to-side sway around the lane center.
         error = lateral - max(-.08, min(.08, lateral))
+        if task.route.duty == 'waterfront_run':
+            # Counter the lateral impulse of the first loaded running step.
+            correction = -1.7 * error - .72 * lateral_speed
+            return max(-.42, min(.42, correction)) * cos(yaw - heading)
         correction = -1.15 * error - .38 * lateral_speed
         return max(-.22, min(.22, correction)) * cos(yaw - heading)
 
-    def observe(self, t, dt, xy, gravity_z, height, feet_n, speed):
+    def observe(self, t, dt, xy, gravity_z, height, feet_n, speed, *, hold_support=None):
         if self.failure:
             return
         route = self.assignment.route
@@ -188,22 +216,30 @@ class Duty:
             self.failure = 'left_route'
             return
         supported = bool(max(feet_n) > CONTACT_N)
+        if hold_support is None:
+            hold_support = supported
         self.controls += 1
         self.support_controls += supported
         self.valid_support_controls += (supported or (self.assignment.running and speed >= 1.10))
         if route.duty == 'crosswalk' and t < route.opens_at and progress >= 3.35 - ROAD_HALF_WIDTH:
             self.failure = 'entered_on_red'
             return
-        if self.complete or t < self.assignment.depart_at:
+        if self.complete:
+            if route.duty == 'waterfront_run':
+                still = hypot(route.checkpoints[-1] - progress, lateral) <= GOAL_M and hold_support and speed <= .18
+                self.held_s = self.held_s + dt if still else 0.
+            return
+        if t < self.assignment.depart_at:
             return
         remaining = route.checkpoints[len(self.reached)] - progress
         if remaining < -GOAL_M:
             self.failure = 'missed_checkpoint'
             return
-        self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and supported and speed <= .18 else 0.
+        self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and hold_support and speed <= .18 else 0.
         if self.held_s + 1e-9 >= HOLD_S:
             self.reached.append(round(t, 3))
-            self.held_s = 0.
+            if not (route.duty == 'waterfront_run' and self.complete):
+                self.held_s = 0.
 
     def report(self):
         fraction = self.support_controls / max(1, self.controls)
@@ -211,6 +247,8 @@ class Duty:
         if reason is None:
             if not self.complete:
                 reason = 'timeout'
+            elif self.assignment.route.duty == 'waterfront_run' and self.held_s + 1e-9 < 1.:
+                reason = 'finish_unsettled'
             else:
                 reason = 'success' if self.valid_support_controls >= .95 * self.controls else 'insufficient_support'
         return dict(route=self.assignment.route.name, duty=self.assignment.route.duty,

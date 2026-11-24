@@ -25,7 +25,7 @@ class GreenWBCCfg(StandingCfg):
         self.terminations.fall.func = observe
 
 
-def make_env(cfg, *, shared_world=False):
+def make_env(cfg, *, shared_world=False, controller_config=None):
     from isaaclab.envs import ManagerBasedRLEnv
     load_handoff()
     from green_arena.embodiment import GreenChallengeEmbodiment
@@ -33,8 +33,9 @@ def make_env(cfg, *, shared_world=False):
         raise ValueError('Shared-world Green robots require inter-robot collisions')
     if not shared_world and cfg.scene.num_envs not in (1, 2, 100, 512, 1024, 2048):
         raise ValueError('WBC supports 1, 2, 100, 512, 1024 or 2048 environments')
-    config, infer, _ = load_frozen(os.environ['GREEN_WBC_FREEZE'])
-    controller = GreenWBC(config, infer, cfg.scene.num_envs)
+    if controller_config is None:
+        controller_config, _, _ = load_frozen(os.environ['GREEN_WBC_FREEZE'])
+    controller = GreenWBC(controller_config, None, cfg.scene.num_envs)
     embodiment = GreenChallengeEmbodiment()
     robot = cfg.scene.robot = embodiment.scene_config.robot
     robot.init_state.pos = (0., 0., .905)
@@ -43,7 +44,7 @@ def make_env(cfg, *, shared_world=False):
         props.solver_position_iteration_count, props.solver_velocity_iteration_count = cfg.green_solver_iterations
     leaders = embodiment.action_config.joints.joint_names
     source = embodiment.source
-    profiles = {name: parameters(next((p for p, n in NATIVE_JOINT_MAP.items() if n == name), name), config)
+    profiles = {name: parameters(next((p for p, n in NATIVE_JOINT_MAP.items() if n == name), name), controller_config)
                 for name in leaders}
     fields = next(iter(profiles.values())).keys()
     leader_drive = GreenFrictionPDCfg(joint_names_expr=leaders,

@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from green_city.green_city_77_gait import ArmSwing, summarize_walk
+from green_city.green_city_77_gait import ArmSwing, summarize_walk, verified_walk
 
 
 def walk_samples():
@@ -40,6 +40,20 @@ def test_contact_without_swing_does_not_count_as_a_step():
     assert report['landings_left_right'] == [0, 0]
     assert report['alternation_fraction'] is None
     assert report['double_support_fraction'] == 1.
+    assert not verified_walk(report)
+
+
+def test_walk_needs_reciprocal_arms_and_planted_feet_in_the_same_window():
+    samples = walk_samples()
+    assert verified_walk(summarize_walk(*samples))
+    report = summarize_walk(*samples[:-2], -samples[-2], samples[-1])
+    assert not verified_walk(report)
+    lead = samples[-1]
+    same_direction = np.stack((.32 * lead, .16 * lead), axis=1)
+    assert not verified_walk(summarize_walk(*samples[:-2], same_direction, lead))
+    dt, _, _, _, feet, *_ = samples
+    feet[:, 1, 0] += .2 * np.arange(len(feet)) * dt
+    assert not verified_walk(summarize_walk(*samples))
 
 
 def test_standing_and_failed_samples_do_not_supplant_the_walk():
@@ -49,6 +63,16 @@ def test_standing_and_failed_samples_do_not_supplant_the_walk():
     report = summarize_walk(dt, command, speed, contact, feet, *pose)
     assert report['measured']
     assert report['window_s'][0] > 80 * dt
+
+
+@pytest.mark.parametrize('side', (0, 1))
+def test_both_ankles_must_clear_the_ground(side):
+    samples = walk_samples()
+    feet = samples[4]
+    feet[:, side, 2] = .06 + (feet[:, side, 2] - .06) / 3.
+    report = summarize_walk(*samples)
+    assert report['median_ankle_lift_m_left_right'][side] == pytest.approx(.02, abs=.001)
+    assert not verified_walk(report)
 
 
 def test_arm_reference_follows_each_robots_own_stride_and_relaxes_at_a_stop():
