@@ -259,6 +259,9 @@ def read_reel(reel):
     if sha256(data).hexdigest() != metadata['fleet_result_sha256']:
         raise ValueError('The measured fleet report does not match this reel')
     report = json.loads(data)
+    metadata['layout'] = report.get('layout')
+    if metadata['layout'] == 'neighborhood' and any(name not in shots for name, _, _ in NEIGHBORHOOD_CUT):
+        raise ValueError('The neighborhood edit requires all eight resident shots')
     identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
                 'run_checkpoint_sha256', 'observations_sha256')
     if (any(report.get(key) != metadata.get(key) for key in identity)
@@ -281,7 +284,7 @@ def finish(reel, output, waterfront=None):
             raise ValueError('The two takes must use the same fleet seed, size, walking actor and running actor')
         by_name.update(course)
         cuts = WATERFRONT_CUT
-    elif '18-harbor-signal' in by_name:
+    elif '01-district' in by_name and by_name['01-district'][2]['layout'] == 'neighborhood':
         cuts = NEIGHBORHOOD_CUT
     elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT

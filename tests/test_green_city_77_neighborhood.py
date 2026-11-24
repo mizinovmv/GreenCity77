@@ -31,16 +31,24 @@ def test_transient_cluster_counts_for_every_resident():
 
 def test_harbor_signal_requires_two_observed_pulses_and_stable_support():
     names = HarborSignal.joints
-    signal = HarborSignal(0, SimpleNamespace(commands=np.zeros((1, 3)), command_names=list(names)),
-                         SimpleNamespace(joint_names=list(names)))
+    robot = SimpleNamespace(joint_names=list(names), body_names=['right_hand_base_link', 'right_shoulder_pitch_link'])
+    signal = HarborSignal(0, SimpleNamespace(commands=np.zeros((1, len(names))), command_names=list(names)), robot, .02)
     signal.start = 1.
     for t in np.arange(0., 4.2, .02):
         command = {}
         signal.apply(command, SimpleNamespace(complete=True), t + 1.)
-        signal.samples.append((t, *(command[name][0] for name in names), True))
+        signal.samples.append((t, *(command[name][0] for name in names[:3]), .12, True))
     assert signal.report()['success']
     samples = signal.samples
-    signal.samples = [(t, arm, elbow if t < 1.90 else -.4, neck, quiet) for t, arm, elbow, neck, quiet in samples]
+    release = [row[2] for row in samples if row[0] >= 3.36]
+    assert np.all(np.diff(release) >= -1e-8)
+    signal.samples = [(t, arm, elbow if t < 2.08 else -.4, neck, height, quiet) for t, arm, elbow, neck, height, quiet in samples]
     assert signal.report()['elbow_pulses'] == 1 and not signal.report()['success']
     signal.samples = [(*row[:-1], False) for row in samples]
     assert not signal.report()['success']
+    signal.samples = samples[:-20]
+    assert not signal.report()['success']
+    signal.samples = [(*row[:4], -.10, row[-1]) for row in samples]
+    assert not signal.report()['success']
+    signal.samples = [(t, arm, -.20 * t, neck, height, quiet) for t, arm, elbow, neck, height, quiet in samples]
+    assert signal.report()['elbow_pulses'] == 0

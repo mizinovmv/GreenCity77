@@ -278,3 +278,28 @@ def test_third_person_camera_follows_behind_the_full_body(take_directory):
             assert np.dot(eye[:2] - root, direction) < -3. and np.dot(aim[:2] - root, direction) > 1.
     for cut in (CUT, DIALOGUE_CUT, TRAFFIC_CUT, WATERFRONT_CUT):
         assert sum(length for _, _, length in cut) == 40. and all(name != '08-head' for name, _, _ in cut)
+
+
+def test_resident_pair_rejects_a_mixed_city_take(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report['layout'] = 'resident_pair'
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match='named resident pair'):
+        RecordedTake(take_directory)
+
+
+def test_neighborhood_editor_requires_all_native_errands(take_directory):
+    from scripts.finish_green_city_77_trailer import read_reel
+
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report['layout'] = 'neighborhood'
+    path.write_text(json.dumps(report))
+    video = take_directory / 'green_city_77_.mp4'
+    video.write_bytes(b'partial reel')
+    meta = dict(fps=30, resolution=[2560, 1440], robots=6, successful=6, run=str(take_directory),
+                shots=[{'shot': '01-district'}], video_sha256=file_sha256(video), fleet_result_sha256=file_sha256(path))
+    (take_directory / 'cinematic.json').write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match='all eight resident shots'):
+        read_reel(take_directory)

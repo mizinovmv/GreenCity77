@@ -49,13 +49,15 @@ class HarborSignal:
     """A stationary attendant raises an arm and signals twice toward the water."""
 
     duration = 4.20
-    joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint')
+    joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint', 'right_shoulder_roll_joint')
 
-    def __init__(self, index, controller, robot):
+    def __init__(self, index, controller, robot, dt):
         self.index = index
+        self.dt = dt
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
                         for name in self.joints}
-        self.indices = [robot.joint_names.index(name) for name in self.joints]
+        self.indices = [robot.joint_names.index(name) for name in self.joints[:3]]
+        self.hand, self.shoulder = [robot.body_names.index(n) for n in ('right_hand_base_link', 'right_shoulder_pitch_link')]
         self.start = None
         self.samples = []
 
@@ -65,9 +67,11 @@ class HarborSignal:
         if self.start is None or not 0. <= t - self.start <= self.duration:
             return
         age = t - self.start
-        envelope = min(1., age / .48, (self.duration - age) / .54)
-        beat = .5 - .5 * cos(2 * pi * (age - .62) / 1.28)
-        for joint, offset in zip(self.joints, (-.64, -.27 - .58 * beat, .42)):
+        ramp = min(1., age / .82, (self.duration - age) / .72)
+        envelope = ramp * ramp * (3. - 2. * ramp)
+        phase = min(2., max(0., (age - .80) / 1.28))
+        beat = .5 - .5 * cos(2 * pi * phase)
+        for joint, offset in zip(self.joints, (-1.48, -.91 - .60 * beat, .38, -.30)):
             values = command.get(joint, self.neutral[joint]).copy()
             values[self.index] = self.neutral[joint][self.index] + offset * envelope
             command[joint] = values
@@ -75,16 +79,25 @@ class HarborSignal:
     def observe(self, t, robot, speeds, force):
         if self.start is not None and 0. <= t - self.start < self.duration:
             angles = robot.data.joint_pos.torch[self.index, self.indices].cpu().numpy()
-            self.samples.append((t - self.start, *angles, speeds[self.index] <= .20 and max(force[self.index]) > 5.))
+            body_z = robot.data.body_link_pos_w.torch[self.index, [self.hand, self.shoulder], 2].cpu().numpy()
+            self.samples.append((t - self.start, *angles, body_z[0] - body_z[1],
+                                 speeds[self.index] <= .20 and max(force[self.index]) > 5.))
 
     def report(self):
-        samples = np.asarray(self.samples).reshape(-1, 5)
+        samples = np.asarray(self.samples).reshape(-1, 6)
         span = np.ptp(samples[:, 1:4], axis=0) if len(samples) else np.zeros(3)
-        quiet = float(samples[:, 4].mean()) if len(samples) else 0.
+        quiet = float(samples[:, 5].mean()) if len(samples) else 0.
+        raised_s = float(np.count_nonzero(samples[:, 4] > 0.)) * self.dt
+        complete = (len(samples) > 1 and samples[0, 0] <= self.dt + 1e-8
+                    and samples[-1, 0] + self.dt >= self.duration - 1e-8
+                    and np.allclose(np.diff(samples[:, 0]), self.dt, atol=1e-8))
         pulses = 0
-        for start in (.62, 1.90):
-            elbow = samples[(samples[:, 0] >= start) & (samples[:, 0] < start + 1.28), 2]
-            pulses += bool(len(elbow) >= 50 and np.ptp(elbow) >= .20)
-        return dict(start_s=self.start, duration_s=self.duration, elbow_pulses=pulses,
+        for start in (.80, 2.08):
+            phase = samples[:, 0] - start
+            early, middle, late = [samples[(phase >= a) & (phase < b), 2]
+                                   for a, b in ((0., .28), (.48, .92), (1.08, 1.28))]
+            if min(len(early), len(middle), len(late)):
+                pulses += bool(min(np.median(early), np.median(late)) - np.median(middle) >= .12)
+        return dict(start_s=self.start, duration_s=self.duration, elbow_pulses=pulses, hand_above_shoulder_s=round(raised_s, 3),
                     shoulder_elbow_neck_range_rad=np.round(span, 3).tolist(), supported_still_fraction=round(quiet, 3),
-                    success=bool(pulses == 2 and min(span) >= .18 and quiet >= .80))
+                    success=bool(complete and pulses == 2 and min(span) >= .18 and quiet >= .80 and raised_s >= .40))

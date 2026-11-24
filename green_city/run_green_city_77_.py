@@ -101,7 +101,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     if neighborhood and conversation_pair:
         from .green_city_77_neighborhood import HarborSignal
         attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
-        signal = HarborSignal(attendant, policy.controller, robot)
+        signal = HarborSignal(attendant, policy.controller, robot, env.step_dt)
     checkpoint_metadata = {}
     phased = np.array([a.route.duty != 'football' for a in assignments]) if phase_checkpoint else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
@@ -272,6 +272,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             row['peak_residents_within_4m'] = int(count)
             if count > 2:
                 row.update(success=False, reason='crowded_residents')
+            elif waterfront and minimum_gap < 20.:
+                row.update(success=False, reason='paired_routes_converged')
         if signal:
             row = rows[signal.index]
             row['harbor_signal'] = signal.report()

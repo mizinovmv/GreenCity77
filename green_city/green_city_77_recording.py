@@ -56,13 +56,20 @@ class RecordedTake:
         if not self.report.get('checkpoint_sha256'):
             raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
         dialogue = self.report.get('conversation')
-        if self.report.get('layout') == 'neighborhood':
+        layout = self.report.get('layout')
+        if layout in ('neighborhood', 'resident_pair'):
             from .green_city_77_neighborhood import RESIDENTS
             by_route = {mission['route']: mission for mission in missions}
+        if layout == 'neighborhood':
             if (robots != len(RESIDENTS) or set(by_route) != set(RESIDENTS) or dialogue is None
                     or not by_route['quay_2_0'].get('harbor_signal', {}).get('success')
                     or not all(1 <= m.get('peak_residents_within_4m', 0) <= 2 for m in missions)):
                 raise ValueError('The neighborhood needs six dispersed residents and the measured harbor signal')
+        if layout == 'resident_pair':
+            pairs = [set(RESIDENTS[i:i+2]) for i in range(0, len(RESIDENTS), 2)]
+            if (robots != 2 or set(by_route) not in pairs or self.report.get('minimum_robot_spacing_m', 0.) < 20.
+                    or any(m['duty'] != 'waterfront_run' for m in missions)):
+                raise ValueError('The gait take needs one named resident pair on separate waterfront routes')
         if dialogue is not None and not (dialogue['success'] and len(dialogue['turns']) == 2
                                          and all(turn['success'] for turn in dialogue['turns'])):
             raise ValueError('The cinematic needs both verified conversation turns')
