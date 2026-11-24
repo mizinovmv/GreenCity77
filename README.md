@@ -1,6 +1,1 @@
-<h1 align="center">green_city_77</h1>
-<p align="center"><strong>Порт Лазурный от заката до сумерек</strong></p>
-
-[![Смотреть трейлер. Вид из-за плеча Green во время одиночной пробежки по набережной Порта Лазурного](assets/green_city_77-trailer-cover.jpg)](https://www.youtube.com/watch?v=k-H0x0IoM7k)
-
-Модель Green используется с указанием авторства Sber Robotics Center по [лицензии MIT](https://github.com/greenvla/GreenSim/blob/8daa5cb5f8632a8a4e7a07553028cc580542c465/LICENSE). Все упоминаемые товарные знаки, логотипы и фирменные наименования (включая «Грин», «Сбер», «Сбербанк» и производные) принадлежат ПАО Сбербанк. Проект является полностью независимым, не спонсируется, не поддерживается и не одобряется правообладателем.
+![Green City 77 YouTube poster](assets/youtube_poster_concept%202.png)
