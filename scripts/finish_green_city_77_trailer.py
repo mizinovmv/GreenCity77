@@ -249,17 +249,16 @@ def read_reel(reel):
             or digest(video) != metadata['video_sha256']):
         raise ValueError('Expected a verified 1440p30 fleet reel matching its capture hash')
     shots = {row['shot']: (video, row, metadata) for row in metadata['shots']}
-    if '09-dialogue' in shots or '12-muster' in shots:
-        source = Path(metadata['run']) / 'fleet-result.json'
-        data = source.read_bytes()
-        if sha256(data).hexdigest() != metadata['fleet_result_sha256']:
-            raise ValueError('The measured fleet report does not match this reel')
-        report = json.loads(data)
-        identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
-                    'run_checkpoint_sha256', 'observations_sha256')
-        if (any(report.get(key) != metadata.get(key) for key in identity)
-                or ('09-dialogue' in shots and not report['conversation']['success'])):
-            raise ValueError('The cut requires successful assignments and the captured observations')
+    source = Path(metadata['run']) / 'fleet-result.json'
+    data = source.read_bytes()
+    if sha256(data).hexdigest() != metadata['fleet_result_sha256']:
+        raise ValueError('The measured fleet report does not match this reel')
+    report = json.loads(data)
+    identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
+                'run_checkpoint_sha256', 'observations_sha256')
+    if (any(report.get(key) != metadata.get(key) for key in identity)
+            or ('09-dialogue' in shots and not report['conversation']['success'])):
+        raise ValueError('The cut requires successful assignments and the captured observations')
     return shots
 
 
@@ -336,7 +335,7 @@ def finish(reel, output, waterfront=None):
         cover_time = cover_shot['still_reel_s']
         create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
         manifest = dict(title='green_city_77', fps=FPS, resolution=RESOLUTION, seconds=LENGTH,
-                        audio='original instrumental score', pcm_sha256=digest(directory / 'score.wav'),
+                        audio='original instrumental score', score_wav_sha256=digest(directory / 'score.wav'),
                         video_sha256=digest(output / 'green_city_77.mp4'), shots=edit,
                         cover=dict(shot=cover_shot['shot'], source_time_s=cover_shot['still_source_s']))
         (output / 'trailer.json').write_text(json.dumps(manifest, indent=2) + '\n')

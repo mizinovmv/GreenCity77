@@ -88,31 +88,38 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
     if missions[0]['duty'] == 'waterfront_run':
         # Face the front rank at street level. Keep the lens clear of the
         # parked vehicles on the road side and the kiosks on the water side.
-        leader = min(range(len(missions)), key=lambda i: (
+        front = sorted(range(len(missions)), key=lambda i: (
             missions[i]['start_xy'][1], -missions[i]['start_xy'][0]))
-        row = missions[leader]
 
         def steady_shot(gait, seconds):
-            first, last = row[gait]['window_s']
-            length = min(round(seconds * FPS), floor(last * FPS) - ceil(first * FPS)) / FPS
-            return window((first + last) / 2., length / 2., length), length
+            candidates = []
+            for i in front:
+                first, last = missions[i][gait]['window_s']
+                low, high = ceil(first * FPS), floor(last * FPS)
+                frames = min(round(seconds * FPS), high - low + 1)
+                start = min(max(round((first + last) * FPS / 2 - frames / 2), low), high - frames + 1)
+                candidates.append((frames, i, start))
+            frames, i, start = max(candidates, key=lambda candidate: candidate[0])
+            return i, start / FPS, frames / FPS
 
-        walk_start, walk_length = steady_shot('walking', 4.)
-        run_start, run_length = steady_shot('running', 6.)
-        finish_start = window(row['reached_at_s'][-1], 2.8, 4.)
-        wx, wy = take.smoothed_xy(walk_start, leader)
-        rx, ry = take.smoothed_xy(run_start, leader)
-        fx, fy = take.smoothed_xy(finish_start, leader)
+        walker, walk_start, walk_length = steady_shot('walking', 4.)
+        runner, run_start, run_length = steady_shot('running', 6.)
+        finish = missions[runner]
+        settled = max(finish['reached_at_s'][-1], take.last_s - finish['final_supported_hold_s'])
+        finish_start = window(settled, 2.8, 4.)
+        wx, wy = take.smoothed_xy(walk_start, walker)
+        rx, ry = take.smoothed_xy(run_start, runner)
+        fx, fy = take.smoothed_xy(finish_start, runner)
         return (
             Shot('12-muster', 'sunset', walk_start, walk_length, walk_length/2.,
                  (wx+5.5, wy-1.0, 1.02), (-.72, -.48, .32),
-                 (wx-.45, wy+.75, .99), (-.2, .1, .02), 34., 6.3, leader),
+                 (wx-.45, wy+.75, .99), (-.2, .1, .02), 34., 6.3, walker),
             Shot('13-pack', 'sunset', run_start, run_length, run_length/2.,
                  (rx+7.2, ry+3.6, 2.05), (-1.9, -.82, -.68),
-                 (rx-.64, ry+.27, .90), (.55, .02, .10), 32., 5.6, leader),
+                 (rx-.64, ry+.27, .90), (.55, .02, .10), 32., 5.6, runner),
             Shot('14-finish', 'twilight', finish_start, 4., 2.6,
                  (fx+2.2, fy-4.6, 1.58), (.85, -.55, .35),
-                 (fx-.40, fy+.25, .94), (-.6, .22, .02), 27., 5.6, leader),
+                 (fx-.40, fy+.25, .94), (-.6, .22, .02), 27., 5.6, runner),
         )
 
     crossing = actor('crosswalk', lambda m: (m.get('requested_gait') != 'run', abs(m['start_xy'][0] + 37.5),

@@ -219,11 +219,18 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
     assert [shot.name for shot in shots] == ['12-muster', '13-pack', '14-finish']
     assert 3. <= shots[0].start_s < shots[0].time(shots[0].frames - 1) <= 8.
     assert 13. <= shots[1].start_s < shots[1].time(shots[1].frames - 1) <= 22.
-    assert shots[2].start_s < 25. < shots[2].time(shots[2].frames - 1)
+    assert shots[2].start_s < 28. < shots[2].time(shots[2].frames - 1)
+    for mission in report['missions']:
+        mission['running']['window_s'] = [14., 19.28]
+    report['missions'][shots[1].actor]['running']['window_s'] = [14., 18.]
+    path.write_text(json.dumps(report))
+    pack = plan_shots(RecordedTake(take_directory))[1]
+    assert pack.actor != shots[1].actor and pack.frames == 159
+    assert pack.start_s == 14. and pack.time(pack.frames - 1) <= 19.28
     last = report['missions'][-1]
     report['muster_release_s'] = 16.24
     for mission in report['missions']:
-        mission['running']['window_s'][0] = 17.
+        mission['running']['window_s'] = [17., 22.]
     last['reached_at_s'][0] = 15.24
     path.write_text(json.dumps(report))
     RecordedTake(take_directory)
@@ -235,3 +242,20 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
         with pytest.raises(ValueError, match='every Green'):
             RecordedTake(take_directory)
         last[group][key] = original
+
+
+def test_street_only_edit_checks_its_source_report(take_directory):
+    from scripts.finish_green_city_77_trailer import read_reel
+
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    video = take_directory / 'green_city_77_.mp4'
+    video.write_bytes(b'source reel')
+    metadata = {key: report[key] for key in ('robots', 'successful', 'checkpoint_sha256', 'observations_sha256')}
+    metadata.update(fps=30, resolution=[2560, 1440], run=str(take_directory), shots=[{'shot': '01-district'}],
+                    video_sha256=file_sha256(video), fleet_result_sha256=file_sha256(path))
+    (take_directory / 'cinematic.json').write_text(json.dumps(metadata))
+    assert '01-district' in read_reel(take_directory)
+    path.write_text(json.dumps(report, indent=2))
+    with pytest.raises(ValueError, match='fleet report does not match'):
+        read_reel(take_directory)
