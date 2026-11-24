@@ -93,6 +93,8 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
     count = sum(gait.steps)
     swing = [event['landing_s'] - event['lift_s'] for event in gait.step_events]
     clearance = [event['clearance_m'] for event in gait.step_events]
+    lifts = [[event['clearance_m'] for event in gait.step_events if event['foot'] == side]
+             for side in range(2)]
     old, new = feet_xyz[start:end-1, :, :2], feet_xyz[start+1:end, :, :2]
     planted = support[:-1] & support[1:]
     ankle_speed = np.linalg.norm(new - old, axis=-1) / dt
@@ -153,6 +155,7 @@ def summarize_walk(dt, command, speed, contact, feet_xyz, progress, base_height,
         'no_support_fraction': round(float(flight.mean()), 3),
         'median_swing_s': round(float(np.median(swing)), 3) if swing else None,
         'median_ankle_lift_m': round(float(np.median(clearance)), 3) if clearance else None,
+        'median_ankle_lift_m_left_right': [round(float(np.median(v)), 3) if v else None for v in lifts],
         'shoulder_pitch_range_rad_left_right': np.round(swing_range, 3).tolist(),
         'reciprocal_arm_swing_correlation': round(reciprocal, 3) if reciprocal is not None else None,
         'median_supported_ankle_speed_m_s': round(float(np.median(slip)), 3) if len(slip) else None,
@@ -167,7 +170,8 @@ def verified_walk(report):
         return False
     slip = report.get('supported_ankle_speed_m_s_left_right', ())
     phase = report.get('arm_stride_correlation_left_right', ())
-    if len(slip) != 2 or len(phase) != 2:
+    lifts = report.get('median_ankle_lift_m_left_right', ())
+    if len(slip) != 2 or len(phase) != 2 or len(lifts) != 2:
         return False
     cadence = report['cadence_steps_per_min']
     reference = report['human_reference_steps_per_min']
@@ -175,7 +179,7 @@ def verified_walk(report):
             and (report['alternation_fraction'] or 0.) >= .80
             and .70 * reference <= cadence <= 1.40 * reference
             and report['no_support_fraction'] <= .05
-            and (report['median_ankle_lift_m'] or 0.) >= .025
+            and all(v is not None and v >= .025 for v in lifts)
             and all(v is not None and v <= .08 for v in slip)
             and all(v is not None and v >= .65 for v in phase)
             and min(report['shoulder_pitch_range_rad_left_right']) >= .15)

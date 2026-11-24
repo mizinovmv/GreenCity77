@@ -215,8 +215,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 dynamics = torch.stack((com_z, fz), dim=1).cpu().numpy()
             gait.record(step, vx, speeds, pose, gravity, contact, feet_xyz, shoulder_actual, flight, dynamics)
             minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
-            for duty, p, g, f, v in zip(duties, pose, gravity, force, speeds):
-                duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v)
+            hold_support = ~flight.any(axis=1) if waterfront else force.max(axis=1) > CONTACT_N
+            for duty, p, g, f, v, held in zip(duties, pose, gravity, force, speeds, hold_support):
+                duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v, hold_support=held)
             if dialogue:
                 dialogue.observe(t, robot, speeds, force)
             if recording is not None:

@@ -65,6 +65,16 @@ def test_standing_and_failed_samples_do_not_supplant_the_walk():
     assert report['window_s'][0] > 80 * dt
 
 
+@pytest.mark.parametrize('side', (0, 1))
+def test_both_ankles_must_clear_the_ground(side):
+    samples = walk_samples()
+    feet = samples[4]
+    feet[:, side, 2] = .06 + (feet[:, side, 2] - .06) / 3.
+    report = summarize_walk(*samples)
+    assert report['median_ankle_lift_m_left_right'][side] == pytest.approx(.02, abs=.001)
+    assert not verified_walk(report)
+
+
 def test_arm_reference_follows_each_robots_own_stride_and_relaxes_at_a_stop():
     swing = ArmSwing(2, .02)
     feet = np.array([[[.5, 0.], [-.5, 0.]], [[.5, 0.], [-.5, 0.]]])

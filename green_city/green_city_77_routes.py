@@ -196,7 +196,7 @@ class Duty:
         correction = -1.15 * error - .38 * lateral_speed
         return max(-.22, min(.22, correction)) * cos(yaw - heading)
 
-    def observe(self, t, dt, xy, gravity_z, height, feet_n, speed):
+    def observe(self, t, dt, xy, gravity_z, height, feet_n, speed, *, hold_support=None):
         if self.failure:
             return
         route = self.assignment.route
@@ -216,6 +216,8 @@ class Duty:
             self.failure = 'left_route'
             return
         supported = bool(max(feet_n) > CONTACT_N)
+        if hold_support is None:
+            hold_support = supported
         self.controls += 1
         self.support_controls += supported
         self.valid_support_controls += (supported or (self.assignment.running and speed >= 1.10))
@@ -224,7 +226,7 @@ class Duty:
             return
         if self.complete:
             if route.duty == 'waterfront_run':
-                still = hypot(route.checkpoints[-1] - progress, lateral) <= GOAL_M and supported and speed <= .18
+                still = hypot(route.checkpoints[-1] - progress, lateral) <= GOAL_M and hold_support and speed <= .18
                 self.held_s = self.held_s + dt if still else 0.
             return
         if t < self.assignment.depart_at:
@@ -233,7 +235,7 @@ class Duty:
         if remaining < -GOAL_M:
             self.failure = 'missed_checkpoint'
             return
-        self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and supported and speed <= .18 else 0.
+        self.held_s = self.held_s + dt if hypot(remaining, lateral) <= GOAL_M and hold_support and speed <= .18 else 0.
         if self.held_s + 1e-9 >= HOLD_S:
             self.reached.append(round(t, 3))
             if not (route.duty == 'waterfront_run' and self.complete):

@@ -52,6 +52,8 @@ def test_finish_hold_is_lost_if_the_runner_moves_or_loses_support():
             t += .02
             sample(duty, t, gate)
     assert duty.report()['success']
+    duty.observe(t + .02, .02, duty.previous, -1., .9, (400., 0.), 0., hold_support=False)
+    assert duty.report()['reason'] == 'finish_unsettled'
     for speed, force in ((.3, 400.), (0., 0.)):
         sample(duty, t + .02, gate, speed=speed, foot=force)
         assert duty.report()['reason'] == 'finish_unsettled'
