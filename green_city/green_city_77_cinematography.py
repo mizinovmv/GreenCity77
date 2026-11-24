@@ -70,7 +70,7 @@ class HeadShot(Shot):
         return np.r_[eye, z + .23], np.r_[target, z + .14]
 
 
-def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
+def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person=False):
     """Locate duties and the strike in the report instead of assuming fleet indices."""
     missions = take.report['missions']
 
@@ -84,6 +84,62 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
         if latest < earliest:
             raise ValueError(f'The recorded episode is too short for a {length:g}s shot')
         return min(max(round((anchor - lead) * FPS), earliest), latest) / FPS
+
+    def follow(name, index, start, length):
+        mission = missions[index]
+        forward = np.subtract(mission['checkpoint_xy'][-1], mission['start_xy'])
+        forward = forward / np.linalg.norm(forward)
+        right = np.array((forward[1], -forward[0]))
+        root = np.asarray(take.smoothed_xy(start, index))
+        eye = root - 3.25 * forward + .74 * right
+        aim = root + 1.20 * forward + .52 * right
+        return Shot(name, 'sunset', start, length, length / 2.,
+                    (*eye, 1.87), (0., 0., 0.), (*aim, .99), (0., 0., 0.), 24., 16., index)
+
+    if missions[0]['duty'] == 'waterfront_run':
+        # Face the front rank at street level. Keep the lens clear of the
+        # parked vehicles on the road side and the kiosks on the water side.
+        front = sorted(range(len(missions)), key=lambda i: (
+            missions[i]['start_xy'][1], -missions[i]['start_xy'][0]))
+
+        def steady_shot(gait, seconds, order=front):
+            candidates = []
+            for i in order:
+                first, last = missions[i][gait]['window_s']
+                low = (round(first * 1000) * FPS + 999) // 1000
+                high = round(last * 1000) * FPS // 1000
+                frames = min(round(seconds * FPS), high - low + 1)
+                start = min(max(round((first + last) * FPS / 2 - frames / 2), low), high - frames + 1)
+                candidates.append((frames, i, start))
+            frames, i, start = max(candidates, key=lambda candidate: candidate[0])
+            return i, start / FPS, frames / FPS
+
+        walker, walk_start, walk_length = steady_shot('walking', 4.)
+        runner, run_start, run_length = steady_shot('running', 6.)
+        finish = missions[runner]
+        settled = max(finish['reached_at_s'][-1], take.last_s - finish['final_supported_hold_s'])
+        finish_start = window(settled, 2.8, 4.)
+        wx, wy = take.smoothed_xy(walk_start, walker)
+        rx, ry = take.smoothed_xy(run_start, runner)
+        fx, fy = take.smoothed_xy(finish_start, runner)
+        shots = (
+            Shot('12-muster', 'sunset', walk_start, walk_length, walk_length/2.,
+                 (wx+5.5, wy-1.0, 1.02), (-.72, -.48, .32),
+                 (wx-.45, wy+.75, .99), (-.2, .1, .02), 34., 6.3, walker),
+            Shot('13-pack', 'sunset', run_start, run_length, run_length/2.,
+                 (rx+7.2, ry+3.6, 2.05), (-1.9, -.82, -.68),
+                 (rx-.64, ry+.27, .90), (.55, .02, .10), 32., 5.6, runner),
+            Shot('14-finish', 'twilight', finish_start, 4., 2.6,
+                 (fx+2.2, fy-4.6, 1.58), (.85, -.55, .35),
+                 (fx-.40, fy+.25, .94), (-.6, .22, .02), 27., 5.6, runner),
+        )
+        if third_person:
+            middle = np.median([m['start_xy'][1] for m in missions])
+            rear = sorted(front, key=lambda i: (abs(missions[i]['start_xy'][1] - middle),
+                                                 missions[i]['start_xy'][0]))
+            index, start, duration = steady_shot('running', 8., rear)
+            shots += (follow('16-pack-follow', index, start, duration),)
+        return shots
 
     crossing = actor('crosswalk', lambda m: (m.get('requested_gait') != 'run', abs(m['start_xy'][0] + 37.5),
                                              m['start_xy'][1] > 0))
@@ -172,4 +228,9 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False):
         shots += (Shot('09-dialogue', 'sunset', talk_start, 6.5, 2.,
                        (tx + .8, ty + 4.6, 2.2), (-1.1, -.35, -.15),
                        (tx, ty, 1.15), (.08, .07, .06), 31., 5.6),)
+    if third_person:
+        walker = actor('crosswalk', lambda m: (m['start_xy'][1] < 0, abs(m['start_xy'][0] + 37.5)))
+        crossing_start = window(missions[walker]['depart_at_s'], .25, 8.5)
+        shots += (follow('15-crossing-follow', walker, crossing_start, 8.5),
+                  follow('17-football-follow', football, football_start, 8.))
     return shots

@@ -1,5 +1,6 @@
 """Assemble the Green City 77 trailer from its verified, real-time RTX reel."""
 import argparse
+from hashlib import sha256
 import json
 import subprocess
 from pathlib import Path
@@ -17,8 +18,7 @@ BEAT = .625
 
 # Source offsets and durations are in seconds. Maintain a 1:1 source clock.
 CUT = (
-    ('01-district', .70, 5.),
-    ('08-head', .33, 3.),
+    ('01-district', .70, 8.),
     ('02-crosswalk', .80, 7.),
     ('03-market', 3.25, 4.),
     ('04-football', 2.10, 5.),
@@ -27,8 +27,7 @@ CUT = (
     ('07-combined', 1.10, 7.5),
 )
 DIALOGUE_CUT = (
-    ('01-district', .7, 4.),
-    ('08-head', .33, 3.),
+    ('01-district', .7, 7.),
     ('02-crosswalk', .8, 5.),
     ('03-market', 3.25, 2.5),
     ('09-dialogue', .10, 6.),
@@ -38,10 +37,9 @@ DIALOGUE_CUT = (
     ('07-combined', 1.10, 7.5),
 )
 TRAFFIC_CUT = (
-    ('01-district', .70, 3.5),
+    ('01-district', .70, 6.),
     ('10-traffic-sedan', .40, 2.5),
     ('11-traffic-suv', .40, 2.5),
-    ('08-head', .33, 2.5),
     ('02-crosswalk', .80, 4.5),
     ('03-market', 3.25, 2.),
     ('09-dialogue', .10, 6.),
@@ -49,6 +47,19 @@ TRAFFIC_CUT = (
     ('05-quay', 2., 3.5),
     ('06-marina', 1.20, 2.5),
     ('07-combined', 1.10, 6.),
+)
+# Each cut falls on a bar of the 96 BPM score. Both takes play at native speed.
+WATERFRONT_CUT = (
+    ('01-district', .70, 2.5),
+    ('10-traffic-sedan', .40, 2.5),
+    ('15-crossing-follow', .35, 7.5),
+    ('09-dialogue', .45, 2.5),
+    ('17-football-follow', 2.10, 5.),
+    ('12-muster', .60, 2.5),
+    ('16-pack-follow', .40, 7.5),
+    ('14-finish', 1.20, 2.5),
+    ('06-marina', 1.20, 2.5),
+    ('07-combined', 1.10, 5.),
 )
 SANS = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
@@ -99,7 +110,7 @@ def title_layers(directory):
     close.save(directory / 'close.png')
 
 
-def synthesize_score(path, cuts, speech):
+def synthesize_score(path, cuts):
     rng = np.random.default_rng(77)
     rate = SAMPLE_RATE
     n = round(rate * LENGTH)
@@ -193,18 +204,6 @@ def synthesize_score(path, cuts, speech):
         impact = (np.sin(2 * np.pi * (42 * t + 1.9 * (1 - np.exp(-9 * t))))
                   * np.exp(-6. * t) * np.minimum(80. * t, 1.))
         place(impact, when, .052)
-    for line, start, duration, voice in speech:
-        speech_end = min(LENGTH, start + duration)
-        duck = np.clip(np.minimum((time - start + .25) / .25, (speech_end + .25 - time) / .25), 0., 1.)
-        score *= (1. - .59 * duck)[:, None]
-        samples = subprocess.check_output([
-            'ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', f"flite=text='{line}':voice={voice}",
-            '-t', str(duration), '-af', 'highpass=f=100,lowpass=f=5200', '-ar', str(rate), '-ac', '1', '-f', 'f32le', '-',
-        ])
-        spoken = np.frombuffer(samples, dtype='<f4')
-        if not len(spoken) or np.max(np.abs(spoken)) <= 0:
-            raise ValueError('Dialogue synthesis returned empty audio')
-        place(spoken / np.max(np.abs(spoken)), start, .22, -.14 if voice == 'slt' else .14)
     score *= rise_fall(time, .65, 2.3)[:, None]
     peak = np.max(np.abs(score))
     score *= .82 / peak
@@ -222,64 +221,85 @@ def create_cover(video, offset, target, directory):
     draw = ImageDraw.Draw(cover)
     draw.rectangle((76, 661, 130, 666), fill=SEAFOAM)
     draw.text((71, 776), 'green_city_77', font=font(SANS, 111), fill=IVORY, anchor='ls')
-    type_track(draw, (77, 835), 'PORT LAZURNY', font(MONO, 30), SEAFOAM, 5)
+    type_track(draw, (77, 835), 'ПОРТ ЛАЗУРНЫЙ', font(MONO, 30), SEAFOAM, 5)
     draw.rounded_rectangle((1440, 731, 1544, 835), radius=52, fill=(17, 34, 41, 250),
                            outline=IVORY, width=2)
     draw.polygon(((1484, 763), (1484, 803), (1515, 783)), fill=IVORY)
     cover.convert('RGB').save(target, quality=93, subsampling=0, optimize=True)
 
 
-def finish(reel, output):
+def digest(path):
+    value = sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            value.update(block)
+    return value.hexdigest()
+
+
+def read_reel(reel):
     metadata = json.loads((reel / 'cinematic.json').read_text())
     video = reel / 'green_city_77_.mp4'
-    by_name = {shot['shot']: shot for shot in metadata['shots']}
-    assert metadata['fps'] == FPS and tuple(metadata['resolution']) == RESOLUTION
-    assert metadata['successful'] == metadata['robots']
+    if (metadata['fps'] != FPS or tuple(metadata['resolution']) != RESOLUTION
+            or not 0 < metadata['robots'] == metadata['successful']
+            or digest(video) != metadata['video_sha256']):
+        raise ValueError('Expected a verified 1440p30 fleet reel matching its capture hash')
+    shots = {row['shot']: (video, row, metadata) for row in metadata['shots']}
+    source = Path(metadata['run']) / 'fleet-result.json'
+    data = source.read_bytes()
+    if sha256(data).hexdigest() != metadata['fleet_result_sha256']:
+        raise ValueError('The measured fleet report does not match this reel')
+    report = json.loads(data)
+    identity = ('seed', 'robots', 'successful', 'checkpoint_sha256', 'phase_checkpoint_sha256',
+                'run_checkpoint_sha256', 'observations_sha256')
+    if (any(report.get(key) != metadata.get(key) for key in identity)
+            or ('09-dialogue' in shots and not report['conversation']['success'])):
+        raise ValueError('The cut requires successful assignments and the captured observations')
+    return shots
+
+
+def finish(reel, output, waterfront=None):
+    by_name = read_reel(reel)
     dialogue = '09-dialogue' in by_name
-    if '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
+    if waterfront is not None:
+        course = read_reel(waterfront)
+        if not {'12-muster', '16-pack-follow', '14-finish'} <= course.keys():
+            raise ValueError('Expected the walk, third-person run and finish from the waterfront course')
+        district_info = by_name['01-district'][2]
+        course_info = course['16-pack-follow'][2]
+        if any(district_info.get(key) is None or district_info[key] != course_info.get(key) for key in
+               ('seed', 'robots', 'phase_checkpoint_sha256', 'run_checkpoint_sha256')):
+            raise ValueError('The two takes must use the same fleet seed, size, walking actor and running actor')
+        by_name.update(course)
+        cuts = WATERFRONT_CUT
+    elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT
         if not dialogue:
-            extended = {'01-district': 4.5, '02-crosswalk': 6.5, '03-market': 4.,
+            extended = {'01-district': 7., '02-crosswalk': 6.5, '03-market': 4.,
                         '05-quay': 4., '06-marina': 3.}
             cuts = tuple((name, offset, extended.get(name, duration)) for name, offset, duration in cuts
                          if name != '09-dialogue')
     else:
         cuts = DIALOGUE_CUT if dialogue else CUT
-    assert sum(duration for _, _, duration in cuts) == LENGTH
-    subtitles = []
-    speech = []
-    if dialogue:
-        from hashlib import sha256
-
-        source = (Path(metadata['run']) / 'fleet-result.json').read_bytes()
-        if sha256(source).hexdigest() != metadata['fleet_result_sha256']:
-            raise ValueError('Dialogue must use the fleet report bound to this reel')
-        conversation = json.loads(source)['conversation']
-        if not conversation['success']:
-            raise ValueError('Dialogue requires physically verified gestures')
-        talk_index = next(i for i, (name, _, _) in enumerate(cuts) if name == '09-dialogue')
-        _, offset, talk_duration = cuts[talk_index]
-        reel_offset = sum(duration for _, _, duration in cuts[:talk_index])
-        source_start = by_name['09-dialogue']['source_start_s'] + offset
-        for turn, voice in zip(conversation['turns'], ('slt', 'awb'), strict=True):
-            start = turn['start_s'] - source_start + .12
-            duration = min(turn['duration_s'] - .18, talk_duration - start)
-            if start < 0. or duration < 2.3:
-                raise ValueError('The edit must contain both full conversation turns')
-            subtitles.append((turn['line'], start, start + duration))
-            speech.append((turn['line'], reel_offset + start, duration, voice))
-
+    if sum(round(duration * FPS) for _, _, duration in cuts) != round(LENGTH * FPS):
+        raise ValueError('The cut does not fit the score')
+    for name, offset, duration in cuts:
+        if name not in by_name or round(offset * FPS) + round(duration * FPS) > by_name[name][1]['frames']:
+            raise ValueError(f'The verified reel lacks the requested frames for {name}')
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='green-edit-', dir=output) as work:
         directory = Path(work)
         title_layers(directory)
-        synthesize_score(directory / 'score.wav', cuts, speech)
+        synthesize_score(directory / 'score.wav', cuts)
         clips = []
+        edit = []
         for number, (name, offset, duration) in enumerate(cuts):
-            row = by_name[name]
+            video, row, metadata = by_name[name]
             offset = round(offset * FPS) / FPS
-            assert round((offset + duration) * FPS) <= row['frames']
             start = row['reel_start_s'] + offset
+            edit.append(dict(shot=name, source_start_s=row['source_start_s'] + offset,
+                             reel_start_s=start, frames=round(duration * FPS),
+                             capture_sha256=metadata['video_sha256'],
+                             fleet_result_sha256=metadata['fleet_result_sha256']))
             clip = directory / f'shot-{number}.mp4'
             args = ['-ss', f'{start:.6f}', '-threads', 2, '-i', video]
             if number == 0:
@@ -292,14 +312,6 @@ def finish(reel, output):
                 args += ['-loop', '1', '-framerate', FPS, '-i', directory / 'close.png',
                          '-filter_complex', '[1:v]format=rgba,fade=in:st=1.5:d=0.85:alpha=1[title];'
                          f'[0:v][title]overlay,setsar=1,fade=out:st={duration - .8:.2f}:d=0.8[out]', '-map', '[out]']
-            elif name == '09-dialogue':
-                filters = ['setsar=1']
-                for index, (line, begin, end) in enumerate(subtitles):
-                    subtitle = directory / f'turn-{index}.txt'
-                    subtitle.write_text(line)
-                    filters.append(f"drawtext=fontfile={SANS}:textfile={subtitle.resolve()}:fontcolor=white:fontsize=47:"
-                                   f"box=1:boxcolor=black@0.52:boxborderw=18:x=(w-tw)/2:y=h-158:enable='between(t,{begin},{end})'")
-                args += ['-map', '0:v', '-vf', ','.join(filters)]
             else:
                 args += ['-map', '0:v', '-vf', 'setsar=1']
             args += ['-t', duration, '-an', '-c:v', 'libx264', '-threads', 5, '-preset', 'veryfast',
@@ -314,13 +326,20 @@ def finish(reel, output):
                    '-af', 'loudnorm=I=-16:TP=-1.1:LRA=8', '-ar', SAMPLE_RATE, '-t', LENGTH,
                    '-metadata', 'title=green_city_77 | Port Lazurny',
                    '-movflags', '+faststart', output / 'green_city_77.mp4')
-        create_cover(video, by_name['08-head']['still_reel_s'],
-                     output / 'green_city_77-cover.jpg', directory)
+        cover_video, cover_shot, _ = by_name['16-pack-follow' if waterfront else '02-crosswalk']
+        cover_time = cover_shot['still_reel_s']
+        create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
+        manifest = dict(title='green_city_77', fps=FPS, resolution=RESOLUTION, seconds=LENGTH,
+                        audio='original instrumental score', score_wav_sha256=digest(directory / 'score.wav'),
+                        video_sha256=digest(output / 'green_city_77.mp4'), shots=edit,
+                        cover=dict(shot=cover_shot['shot'], source_time_s=cover_shot['still_source_s']))
+        (output / 'trailer.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('reel', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--waterfront', type=Path, help='Verified waterfront course reel for the music-only cut')
     args = parser.parse_args()
-    finish(args.reel, args.output)
+    finish(args.reel, args.output, args.waterfront)

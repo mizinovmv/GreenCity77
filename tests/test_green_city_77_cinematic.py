@@ -23,6 +23,7 @@ def take_directory(tmp_path):
     poses = np.zeros((1500, len(missions), 2, 7), dtype=np.float32)
     for index, mission in enumerate(missions):
         mission['success'] = True
+        mission['depart_at_s'] = 3.
         poses[:, index, 0, :3] = np.linspace([*mission['start_xy'], .9], mission['final_xyz'], len(poses))
         poses[:, index, 1, :3] = poses[:, index, 0, :3] + [0., 0., .70]
     poses[..., 6] = 1.
@@ -189,3 +190,91 @@ def test_conversation_coverage_requires_both_physical_turns(take_directory):
     path.write_text(json.dumps(report))
     shot = plan_shots(RecordedTake(take_directory))[-1]
     assert shot.name == '09-dialogue' and shot.start_s < 9. < 11.8 < shot.time(shot.frames - 1)
+
+
+def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report.update(phase_checkpoint_sha256='b' * 64, run_checkpoint_sha256='c' * 64, muster_release_s=11.)
+    for mission in report['missions']:
+        mission.update(duty='waterfront_run', requested_gait='walk_run', reached_at_s=[10., 25.],
+                       final_supported_hold_s=2.,
+                       walking={'measured': True, 'window_s': [3., 8.], 'landings_left_right': [4, 4],
+                                'cadence_steps_per_min': 94., 'human_reference_steps_per_min': 88.,
+                                'alternation_fraction': 1., 'no_support_fraction': 0.,
+                                'median_ankle_lift_m': .06, 'median_supported_ankle_speed_m_s': .01,
+                                'median_ankle_lift_m_left_right': [.06, .06],
+                                'reciprocal_arm_swing_correlation': .9,
+                                'arm_stride_correlation_left_right': [.91, .89],
+                                'supported_ankle_speed_m_s_left_right': [.01, .02],
+                                'shoulder_pitch_range_rad_left_right': [.45, .43]},
+                       running={'window_s': [13., 22.], 'running_verified': True})
+    recordings = take_directory / 'physics-observations.npz'
+    with np.load(recordings, allow_pickle=False) as data:
+        values = dict(data)
+    values.update(ball_names=[], ball_positions=np.empty((len(values['body_poses']), 0, 3)))
+    np.savez_compressed(recordings, **values)
+    report['observations_sha256'] = file_sha256(recordings)
+    path.write_text(json.dumps(report))
+    shots = plan_shots(RecordedTake(take_directory))
+    assert [shot.name for shot in shots] == ['12-muster', '13-pack', '14-finish']
+    assert 3. <= shots[0].start_s < shots[0].time(shots[0].frames - 1) <= 8.
+    assert 13. <= shots[1].start_s < shots[1].time(shots[1].frames - 1) <= 22.
+    assert shots[2].start_s < 28. < shots[2].time(shots[2].frames - 1)
+    for mission in report['missions']:
+        mission['running']['window_s'] = [16.10, 21.38]
+    report['missions'][shots[1].actor]['running']['window_s'] = [16.10, 20.]
+    path.write_text(json.dumps(report))
+    pack = plan_shots(RecordedTake(take_directory))[1]
+    assert pack.actor != shots[1].actor and pack.frames == 159
+    assert pack.start_s == 16.10 and pack.time(pack.frames - 1) <= 21.38
+    last = report['missions'][-1]
+    report['muster_release_s'] = 16.24
+    for mission in report['missions']:
+        mission['running']['window_s'] = [17., 22.]
+    last['reached_at_s'][0] = 15.24
+    path.write_text(json.dumps(report))
+    RecordedTake(take_directory)
+    for group, key, value in [('walking', 'arm_stride_correlation_left_right', [.91, -.81]),
+                              ('running', 'running_verified', False), ('running', 'window_s', [16., 22.])]:
+        original = last[group][key]
+        last[group][key] = value
+        path.write_text(json.dumps(report))
+        with pytest.raises(ValueError, match='every Green'):
+            RecordedTake(take_directory)
+        last[group][key] = original
+
+
+def test_street_only_edit_checks_its_source_report(take_directory):
+    from scripts.finish_green_city_77_trailer import read_reel
+
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    video = take_directory / 'green_city_77_.mp4'
+    video.write_bytes(b'source reel')
+    metadata = {key: report[key] for key in ('robots', 'successful', 'checkpoint_sha256', 'observations_sha256')}
+    metadata.update(fps=30, resolution=[2560, 1440], run=str(take_directory), shots=[{'shot': '01-district'}],
+                    video_sha256=file_sha256(video), fleet_result_sha256=file_sha256(path))
+    (take_directory / 'cinematic.json').write_text(json.dumps(metadata))
+    assert '01-district' in read_reel(take_directory)
+    path.write_text(json.dumps(report, indent=2))
+    with pytest.raises(ValueError, match='fleet report does not match'):
+        read_reel(take_directory)
+
+
+def test_third_person_camera_follows_behind_the_full_body(take_directory):
+    from scripts.finish_green_city_77_trailer import CUT, DIALOGUE_CUT, TRAFFIC_CUT, WATERFRONT_CUT
+
+    take = RecordedTake(take_directory)
+    follows = [shot for shot in plan_shots(take, third_person=True) if shot.name.endswith('-follow')]
+    assert {shot.name for shot in follows} == {'15-crossing-follow', '17-football-follow'}
+    for shot in follows:
+        mission = take.report['missions'][shot.actor]
+        direction = np.subtract(mission['checkpoint_xy'][-1], mission['start_xy'])
+        direction /= np.linalg.norm(direction)
+        for elapsed in (0., shot.duration_s / 2., shot.duration_s - 1 / FPS):
+            root = take.smoothed_xy(shot.start_s + elapsed, shot.actor)
+            eye, aim = shot.framing(elapsed, take)
+            assert np.dot(eye[:2] - root, direction) < -3. and np.dot(aim[:2] - root, direction) > 1.
+    for cut in (CUT, DIALOGUE_CUT, TRAFFIC_CUT, WATERFRONT_CUT):
+        assert sum(length for _, _, length in cut) == 40. and all(name != '08-head' for name, _, _ in cut)
