@@ -18,8 +18,7 @@ BEAT = .625
 
 # Source offsets and durations are in seconds. Maintain a 1:1 source clock.
 CUT = (
-    ('01-district', .70, 5.),
-    ('08-head', .33, 3.),
+    ('01-district', .70, 8.),
     ('02-crosswalk', .80, 7.),
     ('03-market', 3.25, 4.),
     ('04-football', 2.10, 5.),
@@ -28,8 +27,7 @@ CUT = (
     ('07-combined', 1.10, 7.5),
 )
 DIALOGUE_CUT = (
-    ('01-district', .7, 4.),
-    ('08-head', .33, 3.),
+    ('01-district', .7, 7.),
     ('02-crosswalk', .8, 5.),
     ('03-market', 3.25, 2.5),
     ('09-dialogue', .10, 6.),
@@ -39,10 +37,9 @@ DIALOGUE_CUT = (
     ('07-combined', 1.10, 7.5),
 )
 TRAFFIC_CUT = (
-    ('01-district', .70, 3.5),
+    ('01-district', .70, 6.),
     ('10-traffic-sedan', .40, 2.5),
     ('11-traffic-suv', .40, 2.5),
-    ('08-head', .33, 2.5),
     ('02-crosswalk', .80, 4.5),
     ('03-market', 3.25, 2.),
     ('09-dialogue', .10, 6.),
@@ -55,13 +52,11 @@ TRAFFIC_CUT = (
 WATERFRONT_CUT = (
     ('01-district', .70, 2.5),
     ('10-traffic-sedan', .40, 2.5),
-    ('08-head', .33, 2.5),
-    ('02-crosswalk', 1.50, 5.),
+    ('15-crossing-follow', .35, 7.5),
     ('09-dialogue', .45, 2.5),
-    ('04-football', 2.10, 5.),
+    ('17-football-follow', 2.10, 5.),
     ('12-muster', .60, 2.5),
-    ('13-pack', .30, 5.),
-    ('05-quay', 2.50, 2.5),
+    ('16-pack-follow', .40, 7.5),
     ('14-finish', 1.20, 2.5),
     ('06-marina', 1.20, 2.5),
     ('07-combined', 1.10, 5.),
@@ -267,10 +262,10 @@ def finish(reel, output, waterfront=None):
     dialogue = '09-dialogue' in by_name
     if waterfront is not None:
         course = read_reel(waterfront)
-        if set(course) != {'12-muster', '13-pack', '14-finish'}:
-            raise ValueError('Expected all three shots from the waterfront course')
+        if not {'12-muster', '16-pack-follow', '14-finish'} <= course.keys():
+            raise ValueError('Expected the walk, third-person run and finish from the waterfront course')
         district_info = by_name['01-district'][2]
-        course_info = course['13-pack'][2]
+        course_info = course['16-pack-follow'][2]
         if any(district_info.get(key) is None or district_info[key] != course_info.get(key) for key in
                ('seed', 'robots', 'phase_checkpoint_sha256', 'run_checkpoint_sha256')):
             raise ValueError('The two takes must use the same fleet seed, size, walking actor and running actor')
@@ -279,7 +274,7 @@ def finish(reel, output, waterfront=None):
     elif '10-traffic-sedan' in by_name and '11-traffic-suv' in by_name:
         cuts = TRAFFIC_CUT
         if not dialogue:
-            extended = {'01-district': 4.5, '02-crosswalk': 6.5, '03-market': 4.,
+            extended = {'01-district': 7., '02-crosswalk': 6.5, '03-market': 4.,
                         '05-quay': 4., '06-marina': 3.}
             cuts = tuple((name, offset, extended.get(name, duration)) for name, offset, duration in cuts
                          if name != '09-dialogue')
@@ -331,7 +326,7 @@ def finish(reel, output, waterfront=None):
                    '-af', 'loudnorm=I=-16:TP=-1.1:LRA=8', '-ar', SAMPLE_RATE, '-t', LENGTH,
                    '-metadata', 'title=green_city_77 | Port Lazurny',
                    '-movflags', '+faststart', output / 'green_city_77.mp4')
-        cover_video, cover_shot, _ = by_name['13-pack' if waterfront else '08-head']
+        cover_video, cover_shot, _ = by_name['16-pack-follow' if waterfront else '02-crosswalk']
         cover_time = cover_shot['still_reel_s']
         create_cover(cover_video, cover_time, output / 'green_city_77-cover.jpg', directory)
         manifest = dict(title='green_city_77', fps=FPS, resolution=RESOLUTION, seconds=LENGTH,

@@ -86,12 +86,12 @@ The headless RTX product supplies 2560×1440 frames directly to FFmpeg. The enco
 
 ## Edit the instrumental trailer
 
-Render the mixed street take with `--head-closeup --traffic-closeups` and the waterfront course with the same seed and population. The waterfront reel contains a street-level walking shot, a tracking shot at running speed and the finish at twilight. The editor takes the picture from both RTX reels at the original speed. The only audio is its original 96 BPM stereo score. The market gestures remain visible.
+Render both takes with `--third-person`. The camera follows the measured pelvis from behind the right shoulder at the crossing, the football strike and the group run. For the race it tracks a runner near the back so the rest of the field stays ahead. The lenses keep the feet and the route visible. Both takes use the same seed and population. The editor takes the picture from both RTX reels at the original speed. The only audio is its original 96 BPM stereo score. The market gestures remain visible.
 
 ```bash
 bash scripts/render_green_city_77_.sh /path/to/new-run /path/to/street-reel \
-  --head-closeup --traffic-closeups --gpu 0 --dlss quality
-bash scripts/render_green_city_77_.sh /path/to/new-course /path/to/course-reel --gpu 1 --dlss quality
+  --third-person --traffic-closeups --gpu 0 --dlss quality
+bash scripts/render_green_city_77_.sh /path/to/new-course /path/to/course-reel --third-person --gpu 1 --dlss quality
 python3 scripts/finish_green_city_77_trailer.py /path/to/street-reel /path/to/new-trailer \
   --waterfront /path/to/course-reel
 ```

@@ -23,6 +23,7 @@ def take_directory(tmp_path):
     poses = np.zeros((1500, len(missions), 2, 7), dtype=np.float32)
     for index, mission in enumerate(missions):
         mission['success'] = True
+        mission['depart_at_s'] = 3.
         poses[:, index, 0, :3] = np.linspace([*mission['start_xy'], .9], mission['final_xyz'], len(poses))
         poses[:, index, 1, :3] = poses[:, index, 0, :3] + [0., 0., .70]
     poses[..., 6] = 1.
@@ -221,12 +222,12 @@ def test_waterfront_cut_checks_both_gaits_of_each_robot(take_directory):
     assert 13. <= shots[1].start_s < shots[1].time(shots[1].frames - 1) <= 22.
     assert shots[2].start_s < 28. < shots[2].time(shots[2].frames - 1)
     for mission in report['missions']:
-        mission['running']['window_s'] = [14., 19.28]
-    report['missions'][shots[1].actor]['running']['window_s'] = [14., 18.]
+        mission['running']['window_s'] = [16.10, 21.38]
+    report['missions'][shots[1].actor]['running']['window_s'] = [16.10, 20.]
     path.write_text(json.dumps(report))
     pack = plan_shots(RecordedTake(take_directory))[1]
     assert pack.actor != shots[1].actor and pack.frames == 159
-    assert pack.start_s == 14. and pack.time(pack.frames - 1) <= 19.28
+    assert pack.start_s == 16.10 and pack.time(pack.frames - 1) <= 21.38
     last = report['missions'][-1]
     report['muster_release_s'] = 16.24
     for mission in report['missions']:
@@ -259,3 +260,21 @@ def test_street_only_edit_checks_its_source_report(take_directory):
     path.write_text(json.dumps(report, indent=2))
     with pytest.raises(ValueError, match='fleet report does not match'):
         read_reel(take_directory)
+
+
+def test_third_person_camera_follows_behind_the_full_body(take_directory):
+    from scripts.finish_green_city_77_trailer import CUT, DIALOGUE_CUT, TRAFFIC_CUT, WATERFRONT_CUT
+
+    take = RecordedTake(take_directory)
+    follows = [shot for shot in plan_shots(take, third_person=True) if shot.name.endswith('-follow')]
+    assert {shot.name for shot in follows} == {'15-crossing-follow', '17-football-follow'}
+    for shot in follows:
+        mission = take.report['missions'][shot.actor]
+        direction = np.subtract(mission['checkpoint_xy'][-1], mission['start_xy'])
+        direction /= np.linalg.norm(direction)
+        for elapsed in (0., shot.duration_s / 2., shot.duration_s - 1 / FPS):
+            root = take.smoothed_xy(shot.start_s + elapsed, shot.actor)
+            eye, aim = shot.framing(elapsed, take)
+            assert np.dot(eye[:2] - root, direction) < -3. and np.dot(aim[:2] - root, direction) > 1.
+    for cut in (CUT, DIALOGUE_CUT, TRAFFIC_CUT, WATERFRONT_CUT):
+        assert sum(length for _, _, length in cut) == 40. and all(name != '08-head' for name, _, _ in cut)
