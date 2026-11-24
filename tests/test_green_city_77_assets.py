@@ -141,6 +141,27 @@ def test_roewe_glass_has_no_overlapping_reverse_faces():
     assert glass
 
 
+def optical_recess_fixture():
+    """Two inset wells in a curved surface in the native neck-pitch frame."""
+    import numpy as np
+
+    points, faces = [], []
+    angles = 2 * np.pi * np.arange(36) / 36
+    for side in (-1, 1):
+        previous = None
+        for radius, inset in ((.030, 0.), (.026, 0.), (.021, 0.), (.018, 0.), (.018, .040)):
+            y = side * .0317 + radius * np.cos(angles)
+            z = .159 + radius * np.sin(angles)
+            x = .125 - 5 * y**2 - 3 * (z - .159)**2 - inset
+            ring = np.arange(len(points), len(points) + len(angles))
+            points.extend(np.column_stack((x, y, z)))
+            if previous is not None:
+                faces.extend(np.column_stack((previous, np.roll(previous, -1), ring)))
+                faces.extend(np.column_stack((np.roll(previous, -1), np.roll(ring, -1), ring)))
+            previous = ring
+    return np.asarray(points, dtype=np.float32), np.asarray(faces, dtype=np.int32)
+
+
 def test_head_finish_overrides_only_the_instanced_head_visuals():
     pytest.importorskip('pxr')
     from pxr import Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
@@ -150,9 +171,10 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
     original = UsdShade.Material.Define(stage, '/Original')
     source = UsdGeom.Xform.Define(stage, '/Source').GetPrim()
     mesh = UsdGeom.Mesh.Define(stage, '/Source/neck_pitch_link')
-    mesh.CreatePointsAttr([(0., 0., 0.), (1., 0., 0.), (0., 1., 0.), (0., 0., 1.)])
-    mesh.CreateFaceVertexCountsAttr([3, 3])
-    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 0, 3, 1])
+    points, triangles = optical_recess_fixture()
+    mesh.CreatePointsAttr(points.tolist())
+    mesh.CreateFaceVertexCountsAttr([3] * len(triangles))
+    mesh.CreateFaceVertexIndicesAttr(triangles.ravel().tolist())
     normal = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar(
         'normals', Sdf.ValueTypeNames.Normal3fArray, UsdGeom.Tokens.faceVarying)
     normal.Set([(0., 0., 1.), (0., 1., 0.)])
@@ -172,6 +194,10 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
 
     apply_green_head_finish(stage, [robot])
 
+    styled = stage.GetSessionLayer().ExportToString()
+    apply_green_head_finish(stage, [robot])
+    assert stage.GetSessionLayer().ExportToString() == styled
+
     def bound(path):
         proxy = stage.GetPrimAtPath(path + '/neck_pitch_link')
         assert proxy.IsInstanceProxy()
@@ -183,48 +209,54 @@ def test_head_finish_overrides_only_the_instanced_head_visuals():
         assert not stage.GetPrimAtPath(path + '/neck_pitch_link')
     assert bound(collision) == '/Original'
     assert UsdGeom.Imageable.Get(stage, collision).ComputeVisibility() == UsdGeom.Tokens.inherited
-    visor = UsdGeom.Mesh.Get(stage, shell + '/Visor')
-    assert visor.GetPrim().IsInstanceProxy()
-    assert not visor.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
-    material, _ = UsdShade.MaterialBindingAPI(visor.GetPrim()).ComputeBoundMaterial()
-    assert str(material.GetPath()) == '/World/GreenHeadFinishes/Visor'
+    assert not stage.GetPrimAtPath(shell + '/Visor')
+    shell_mesh = UsdGeom.Mesh.Get(stage, shell + '/neck_pitch_link')
+    assert shell_mesh.GetPrim().IsInstanceProxy()
+    assert not shell_mesh.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    material, _ = UsdShade.MaterialBindingAPI(shell_mesh.GetPrim()).ComputeBoundMaterial()
     assert material.ComputeSurfaceSource()[0].GetInput('emissiveColor').HasConnectedSource()
-    uv = UsdGeom.PrimvarsAPI(visor).GetPrimvar('st')
-    assert len(uv.Get()) == len(visor.GetPointsAttr().Get())
-    mask = UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Visor/LightMask')
+    uv = UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('st')
+    assert uv.GetInterpolation() == UsdGeom.Tokens.faceVarying and not uv.IsIndexed()
+    assert len(uv.Get()) == len(shell_mesh.GetFaceVertexIndicesAttr().Get())
+    mask = UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Shell/LightMask')
     assert Path(mask.GetInput('file').Get().resolvedPath).is_file()
     assert tuple(mask.GetInput('scale').Get()) == pytest.approx((*WAVE_EMISSION, 1.))
     assert WAVE_EMISSION[1] > 10 * max(WAVE_EMISSION[0], WAVE_EMISSION[2])
     assert mask.GetInput('scale').GetAttr().GetNumTimeSamples() == 0
-    shell_mesh = UsdGeom.Mesh.Get(stage, shell + '/neck_pitch_link')
     smoothed = UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('normals')
     assert smoothed.GetInterpolation() == UsdGeom.Tokens.vertex and not smoothed.IsIndexed()
-    assert len(smoothed.Get()) == 4
-    assert len(UsdGeom.PrimvarsAPI(shell_mesh).GetPrimvar('greenHeadColor').Get()) == 4
-    assert UsdShade.Shader.Get(stage, '/World/GreenHeadFinishes/Shell/Surface').GetInput('diffuseColor').HasConnectedSource()
-    assert tuple(smoothed.Get()[0]) == pytest.approx((0., 2**-.5, 2**-.5))
-    assert shell_mesh.GetPointsAttr().Get() == mesh.GetPointsAttr().Get()
-    assert shell_mesh.GetFaceVertexIndicesAttr().Get() == mesh.GetFaceVertexIndicesAttr().Get()
-    original_normals = UsdGeom.PrimvarsAPI.Get(stage, collision + '/neck_pitch_link').GetPrimvar('normals')
+    assert len(smoothed.Get()) == len(shell_mesh.GetPointsAttr().Get())
+    assert not material.ComputeSurfaceSource()[0].GetInput('diffuseColor').HasConnectedSource()
+    collision_mesh = UsdGeom.Mesh.Get(stage, collision + '/neck_pitch_link')
+    assert collision_mesh.GetPointsAttr().Get() == mesh.GetPointsAttr().Get()
+    assert collision_mesh.GetFaceVertexIndicesAttr().Get() == mesh.GetFaceVertexIndicesAttr().Get()
+    original_normals = UsdGeom.PrimvarsAPI(collision_mesh).GetPrimvar('normals')
     assert original_normals.IsIndexed()
     assert stage.GetRootLayer().ExportToString() == authored
 
 
-def test_head_finish_distinguishes_the_dark_visor_and_shell():
+def test_optical_repair_closes_both_wells_and_shares_the_native_rims():
     import numpy as np
-    from green_city.green_head_finish import shell_finish
+    from green_city.green_head_finish import repair_optical_recesses, wave_uvs
 
-    color, roughness, metallic = shell_finish(np.asarray([
-        (.11, 0., .16),  # Front, between the stereo cameras.
-        (.11, 0., .226),  # Transition above the brow.
-        (-.08, 0., .16),  # Back of the shell at eye height.
-        (.09, 0., .25),  # Crown above the visor.
-    ]))
-    assert color[0, 1] < color[1, 1] < color[2, 1]
-    assert color.max() < .1
-    assert color[2] == pytest.approx(color[3])
-    assert roughness[0] < roughness[2]
-    assert metallic[0] > metallic[2]
+    points, triangles = optical_recess_fixture()
+    vertices, faces = repair_optical_recesses(points, triangles)
+    centers = vertices[faces].mean(axis=1)
+    for side in (-1, 1):
+        radius = np.hypot(centers[:, 1] - side * .0317, centers[:, 2] - .159)
+        repaired = faces[radius < .025]
+        assert len(repaired) > 0
+        corners = vertices[repaired]
+        assert corners[..., 0] == pytest.approx(.125 - 5 * corners[..., 1]**2
+                                               - 3 * (corners[..., 2] - .159)**2, abs=.0001)
+        # The patch spans the full projected area, with outward-facing triangles.
+        area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])[:, 0] / 2
+        assert np.all(area > 0) and area.sum() > np.pi * .024**2
+    edges = faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+    edges, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    boundaries = vertices[edges[counts == 1]]
+    assert np.hypot(np.abs(boundaries[..., 1]) - .0317, boundaries[..., 2] - .159) == pytest.approx(.030)
+    assert wave_uvs(vertices, faces).shape == (faces.size, 2)
 
 
 def test_head_shell_normals_use_corner_angles_across_uneven_triangles():
