@@ -31,6 +31,29 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
             'art_clubboard.png', 'art_courtposter.png'} <= maps
 
 
+def test_football_cover_fits_the_sphere_and_composes_with_its_material():
+    pytest.importorskip('pxr')
+    from pxr import Ar, Usd, UsdGeom, UsdPhysics, UsdShade
+    from green_city.green_city_77_routes import BALL_RADIUS
+    from green_city.green_city_77_sport import add_ball_cover
+
+    stage = Usd.Stage.CreateInMemory()
+    ball = stage.DefinePrim('/Ball', 'Xform')
+    add_ball_cover(ball)
+    prims = list(Usd.PrimRange(ball))
+    mesh, = (prim for prim in prims if prim.IsA(UsdGeom.Mesh))
+    bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default']).ComputeWorldBound(mesh).ComputeAlignedBox()
+    assert tuple(bounds.GetMin()) == pytest.approx((-BALL_RADIUS,) * 3, abs=1e-6)
+    assert tuple(bounds.GetMax()) == pytest.approx((BALL_RADIUS,) * 3, abs=1e-6)
+    assert not any(prim.HasAPI(UsdPhysics.CollisionAPI) for prim in prims)
+    material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
+    surface = material.ComputeSurfaceSource()[0]
+    for name in ('diffuseColor', 'normal'):
+        texture = UsdShade.Shader(surface.GetInput(name).GetConnectedSource()[0].GetPrim())
+        asset = texture.GetInput('file').Get()
+        assert asset.resolvedPath and Ar.GetResolver().OpenAsset(Ar.ResolvedPath(asset.resolvedPath))
+
+
 def test_parked_fleet_keeps_placements_and_composes_after_relocation(tmp_path):
     pytest.importorskip('pxr')
     from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdShade

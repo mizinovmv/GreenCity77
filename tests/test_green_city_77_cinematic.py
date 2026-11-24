@@ -51,6 +51,31 @@ def test_shots_cover_native_events_at_one_to_one_clock_rate(take_directory):
     assert football.time(0) < 7.97 < 8.62 < football.time(football.frames - 1)
 
 
+def test_recorded_ball_orientations_are_optional_but_must_be_unit_quaternions(take_directory):
+    assert RecordedTake(take_directory).ball_orientations is None
+    path = take_directory / 'physics-observations.npz'
+    with np.load(path) as recording:
+        samples = dict(recording)
+    report_path = take_directory / 'fleet-result.json'
+    report = json.loads(report_path.read_text())
+
+    def save_rotations(rotations):
+        np.savez_compressed(path, **samples, ball_orientations=rotations)
+        report['observations_sha256'] = file_sha256(path)
+        report_path.write_text(json.dumps(report))
+
+    rotations = np.zeros((*samples['ball_positions'].shape[:2], 4), dtype=np.float32)
+    rotations[..., 3] = 1.
+    rotations[-1, 0] = (0., 1., 0., 0.)
+    save_rotations(rotations)
+    np.testing.assert_array_equal(RecordedTake(take_directory).ball_orientations, rotations)
+
+    rotations[-1, 0] = 0.
+    save_rotations(rotations)
+    with pytest.raises(ValueError, match='Invalid native ball orientations'):
+        RecordedTake(take_directory)
+
+
 def test_every_shot_moves_the_camera(take_directory):
     take = RecordedTake(take_directory)
     for shot in plan_shots(take):

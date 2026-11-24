@@ -2,11 +2,30 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from math import isfinite
+from pathlib import Path
 
 from .green_city_77_routes import BALL_RADIUS, BALL_X, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
 
 
 BALLS_ROOT = '/World/green_city_77_Balls/'
+BALL_COVER = Path(__file__).resolve().parent / 'assets' / 'classic_football.usdz'
+
+
+def add_ball_cover(ball):
+    cover = ball.GetStage().DefinePrim(ball.GetPath().AppendChild('Cover'), 'Xform')
+    cover.GetReferences().AddReference(str(BALL_COVER), '/Football')
+
+
+def spawn_classic_ball(prim_path, cfg, translation=None, orientation=None, **kwargs):
+    from isaaclab.sim.spawners.shapes.shapes import spawn_sphere
+    from pxr import UsdGeom
+
+    ball = spawn_sphere(prim_path, cfg, translation, orientation, **kwargs)
+    collider = ball.GetStage().GetPrimAtPath(ball.GetPath().AppendPath('geometry/mesh'))
+    UsdGeom.Imageable(collider).MakeInvisible()
+    add_ball_cover(ball)
+    return ball
+
 
 def ball_start(route):
     return BALL_X, route.start[1]+.11, BALL_RADIUS+.003
@@ -22,12 +41,11 @@ def spawn_balls(cfg, assignments):
             setattr(cfg.scene, route.name, AssetBaseCfg(
                 prim_path=BALLS_ROOT+route.name, collision_group=-1,
                 init_state=AssetBaseCfg.InitialStateCfg(pos=ball_start(route)),
-                spawn=sim.SphereCfg(radius=BALL_RADIUS, activate_contact_sensors=True,
+                spawn=sim.SphereCfg(radius=BALL_RADIUS, func=spawn_classic_ball, activate_contact_sensors=True,
                     rigid_props=sim.RigidBodyPropertiesCfg(linear_damping=.03, angular_damping=.02),
                     collision_props=sim.CollisionPropertiesCfg(),
                     mass_props=sim.MassPropertiesCfg(mass=.20),
-                    physics_material=sim.RigidBodyMaterialCfg(static_friction=.31, dynamic_friction=.24),
-                    visual_material=sim.PreviewSurfaceCfg(diffuse_color=(.83,.49,.047), roughness=.58))))
+                    physics_material=sim.RigidBodyMaterialCfg(static_friction=.31, dynamic_friction=.24))))
 
 
 @dataclass
@@ -38,9 +56,10 @@ class BallScore:
     first_contact_s: float | None = None
     goal_s: float | None = None
     valid: bool = True
+    orientation_xyzw: tuple[float, float, float, float] = (0., 0., 0., 1.)
 
-    def observe(self, t, position, ankle_force_n):
-        if not all(map(isfinite, (*position, ankle_force_n))):
+    def observe(self, t, position, ankle_force_n, orientation_xyzw=(0., 0., 0., 1.)):
+        if not all(map(isfinite, (*position, *orientation_xyzw, ankle_force_n))):
             self.valid = False
             return
         self.force_n = max(ankle_force_n, self.force_n)
@@ -49,6 +68,7 @@ class BallScore:
         x, y, z = position
         px, py, pz = self.xyz
         self.xyz = tuple(position)
+        self.orientation_xyzw = tuple(orientation_xyzw)
         line = GOAL_X + BALL_RADIUS  # whole ball over the goal line
         if not (self.goal_s is None and self.first_contact_s is not None and px < line <= x):
             return
@@ -103,9 +123,9 @@ def observe_balls(env, assignments):
         substep += 1
         dt = env.cfg.sim.dt
         for name, (body, contacts) in views.items():
-            position = wp.to_torch(body.get_transforms())[0,:3].tolist()
+            pose = wp.to_torch(body.get_transforms())[0].tolist()
             force = wp.to_torch(contacts.get_normal_contact_force_matrix(dt=dt)).norm(dim=-1).amax().item()
-            scores[name].observe(round(substep*dt, 6), position, force)
+            scores[name].observe(round(substep*dt, 6), pose[:3], force, pose[3:])
 
     sim.step = observe_step
     try:
