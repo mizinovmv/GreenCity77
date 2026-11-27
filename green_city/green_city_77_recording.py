@@ -24,7 +24,7 @@ def verify_human_control(report, frames):
     if (counts.shape != (len(missions), len(MODES)) or counts.dtype.kind not in 'iu'
             or np.any(counts < 0) or np.any(counts.sum(axis=1) != frames)):
         raise ValueError('Every recorded robot needs a policy decision on every control step')
-    speakers = {turn['route'] for turn in report['conversation']['turns']}
+    speakers = {turn['route'] for turn in report.get('conversation', {}).get('turns', ())}
     for mission, row in zip(missions, counts):
         required = {mission['requested_gait'], 'rest'}
         if 'ball' in mission:
@@ -78,6 +78,24 @@ class RecordedTake:
             raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
         dialogue = self.report.get('conversation')
         layout = self.report.get('layout')
+        plan_file = directory / 'task-plan.json'
+        plan_sha = self.report.get('task_plan_sha256')
+        if plan_sha or layout == 'task_plan' or plan_file.is_file() or any('assigned_task' in m for m in missions):
+            from .task_planner import MARKET_TASKS, missions_by_route, parse_plan
+
+            raw_plan = plan_file.read_bytes() if plan_file.is_file() else None
+            if raw_plan is None or sha256(raw_plan).hexdigest() != plan_sha:
+                raise ValueError('The task plan does not match the fleet result')
+            plan = parse_plan(raw_plan)
+            assigned = missions_by_route(plan)
+            reported = {m['route']: {'robot': m.get('robot'), 'task': m.get('assigned_task')} for m in missions}
+            speakers = {turn['route'] for turn in (dialogue or {}).get('turns', ())}
+            expected_speakers = {route for route, m in assigned.items()
+                                 if plan['market_conversation'] and m['task'] in MARKET_TASKS}
+            if (reported != assigned or len(reported) != robots or speakers != expected_speakers
+                    or any((m['assigned_task'] == 'harbor_signal') != bool(m.get('harbor_signal', {}).get('success'))
+                           for m in missions)):
+                raise ValueError('The recorded missions do not match the task plan')
         if layout in ('neighborhood', 'resident_pair'):
             from .green_city_77_neighborhood import RESIDENTS
             by_route = {mission['route']: mission for mission in missions}

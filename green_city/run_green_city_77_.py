@@ -74,14 +74,14 @@ def world_geometry(cfg, district, surroundings):
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
-                human_motion_checkpoint=None, human_motion_gain=.75):
+                human_motion_checkpoint=None, human_motion_gain=.75, harbor_signal=None):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
     from pxr import UsdPhysics
     from green_diagnostic.run import guard_root
     from green_locomotion.wbc_policy import NativeGreenWBC
-    from .green_city_77_dialogue import MarketDialogue
+    from .green_city_77_dialogue import MarketDialogue, hold_forward
 
     duties = [Duty(assignment) for assignment in assignments]
     robot = env.scene['robot']
@@ -98,8 +98,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     env.reset(seed=seed)
     policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'], controller_config=controller_config)
     dialogue = MarketDialogue(conversation_pair, assignments, policy.controller, robot) if conversation_pair else None
+    hold_positions = dialogue.hold_positions if dialogue else {}
     signal = None
-    if neighborhood and conversation_pair:
+    if harbor_signal is None:
+        harbor_signal = neighborhood and conversation_pair
+    if harbor_signal:
         from .green_city_77_neighborhood import HarborSignal
         attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt)
@@ -141,8 +144,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     def minimum_spacing(xy):
         return float(np.linalg.norm(xy[first] - xy[second], axis=1).min())
 
-    start_gap = minimum_spacing(pose[:, :2])
-    if start_gap < MIN_START_SPACING_M:
+    start_gap = minimum_spacing(pose[:, :2]) if first.size else None
+    if start_gap is not None and start_gap < MIN_START_SPACING_M:
         raise RuntimeError(f'Closest spawned robots are {start_gap:.3f} m apart')
     dt = env.step_dt
     steps = round(seconds / dt)
@@ -188,7 +191,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if signal and duties[signal.index].complete:
                 holding = [*holding, signal.index]
             if holding:
-                vx[holding] = dialogue.hold_forward(holding, pose, velocity, yaw)
+                vx[holding] = hold_forward(hold_positions, holding, pose, velocity, yaw)
                 wz[holding] = 0.
             elif dialogue:
                 resumed = dialogue.resume(t, vx)
@@ -205,7 +208,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 for i in holding:
                     # Resolve the full station error in the current base frame.
                     # Allow small recovery steps once the stationary deadband is exceeded.
-                    anchor = dialogue.hold_positions[i]
+                    anchor = hold_positions[i]
                     forward = np.array([np.cos(yaw[i]), np.sin(yaw[i])])
                     lateral = np.array([-forward[1], forward[0]])
                     error_xy = anchor - pose[i, :2]
@@ -252,7 +255,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 fz = foot_forces[:, 0, :, 2].sum(dim=1)
                 dynamics = torch.stack((com_z, fz), dim=1).cpu().numpy()
             gait.record(step, vx, speeds, pose, gravity, contact, feet_xyz, shoulder_actual, flight, dynamics)
-            minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
+            if minimum_gap is not None:
+                minimum_gap = min(minimum_gap, minimum_spacing(pose[:, :2]))
             hold_support = ~flight.any(axis=1) if waterfront else force.max(axis=1) > CONTACT_N
             for duty, p, g, f, v, held in zip(duties, pose, gravity, force, speeds, hold_support):
                 duty.observe((step+1)*dt, dt, p[:2], g, p[2], f, v, hold_support=held)
@@ -314,7 +318,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     return dict(seed=seed, robots=robot.num_instances, joints_per_robot=robot.num_joints,
                 shared_world=True, physics_dt_s=env.cfg.sim.dt, control_dt_s=dt,
                 physics_steps=steps*env.cfg.decimation, sim_seconds=steps*dt, wall_seconds=elapsed,
-                minimum_start_spacing_m=round(start_gap, 3), minimum_robot_spacing_m=round(minimum_gap, 3),
+                minimum_start_spacing_m=round(start_gap, 3) if start_gap is not None else None,
+                minimum_robot_spacing_m=round(minimum_gap, 3) if minimum_gap is not None else None,
                 successful=sum(row['success'] for row in rows),
                 missions=rows, **checkpoint_metadata)
 
@@ -349,9 +354,22 @@ def main():
                         help='Every Green walks to the muster point, runs along the quay, then stops')
     parser.add_argument('--neighborhood', action='store_true', help='Six residents on separate city errands')
     parser.add_argument('--resident-pair', type=int, choices=(1, 2, 3), help='Walk and run two named residents on distant lanes')
+    parser.add_argument('--task-plan', type=Path, help='Validated city task plan from green_city.task_planner')
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    task_plan = None
+    if args.task_plan:
+        from .task_planner import compile_plan, parse_plan
+
+        if args.resident_pair or args.waterfront_run or args.robots is not None or args.conversation or args.runners:
+            parser.error('--task-plan selects the fleet, routes and conversation')
+        try:
+            plan_bytes = args.task_plan.read_bytes()
+            task_plan = parse_plan(plan_bytes)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        args.neighborhood = True
     if args.neighborhood or args.resident_pair:
         if args.neighborhood and (args.resident_pair or args.waterfront_run):
             parser.error('Choose the six-resident street or a resident pair')
@@ -361,7 +379,8 @@ def main():
             if not (args.checkpoint and args.phase_checkpoint and args.run_checkpoint):
                 parser.error('The neighborhood requires the street, walking and running checkpoints')
             args.runners = 1
-            args.run_spring = args.walk_rhythm = args.lane_feedback = args.conversation = True
+            args.run_spring = args.walk_rhythm = args.lane_feedback = True
+            args.conversation = task_plan is None or task_plan['market_conversation']
         else:
             args.waterfront_run = True
     elif args.robots is not None and not FLEET_RANGE[0] <= args.robots <= FLEET_RANGE[1]:
@@ -416,7 +435,11 @@ def main():
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
 
     seed = randbits(32) if args.seed is None else args.seed
-    if args.neighborhood or args.resident_pair:
+    harbor_signal = None
+    if task_plan is not None:
+        assignments, missions = compile_plan(task_plan, seed)
+        harbor_signal = any(entry['task'] == 'harbor_signal' for entry in missions.values())
+    elif args.neighborhood or args.resident_pair:
         from .green_city_77_neighborhood import assign_residents
         assignments = assign_residents(seed, args.resident_pair)
     elif args.waterfront_run:
@@ -468,10 +491,18 @@ def main():
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
                                  neighborhood=bool(args.neighborhood or args.resident_pair),
-                                 controller_config=controller_config)
+                                 controller_config=controller_config, harbor_signal=harbor_signal)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
                           actuator_profile='real-v1 (simulation assumptions)', lane_feedback=args.lane_feedback,
                           run_airborne=args.run_airborne, run_spring=args.run_spring)
+            if task_plan is not None:
+                result['task_plan_sha256'] = sha256(plan_bytes).hexdigest()
+                if len(assignments) != 6 or not (conversation_pair and harbor_signal):
+                    result['layout'] = 'task_plan'
+                for row in result['missions']:
+                    mission = missions[row['route']]
+                    row.update(robot=mission['robot'], assigned_task=mission['task'])
+                Path('task-plan.json').write_bytes(plan_bytes)
             if args.waterfront_run and surroundings:
                 result['waterfront_coast_sha256'] = sha256(surroundings.read_bytes()).hexdigest()
             Path('fleet-result.json').write_text(json.dumps(result, indent=2, allow_nan=False) + '\n')
