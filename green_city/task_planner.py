@@ -34,7 +34,13 @@ PLAN_SCHEMA = object_schema(version={'type': 'integer', 'enum': [1]},
 
 
 def parse_plan(raw):
-    plan = json.loads(raw)
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError('Repeated fields in city task plan')
+        return fields
+
+    plan = json.loads(raw, object_pairs_hook=unique_fields)
     if (not isinstance(plan, dict) or plan.keys() != PLAN_SCHEMA['properties'].keys()
             or type(plan['version']) is not int or plan['version'] != 1
             or type(plan['market_conversation']) is not bool):
@@ -65,10 +71,14 @@ def parse_plan(raw):
     return plan
 
 
+def missions_by_route(plan):
+    return {TASKS[entry['task']][0]: entry for entry in plan['assignments']}
+
+
 def compile_plan(plan, seed):
     from .green_city_77_neighborhood import assign_residents
 
-    missions = {TASKS[entry['task']][0]: entry for entry in plan['assignments']}
+    missions = missions_by_route(plan)
     assignments = [a for a in assign_residents(seed) if a.route.name in missions]
     return assignments, missions
 
@@ -98,6 +108,7 @@ English request (JSON string): {json.dumps(request)}
         cmd = ['codex', 'exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
                '--sandbox', 'read-only', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
                '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'hooks', '--disable', 'plugins',
+               '--disable', 'multi_agent', '--disable', 'multi_agent_v2',
                '--output-schema', str(schema), '--output-last-message', str(answer), '-']
         try:
             subprocess.run(cmd, input=instructions, encoding='utf-8', cwd=directory, check=True,

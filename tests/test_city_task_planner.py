@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ import pytest
 from green_city.green_city_77_cinematography import plan_shots
 from green_city.green_city_77_dialogue import plan_dialogue
 from green_city.green_city_77_neighborhood import assign_residents
+from green_city.green_city_77_recording import RecordedTake
 from green_city.task_planner import compile_plan, parse_plan, plan_with_codex
 
 
@@ -39,6 +41,8 @@ def test_plan_selects_existing_routes_and_live_dialogue_in_seeded_order():
     (payload((1, 'market_east'), conversation=True), 'both market approaches'),
     (payload((1, 'crosswalk'), unresolved=['deliver a parcel']), 'deliver a parcel'),
     ('{"version":1,"position":[0,0,0]}', 'version 1'),
+    (payload((1, 'market_east')).replace('"market_conversation":', '"market_conversation": true, "market_conversation":'), 'Repeated fields'),
+    (payload((1, 'crosswalk')).replace('"robot":', '"robot": 2, "robot":'), 'Repeated fields'),
 ])
 def test_invalid_plan_is_rejected(raw, error):
     with pytest.raises(ValueError, match=error):
@@ -63,13 +67,23 @@ def test_codex_reads_request_as_data_and_output_is_validated(monkeypatch):
     assert plan_with_codex(request)['assignments'] == [{'robot': 2, 'task': 'football'}]
 
 
-def test_single_role_has_a_shot_covering_the_observed_task():
-    assignments, _ = compile_plan(parse_plan(payload((2, 'harbor_signal'))), 17)
-    route = assignments[0].route
-    mission = dict(assigned_task='harbor_signal', start_xy=route.start,
-                   checkpoint_xy=[route.point(d) for d in route.checkpoints], harbor_signal={'start_s': 15.})
-    take = SimpleNamespace(report=dict(layout='task_plan', missions=[mission]), first_s=.02, last_s=36.,
-                           smoothed_xy=lambda t, i: route.point(route.checkpoints[-1]))
+def test_market_pair_cut_includes_both_turns():
+    missions = [dict(route=route, assigned_task=task) for route, task in
+                (('market_0_0', 'market_west'), ('market_0_1', 'market_east'))]
+    turns = [dict(route=m['route'], start_s=t) for m, t in zip(missions, (11., 13.8))]
+    take = SimpleNamespace(report=dict(layout='task_plan', missions=missions, conversation={'turns': turns}),
+                           first_s=.02, last_s=36., smoothed_xy=lambda t, i: (i, 0))
     shot, = plan_shots(take)
-    assert shot.actor == 0 and shot.name == '01-harbor_signal'
-    assert shot.start_s < 15. < shot.start_s + shot.duration_s
+    assert shot.name == '09-dialogue'
+    assert shot.start_s < 11. and shot.start_s + shot.duration_s > 13.8 + 2.8
+
+
+def test_recording_rejects_a_mission_mislabeled_with_another_robot(tmp_path):
+    raw = payload((6, 'football')).encode()
+    (tmp_path / 'task-plan.json').write_bytes(raw)
+    report = dict(robots=1, successful=1, shared_world=True, layout='task_plan',
+                  checkpoint_sha256='a' * 64, task_plan_sha256=sha256(raw).hexdigest(),
+                  missions=[dict(route='football_1', robot=1, assigned_task='football', success=True)])
+    (tmp_path / 'fleet-result.json').write_text(json.dumps(report))
+    with pytest.raises(ValueError, match='recorded missions'):
+        RecordedTake(tmp_path)
