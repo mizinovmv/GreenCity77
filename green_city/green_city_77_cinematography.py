@@ -106,6 +106,21 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
         return Shot(name, 'sunset', start, length, length / 2.,
                     (*eye, 1.87), (0., 0., 0.), (*aim, .99), (0., 0., 0.), 24., 16., index)
 
+    if take.report.get('layout') == 'task_plan':
+        shots = []
+        for i, mission in enumerate(missions):
+            if 'harbor_signal' in mission:
+                event = mission['harbor_signal']['start_s']
+            elif 'ball' in mission:
+                event = mission['ball']['first_contact_s']
+            elif 'running' in mission:
+                event = mission['running']['window_s'][0]
+            else:
+                event = mission['depart_at_s']
+            start = window(event, .8, 6.)
+            shots.append(follow(f'{i+1:02d}-{mission["assigned_task"]}', i, start, 6.))
+        return tuple(shots)
+
     if missions[0]['duty'] == 'waterfront_run':
         # Face the front rank at street level. Keep the lens clear of the
         # parked vehicles on the road side and the kiosks on the water side.

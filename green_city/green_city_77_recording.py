@@ -24,7 +24,7 @@ def verify_human_control(report, frames):
     if (counts.shape != (len(missions), len(MODES)) or counts.dtype.kind not in 'iu'
             or np.any(counts < 0) or np.any(counts.sum(axis=1) != frames)):
         raise ValueError('Every recorded robot needs a policy decision on every control step')
-    speakers = {turn['route'] for turn in report['conversation']['turns']}
+    speakers = {turn['route'] for turn in report.get('conversation', {}).get('turns', ())}
     for mission, row in zip(missions, counts):
         required = {mission['requested_gait'], 'rest'}
         if 'ball' in mission:
@@ -76,6 +76,9 @@ class RecordedTake:
             raise ValueError('The cinematic needs a successful shared-world fleet result')
         if not self.report.get('checkpoint_sha256'):
             raise ValueError('The fleet result is missing the trained checkpoint SHA-256')
+        plan_sha = self.report.get('task_plan_sha256')
+        if plan_sha and file_sha256(directory / 'task-plan.json') != plan_sha:
+            raise ValueError('The task plan does not match the fleet result')
         dialogue = self.report.get('conversation')
         layout = self.report.get('layout')
         if layout in ('neighborhood', 'resident_pair'):
