@@ -1,10 +1,14 @@
-"""Painted harbour football court with its existing physical enclosure."""
+"""Painted harbour football court with physical goal netting."""
 from math import cos, pi, sin, tau
 
 from .green_city_77_details import Details
 from .green_city_77_frontage import lettered_panel, poster
 from .geometry import PALETTE
 from ..green_city_77_routes import COURT_Y, GOAL_HALF_WIDTH, GOAL_HEIGHT, GOAL_X
+
+
+NET_DEPTH = 2.38
+NET_BACK_HEIGHT = 1.26
 
 
 def arc(detail, x, y, radius, start, span):
@@ -35,6 +39,29 @@ def court_dressing(asset, mid):
     lettered_panel(asset, '/Asset/Court/ClubBoard', 'ФК «Прибой»', (mid,-3.213,1.02), (2.94,.44),
                    style='enamel', subtitle='СПОРТИВНАЯ ГАВАНЬ')
     poster(asset, '/Asset/Court/CourtPoster', (-55.5,3.309,.76), 'Кубок причала', 'МИНИ-ФУТБОЛ · 5×5', sport=True)
+
+
+def goal_side_nets(asset, goal, detail, center_y):
+    back = GOAL_X + NET_DEPTH
+    front = GOAL_X + .16
+    thickness = .06
+    for index, side in enumerate((-1, 1)):
+        y = center_y + side * GOAL_HALF_WIDTH
+        # Keep the collider behind the scoring plane and flush with the backstop.
+        # The shaded strands show the net surface. A single collider catches a
+        # rolling ball without relying on gaps between individual strands.
+        asset.box(f'{goal}/SideNet_{index}/Collision',
+                  ((front + back) / 2., y + side * thickness / 2., NET_BACK_HEIGHT / 2.),
+                  (back - front, thickness, NET_BACK_HEIGHT), friction=.68)
+        for station in range(17):
+            fraction = station / 16.
+            x = GOAL_X + NET_DEPTH * fraction
+            roof = (1. - fraction) * GOAL_HEIGHT + fraction * NET_BACK_HEIGHT
+            detail.tube((x, y, .04), (x, y, roof), .007, 'goal_net', sides=5)
+        for strand in range(1, 11):
+            height = strand / 10.
+            detail.tube((GOAL_X, y, height * GOAL_HEIGHT),
+                        (back, y, height * NET_BACK_HEIGHT), .007, 'goal_net', sides=5)
 
 
 def football_court(asset):
@@ -71,8 +98,8 @@ def football_court(asset):
             asset.cylinder(stem+'/Collision',(GOAL_X,yy,z/2),.046,z)
             detail.tube((GOAL_X,yy,z),(GOAL_X+2.4,yy,.095),.029,'steel')
         detail.tube((GOAL_X,y-width-.05,z),(GOAL_X,y+width+.05,z),.045,'shell_stone')
-        net_x = GOAL_X + 2.38
-        box(goal+'/NetCollision',(net_x,y,.63),(.067,2*width,1.26))
+        net_x = GOAL_X + NET_DEPTH
+        box(goal+'/NetCollision',(net_x,y,NET_BACK_HEIGHT/2.),(.067,2*width,NET_BACK_HEIGHT))
         for j in range(17):
             yy = y-width+j*(2*width/16)
             detail.tube((net_x,yy,.04),(net_x,yy,1.27),.008,'goal_net',sides=5)
@@ -80,6 +107,7 @@ def football_court(asset):
         for j in range(9):
             zz = .063+j*.149
             detail.tube((net_x,y-width,zz),(net_x,y+width,zz),.008,'goal_net',sides=5)
+        goal_side_nets(asset, goal, detail, y)
         detail.write(asset, goal+'/Fittings')
     for i, y in enumerate((-3.21,0.,3.21)):
         fence = f'{path}/Fence_{i}'
