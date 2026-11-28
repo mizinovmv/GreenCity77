@@ -79,6 +79,37 @@ def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
     relief, _ = water_relief(x, y, cloud)
     row_gradient = np.roll(relief, -1, axis=0) - np.roll(relief, 1, axis=0)
     assert np.mean(slopes[..., 1] * row_gradient) > 0.
+    roughness = UsdShade.Shader(surface.GetInput('roughness').GetConnectedSource()[0].GetPrim())
+    transform = normal.GetInput('st').GetConnectedSource()[0].GetPrim()
+    assert transform == roughness.GetInput('st').GetConnectedSource()[0].GetPrim()
+    translation = UsdShade.Shader(transform).GetInput('translation')
+    assert tuple(translation.Get(Usd.TimeCode(0.))) == (0., 0.)
+    assert tuple(translation.Get(Usd.TimeCode(2 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-.138, .184))
+    assert tuple(translation.Get(Usd.TimeCode(91 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-6.279, 8.372))
+
+
+def test_tall_palm_sways_about_the_crown_on_the_recording_clock(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+    from green_city.assets.coast import instance, palm
+
+    palm(tmp_path, 0)
+    recording = Usd.Stage.CreateNew(str(tmp_path / 'recording.usda'))
+    recording.SetTimeCodesPerSecond(50.)
+    instance(recording, '/World/Palm', 'palm_0', (3., 5., -.16), 28.)
+    frond = UsdGeom.Mesh.Get(recording, '/World/Palm/Frond_0')
+    assert frond.GetPrim().IsInstanceProxy() and not frond.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    points = frond.GetPointsAttr().Get()
+    root = Gf.Vec3d((points[0] + points[1]) * .5)
+    tip = Gf.Vec3d(points[-1])
+    mesh = UsdGeom.Xformable(frond)
+    matrices = [mesh.GetLocalTransformation(Usd.TimeCode(50. * t)) for t in (0., .85, 2.1, 3.25)]
+    assert all((matrix.Transform(root) - root).GetLength() < 1e-6 for matrix in matrices)
+    assert max((matrix.Transform(tip) - matrices[0].Transform(tip)).GetLength() for matrix in matrices) > .05
+    assert not frond.GetPointsAttr().ValueMightBeTimeVarying()
+    animated = frond.GetPrim().GetAttribute('xformOp:rotateXYZ:breeze')
+    assert animated.GetTimeSamples()[-1] == pytest.approx(6000.)
+    assert animated.Get(Usd.TimeCode(3600.)) != animated.Get(Usd.TimeCode(3700.))
 
 
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):

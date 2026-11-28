@@ -8,6 +8,7 @@ import random
 from pxr import Gf, Usd, UsdGeom
 
 from .coastal_materials import coastal_surface
+from .coastal_motion import sway_palms
 from .street_details import street_details
 from .terrace import terrace
 from .trim import frieze
@@ -162,6 +163,7 @@ def palm(root, variant):
         coloured_mesh(asset, f'/Asset/Frond_{i}', points, faces, material, colours, double_sided=True)
     for material in ('leaf', 'young_leaf'):
         finish_coloured_mesh(asset, material, .16, .31)
+    sway_palms(asset.stage, variant)
     asset.save()
 
 
