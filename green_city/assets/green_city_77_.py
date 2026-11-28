@@ -3,7 +3,7 @@ from math import cos, sin
 
 from pxr import Sdf, UsdGeom, UsdShade
 
-from .crossing_details import ROAD_IVORY, crosswalk_paint, curb_and_ramps, signal
+from .crossing_details import DRAIN_LENGTH, ROAD_IVORY, crosswalk_paint, curb_and_ramps, signal
 from .green_city_77_cars import street_traffic
 from .green_city_77_court import football_court
 from .green_city_77_details import Details
@@ -16,6 +16,7 @@ from ..lighting import write_green_city_77_skies
 
 
 BOULEVARD_START = -54.75
+DRAIN_GRATES = ((-52.3, 2.57), (-43.2, -2.58), (-31.7, 2.57), (-19.6, -2.58), (-5.25, 2.57))
 
 
 def paving(asset, name, low, high, material, repeat_m, photo=None):
@@ -64,8 +65,8 @@ def marks(asset):
             hue = 'jetty_inlay' if route.duty == 'quay_patrol' else 'road_ochre'
             for side in (-1,1):
                 box((x,y+.47*side,.004),(.64,.047,.005),hue)
-    for x, y in ((-52.3,2.57),(-43.2,-2.58),(-31.7,2.57),(-19.6,-2.58),(-5.25,2.57)):
-        box((x,y,.003),(.68,.27,.005),'graphite')
+    for x, y in DRAIN_GRATES:
+        box((x,y,.003),(DRAIN_LENGTH,.27,.005),'graphite')
         for j in range(9):
             box((x+(j-4)*.066,y,.006),(.025,.22,.004),'aged_copper')
     for x, y in ((-51.,.92),(-28.1,-.51),(-6.7,.69)):
@@ -75,7 +76,7 @@ def marks(asset):
             box((x+(j-2)*.075,y,.010),(.021,.25,.003),'graphite')
     detail.write(asset, '/Asset/Markings')
     crosswalk_paint(asset, reserved)
-    curb_and_ramps(asset, BOULEVARD_START, X_MAX, ROAD_HALF_WIDTH, reserved)
+    curb_and_ramps(asset, BOULEVARD_START, X_MAX, ROAD_HALF_WIDTH, reserved, DRAIN_GRATES)
 
 
 def signals(asset):

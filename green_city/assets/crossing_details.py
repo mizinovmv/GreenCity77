@@ -11,6 +11,7 @@ from .green_city_77_details import Details
 
 
 RAMP_HALF_LENGTH = 2.395
+DRAIN_LENGTH = .68
 ROAD_IVORY = ((.68, .65, .53), .76, 0.)
 _WALK = (
     '.....##....',
@@ -116,7 +117,7 @@ def crosswalk_paint(asset, crossings):
     surface.CreateInput('opacityThreshold', types.Float).Set(.50)
 
 
-def curb_and_ramps(asset, left, right, road_edge, crossings):
+def curb_and_ramps(asset, left, right, road_edge, crossings, drains):
     PALETTE.update({
         'curb_joint': ((.126, .132, .128), .86, 0.),
         'curb_stone': ((.43, .44, .40), .69, 0.),
@@ -125,12 +126,17 @@ def curb_and_ramps(asset, left, right, road_edge, crossings):
         'tactile_ochre_pale': ((.60, .381, .103), .77, 0.),
     })
     curb = Details()
-    gaps = [edge for x in crossings for edge in (x - RAMP_HALF_LENGTH, x + RAMP_HALF_LENGTH)]
-    spans = zip([left, *gaps[1::2]], [*gaps[::2], right])
-    for start, end in spans:
-        count = max(1, round((end - start) / .94))
-        length = (end - start) / count
-        for side in (-1, 1):
+    for side in (-1, 1):
+        drain_half_length = DRAIN_LENGTH / 2 + .012
+        openings = [(x - RAMP_HALF_LENGTH, x + RAMP_HALF_LENGTH) for x in crossings]
+        openings += [(x - drain_half_length, x + drain_half_length) for x, y in drains if y * side > 0]
+        cursor = left
+        for end, resume in [*sorted(openings), (right, right)]:
+            start, cursor = cursor, max(cursor, resume)
+            if end - start <= .010:
+                continue
+            count = max(1, round((end - start) / .94))
+            length = (end - start) / count
             y = side * (road_edge + .035)
             curb.box(((start + end) / 2, y, .0015), (end - start, .235, .003), 'curb_joint')
             for i in range(count):

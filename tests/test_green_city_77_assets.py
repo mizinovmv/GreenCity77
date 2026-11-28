@@ -114,7 +114,7 @@ def test_crossings_keep_existing_collision_and_emissive_signal_states(tmp_path):
     import numpy as np
     from PIL import Image
     from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
-    from green_city.assets.green_city_77_ import write_district
+    from green_city.assets.green_city_77_ import DRAIN_GRATES, DRAIN_LENGTH, write_district
     from green_city.green_city_77_routes import CROSSINGS
 
     stage = Usd.Stage.Open(str(write_district(tmp_path/'green_city_77_.usda')))
@@ -129,6 +129,14 @@ def test_crossings_keep_existing_collision_and_emissive_signal_states(tmp_path):
         paint_opacity = np.asarray(image.getchannel('A'))
     assert .75 < (paint_opacity == 255).mean() < .97
     assert not paint_opacity[:, 0].any() and not paint_opacity[:, -1].any()
+    curb = stage.GetPrimAtPath('/Asset/Markings/CurbStones')
+    for material in curb.GetChildren():
+        stones = np.asarray(UsdGeom.Mesh(material).GetPointsAttr().Get()).reshape(-1, 8, 3)
+        sides = stones[:, :, 1].mean(axis=1)
+        starts, ends = stones[:, :, 0].min(axis=1), stones[:, :, 0].max(axis=1)
+        for x, y in DRAIN_GRATES:
+            covered = (sides * y > 0) & (starts < x + DRAIN_LENGTH / 2) & (ends > x - DRAIN_LENGTH / 2)
+            assert not covered.any()
     signals = stage.GetPrimAtPath('/Asset/Signals')
     collision = {str(p.GetPath()) for p in Usd.PrimRange(signals) if p.HasAPI(UsdPhysics.CollisionAPI)}
     expected = set()
