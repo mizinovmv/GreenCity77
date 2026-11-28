@@ -7,8 +7,14 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
 base_freeze=/home/mmv/isaac_lab_arena/issue5/models/original-green-wbc-20261114
 checkpoint_args=()
+shared_motor=false
+for arg in "$@"; do
+    case "$arg" in --shared-motor|--shared-motor=*) shared_motor=true ;; esac
+done
 if [[ -f ${GREEN_WBC_FREEZE:-} ]]; then
-    checkpoint_args=(--checkpoint "$(realpath -- "$GREEN_WBC_FREEZE")")
+    if [[ "$shared_motor" == false ]]; then
+        checkpoint_args=(--checkpoint "$(realpath -- "$GREEN_WBC_FREEZE")")
+    fi
     # The native controller still reads its joint references and command limits from the bundle.
     export GREEN_WBC_FREEZE=${GREEN_WBC_BASE_FREEZE:-$base_freeze}
 else

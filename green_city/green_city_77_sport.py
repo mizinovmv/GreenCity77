@@ -55,16 +55,18 @@ class BallScore:
     force_n: float = 0.
     first_contact_s: float | None = None
     goal_s: float | None = None
+    striking_foot: str | None = None
     valid: bool = True
     orientation_xyzw: tuple[float, float, float, float] = (0., 0., 0., 1.)
 
-    def observe(self, t, position, ankle_force_n, orientation_xyzw=(0., 0., 0., 1.)):
+    def observe(self, t, position, ankle_force_n, orientation_xyzw=(0., 0., 0., 1.), foot=None):
         if not all(map(isfinite, (*position, *orientation_xyzw, ankle_force_n))):
             self.valid = False
             return
         self.force_n = max(ankle_force_n, self.force_n)
         if self.first_contact_s is None and ankle_force_n > 1.:
             self.first_contact_s = t
+            self.striking_foot = foot
         x, y, z = position
         px, py, pz = self.xyz
         self.xyz = tuple(position)
@@ -87,7 +89,7 @@ class BallScore:
         else:
             reason = 'success'
         return dict(success=reason == 'success', reason=reason, first_contact_s=self.first_contact_s,
-                    goal_s=self.goal_s, peak_ankle_force_n=round(self.force_n, 3), final_xyz=self.xyz)
+                    goal_s=self.goal_s, striking_foot=self.striking_foot, peak_ankle_force_n=round(self.force_n, 3), final_xyz=self.xyz)
 
 
 @contextmanager
@@ -110,6 +112,7 @@ def observe_balls(env, assignments):
         body = physics.create_rigid_body_view(path)
         if len(feet) != 2 or body.count != 1:
             raise RuntimeError(f'Missing native ball or ankle bodies for {route.name}')
+        feet.sort()  # left, right
         contacts = physics.create_rigid_contact_view([path], filter_patterns=[feet], max_contact_data_count=32)
         views[route.name] = body, contacts
     scores = {a.route.name: BallScore(a.route.start[1], ball_start(a.route))
@@ -124,8 +127,10 @@ def observe_balls(env, assignments):
         dt = env.cfg.sim.dt
         for name, (body, contacts) in views.items():
             pose = wp.to_torch(body.get_transforms())[0].tolist()
-            force = wp.to_torch(contacts.get_normal_contact_force_matrix(dt=dt)).norm(dim=-1).amax().item()
-            scores[name].observe(round(substep*dt, 6), pose[:3], force, pose[3:])
+            forces = wp.to_torch(contacts.get_normal_contact_force_matrix(dt=dt)).norm(dim=-1).reshape(-1)
+            force = forces.amax().item()
+            foot = ('left','right')[forces.argmax().item()] if len(forces) == 2 else None
+            scores[name].observe(round(substep*dt, 6), pose[:3], force, pose[3:], foot)
 
     sim.step = observe_step
     try:
