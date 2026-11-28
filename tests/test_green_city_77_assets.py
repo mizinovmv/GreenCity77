@@ -85,6 +85,7 @@ def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
     translation = UsdShade.Shader(transform).GetInput('translation')
     assert tuple(translation.Get(Usd.TimeCode(0.))) == (0., 0.)
     assert tuple(translation.Get(Usd.TimeCode(2 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-.138, .184))
+    assert tuple(translation.Get(Usd.TimeCode(91 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-6.279, 8.372))
 
 
 def test_tall_palm_sways_about_the_crown_on_the_recording_clock(tmp_path):
@@ -107,7 +108,8 @@ def test_tall_palm_sways_about_the_crown_on_the_recording_clock(tmp_path):
     assert max((matrix.Transform(tip) - matrices[0].Transform(tip)).GetLength() for matrix in matrices) > .05
     assert not frond.GetPointsAttr().ValueMightBeTimeVarying()
     animated = frond.GetPrim().GetAttribute('xformOp:rotateXYZ:breeze')
-    assert animated.GetTimeSamples()[-1] == pytest.approx(3000.)
+    assert animated.GetTimeSamples()[-1] == pytest.approx(6000.)
+    assert animated.Get(Usd.TimeCode(3600.)) != animated.Get(Usd.TimeCode(3700.))
 
 
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):

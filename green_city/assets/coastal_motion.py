@@ -5,7 +5,7 @@ from math import cos, sin, tau
 from pxr import Gf, Sdf, UsdGeom
 
 
-MOTION_SECONDS = 60
+MOTION_SECONDS = 120
 
 
 def sway_palms(stage, variant):
