@@ -15,19 +15,29 @@ def test_potted_palms_keep_their_placement_and_compose_as_scenery(tmp_path):
     write_planters(asset)
     stage = Usd.Stage.Open(str(asset.save()))
     planters = list(stage.GetPrimAtPath('/Asset/Planters').GetChildren())
-    assert len(planters) == 8
-    assert tuple(planters[-1].GetAttribute('xformOp:translate').Get()) == (-14.35, 11.33, 0.)
+    placements = ((-54.62,-10.12,1.), (-41.64,-10.16,.77), (-27.12,-10.15,.94), (-13.83,-10.14,1.04),
+                  (.48,-10.09,.89), (-42.34,11.38,.91), (-29.62,11.37,1.07), (-14.35,11.33,.77))
+    assert len(planters) == len(placements)
     assert not any(prim.HasAPI(UsdPhysics.CollisionAPI) for prim in stage.Traverse())
-    for planter in planters:
-        leaf = UsdGeom.Mesh(planter.GetChild('planter_frond'))
-        points = leaf.GetPointsAttr().Get()
-        assert len(points) > 3000 and leaf.GetDoubleSidedAttr().Get()
-        assert all(.98 <= normal.GetLength() <= 1.02 for normal in leaf.GetNormalsAttr().Get())
-        assert UsdGeom.Mesh.ValidateTopology(leaf.GetFaceVertexIndicesAttr().Get(),
-                                             leaf.GetFaceVertexCountsAttr().Get(), len(points))[0]
-        material, _ = UsdShade.MaterialBindingAPI(leaf).ComputeBoundMaterial()
-        source = material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
-        assert source and source[0].GetPrim().GetName() == 'VertexColour'
+    for i, (planter, (x, y, scale)) in enumerate(zip(planters, placements)):
+        assert planter.GetName() == f'Palm_{i}'
+        assert tuple(planter.GetAttribute('xformOp:translate').Get()) == (x, y, 0.)
+        assert tuple(planter.GetAttribute('xformOp:scale').Get()) == pytest.approx((scale,)*3)
+        for name, material_name, double_sided in (
+            ('Clay', 'planter_terracotta', False), ('Trunk', 'planter_trunk', False),
+            ('planter_frond', 'planter_frond', True), ('planter_frond_new', 'planter_frond_new', True),
+        ):
+            mesh = UsdGeom.Mesh(planter.GetChild(name))
+            points, normals = mesh.GetPointsAttr().Get(), mesh.GetNormalsAttr().Get()
+            assert len(points) == len(normals) and len(points) > 300
+            assert mesh.GetDoubleSidedAttr().Get() is double_sided
+            assert all(.98 <= normal.GetLength() <= 1.02 for normal in normals)
+            assert UsdGeom.Mesh.ValidateTopology(mesh.GetFaceVertexIndicesAttr().Get(),
+                                                 mesh.GetFaceVertexCountsAttr().Get(), len(points))[0]
+            material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
+            assert material.GetPrim().GetName() == material_name
+            source = material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
+            assert source and source[0].GetPrim().GetName() == 'VertexColour'
     ordinary = stage.GetPrimAtPath(ordinary.GetPath())
     material, _ = UsdShade.MaterialBindingAPI(ordinary).ComputeBoundMaterial()
     assert not material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
