@@ -9,7 +9,7 @@ def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
     from PIL import Image
     from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
 
-    from green_city.assets.finishes import finish
+    from green_city.assets.finishes import FINISHES, fields, finish, water_relief
     from green_city.assets.geometry import Asset
     from green_city.assets.sea import sea
 
@@ -35,6 +35,10 @@ def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
     assert .06 < np.sqrt(np.mean(slopes**2)) < .35
     assert np.mean(abs(slopes[0] - slopes[-1])) < .035
     assert np.mean(abs(slopes[:, 0] - slopes[:, -1])) < .035
+    _, cloud, x, y = fields(271 + FINISHES.index('water'))
+    relief, _ = water_relief(x, y, cloud)
+    row_gradient = np.roll(relief, -1, axis=0) - np.roll(relief, 1, axis=0)
+    assert np.mean(slopes[..., 1] * row_gradient) > 0.
 
 
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):

@@ -93,7 +93,8 @@ def make_maps(root):
         if key=='water':
             # The sea has about 250 metres per unscaled UV unit.
             relief_x *= relief.shape[1] * WATER_REPEATS[0] / 500.
-            relief_y *= relief.shape[0] * WATER_REPEATS[1] / 500.
+            # Image rows increase downwards while the texture coordinate increases upwards.
+            relief_y *= -relief.shape[0] * WATER_REPEATS[1] / 500.
         normal = np.stack([relief_x,relief_y,np.ones_like(grain)],axis=2)
         normal /= np.linalg.norm(normal,axis=2,keepdims=True)
         maps = {'color':(tone[:,:,None]*np.asarray(base))**(1/2.2),
