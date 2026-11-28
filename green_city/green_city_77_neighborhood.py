@@ -65,7 +65,7 @@ class HarborSignal:
         self.balance_ready = False
         self.samples = []
 
-    def apply(self, command, duty, t, amplitude=1.):
+    def apply(self, command, duty, t):
         if self.start is None and duty.complete:
             if self.tilt_limit is None:
                 self.start = round(t + .90, 3)
@@ -85,15 +85,17 @@ class HarborSignal:
         beat = .5 - .5 * cos(2 * pi * phase)
         for joint, offset in zip(self.joints, (-1.48, -.91 - .60 * beat, .38, -.30)):
             values = command.get(joint, self.neutral[joint]).copy()
-            values[self.index] = self.neutral[joint][self.index] + amplitude * offset * envelope
+            values[self.index] = self.neutral[joint][self.index] + offset * envelope
             command[joint] = values
 
-    def observe(self, t, robot, speeds, force):
+    def observe(self, t, robot, speeds, force, *, current_load=None):
         if self.start is None and self.tilt_limit is not None:
             gravity_z = float(robot.data.projected_gravity_b.torch[self.index, 2].item())
-            self.balance_ready = gravity_z <= self.tilt_limit
+            load = force[self.index] if current_load is None else current_load[self.index]
+            still = speeds[self.index] <= .16
+            self.balance_ready = still and max(load) > 5. and gravity_z <= self.tilt_limit
             if self.ready_at is not None:
-                planted = speeds[self.index] <= .16 and min(force[self.index]) > 5.
+                planted = still and min(load) > 5.
                 self.planted_seconds = self.planted_seconds + self.dt if planted else 0.
         if self.start is not None and 0. <= t - self.start < self.duration:
             angles = robot.data.joint_pos.torch[self.index, self.indices].cpu().numpy()

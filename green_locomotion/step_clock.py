@@ -12,10 +12,6 @@ class StepClock:
         self.touch = torch.zeros((count, 2), dtype=torch.bool, device=device)
         self.state = torch.zeros((count, WIDTH), device=device)
 
-    def restore(self, state, contact_age):
-        self.state.copy_(state)
-        self.touch.copy_(contact_age > .005)
-
     def update(self, contact_age, walking):
         contact = contact_age > .005
         onset = contact & ~self.touch
@@ -35,7 +31,3 @@ class StepClock:
         updated = torch.stack((next_elapsed, period, next_side, next_count), 1)
         self.state.copy_(torch.where(walking[:, None], updated, 0.))
         return self.state
-
-
-def walking_mask(feedback):
-    return (feedback[:, 24:26].sum(1) > .5) & (feedback[:, 82] >= .19)

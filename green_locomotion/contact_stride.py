@@ -52,12 +52,6 @@ class ContactStride:
         return cls({key:weights[field] for key,field in BANK_FIELDS.items()},
                    count,weights[FIT_FIELD])
 
-    def set_fit(self, mode, values):
-        values=np.asarray(values,dtype=np.float64)
-        if values.shape != (self.count,SIZE) or not np.isfinite(values).all():
-            raise ValueError('Incorrect stride coefficients for the simulation population')
-        self.parameters[:,mode] = values
-
     def prepare(self, forward, running, turn):
         self.mode = np.asarray(running,dtype=np.intp)
         speeds=self.speed[self.mode]

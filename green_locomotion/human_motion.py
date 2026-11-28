@@ -1,7 +1,5 @@
 """Proprioceptive human-motion reference policy for Green's native actuator controller."""
 
-from pathlib import Path
-
 import numpy as np
 
 LANDMARKS = (
@@ -120,9 +118,6 @@ class HumanMotionPolicy:
             fade = 1. if distance > -.10 else 0.
         else:
             age = time - ball.first_contact_s
-            if 'follow_time_s' in self.weights:
-                elapsed = np.clip(age / float(self.weights['follow_time_s']), 0., 1.)
-                command += float(self.weights['intercept']) * .5 * (1. + np.cos(np.pi * elapsed))
             fade = float(np.clip(1. - age / .20, 0., 1.))
         brake = self.strike_brake[index]
         if brake != 0. and fade > 0.:
@@ -210,8 +205,7 @@ class HumanMotionPolicy:
                 stand = (1.0 - rate) * curve[lower] + rate * curve[(lower + 1) % len(curve)]
                 if 'standing_support' in self.weights:
                     support = self.weights['standing_support']
-                    clock_s = t if 'standing_probe' in self.weights else self.idle_age
-                    phase = np.asarray(clock_s / self.dt) % len(support)
+                    phase = (self.idle_age / self.dt) % len(support)
                     index = phase.astype(int)
                     mix = (phase - index)[..., None]
                     offsets = (1.0 - mix) * support[index] + mix * support[(index + 1) % len(support)]
@@ -265,13 +259,6 @@ class HumanMotionPolicy:
                     0.0,
                 )
                 settled = self.idle_error + 0.40 * self.idle_integral
-                if 'standing_sway_gain' in self.weights:
-                    # Feed the observed human leg and trunk excursion through the
-                    # double-support inverse while the slower feedback holds posture.
-                    excursion = stand[:, 6:12] - self.weights['standing_center'][6:12]
-                    settled[:, 6:12] += float(self.weights['standing_sway_gain']) * np.clip(
-                        excursion, -0.15, 0.15
-                    )
             else:
                 settled = self.idle_integral
             self.standing_feedback = np.column_stack((blend, settled)).astype('f')

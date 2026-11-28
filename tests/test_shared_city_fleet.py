@@ -42,6 +42,43 @@ def test_fixed_harbor_schedule_still_uses_the_original_lead_time():
     assert signal.start == 2.62 and command == {}
 
 
+def test_harbor_waits_for_quiet_contact_after_the_timeout():
+    signal, robot = attendant(9.44)
+    robot.data.projected_gravity_b.torch[1, 2] = -.999
+    complete = SimpleNamespace(complete=True)
+    command = {}
+    signal.apply(command, complete, 0.)
+    peak_load = [(100., 100.), (100., 100.)]
+    signal.observe(2.30, robot, [.02, .65], peak_load, current_load=peak_load)
+    signal.apply(command, complete, 2.30)
+    signal.observe(2.32, robot, [.02, .02], peak_load, current_load=[(100., 100.), (0., 0.)])
+    signal.apply(command, complete, 2.32)
+    assert signal.start is None and command == {}
+    signal.observe(2.34, robot, [.02, .02], peak_load, current_load=[(100., 100.), (96., 0.)])
+    signal.apply(command, complete, 2.34)
+    assert signal.start == 2.34
+
+
+def test_harbor_plant_requires_both_feet_in_the_same_substep():
+    signal, robot = attendant(9.44)
+    robot.data.projected_gravity_b.torch[1, 2] = -.999
+    complete = SimpleNamespace(complete=True)
+    command = {}
+    signal.apply(command, complete, 0.)
+    peak_load = [(100., 100.), (100., 100.)]
+    for step in range(50):
+        time = step * .02
+        one_foot = (100., 0.) if step % 2 else (0., 100.)
+        signal.observe(time, robot, [.02, .02], peak_load, current_load=[(100., 100.), one_foot])
+        signal.apply(command, complete, time)
+    assert signal.start is None and signal.planted_seconds == 0.
+    for step in range(50, 62):
+        time = step * .02
+        signal.observe(time, robot, [.02, .02], peak_load, current_load=peak_load)
+        signal.apply(command, complete, time)
+    assert signal.start == pytest.approx(1.22)
+
+
 def test_step_clock_keeps_contact_history_independent_between_robots():
     torch = pytest.importorskip('torch')
     from green_locomotion.step_clock import StepClock

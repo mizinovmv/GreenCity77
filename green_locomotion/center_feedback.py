@@ -7,7 +7,6 @@ import torch
 from .human_motion import joint_ids
 
 
-WIDTH = 26
 DT = .02
 RATE_BLEND = 1. - math.exp(-DT / .045)
 
@@ -56,9 +55,6 @@ class CenterFeedback:
         angles, stride = anatomy(points)
         self.state = torch.cat((angles, torch.zeros_like(angles), stride, torch.zeros_like(stride)), dim=-1)
 
-    def restore(self, state):
-        self.state.copy_(state)
-
     def observe(self, points):
         q, stride = anatomy(points)
         previous = self.state
@@ -66,14 +62,3 @@ class CenterFeedback:
         stride_rate = torch.lerp(previous[..., 25:26], (stride - previous[..., 24:25]) / DT, RATE_BLEND)
         self.state = torch.cat((q, rate, stride, stride_rate), dim=-1)
         return self.state
-
-
-def recorded_feedback(points, first=None):
-    """Align the saved post-step markers with the following pre-step action."""
-    tracker = CenterFeedback(points[0])
-    if first is not None:
-        tracker.restore(first)
-    values = [tracker.state.clone()]
-    for frame in points[:-1]:
-        values.append(tracker.observe(frame))
-    return torch.stack(values)

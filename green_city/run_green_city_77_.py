@@ -173,7 +173,6 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     feet_xyz = robot.data.body_link_pos_w.torch[:, ankles].cpu().numpy()
     velocity = robot.data.root_lin_vel_w.torch[:, :2].cpu().numpy().copy()
     vy = np.zeros(len(duties))
-    forward_speed = np.zeros(len(duties))
     recording = None
     if record_poses:
         from .green_city_77_recording import PoseRecorder
@@ -229,11 +228,6 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                         desired = route.heading - np.arctan2(predicted, .72)
                         error = desired - yaw[i]
                         wz[i] = np.clip(2.25 * np.arctan2(np.sin(error), np.cos(error)), -1.05, 1.05)
-                    if shared_motor and 'cruise_speed_m_s' in human.weights:
-                        forward_speed[i] += (1. - np.exp(-dt / .24)) * (along - forward_speed[i])
-                        if vx[i] > .3:
-                            excess = max(0., forward_speed[i] - float(human.weights['cruise_speed_m_s']))
-                            vx[i] = max(.30, vx[i] - 1.8 * excess)
                     remaining = route.checkpoints[-1] - progress
                     if vx[i] > 0. and shared_motor and 'brake_preview_s' in human.weights:
                         predicted = remaining - float(human.weights['brake_preview_s']) * max(0., along)
@@ -267,22 +261,6 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                         vy[i] = duties[i].lateral_command(t, pose[i], velocity[i], yaw[i])
                         if running[i] and shared_motor and 'lane_gain' in human.weights:
                             vy[i] *= float(human.weights['lane_gain'])
-                if shared_motor and 'strike_recovery' in human.weights:
-                    for i, assignment in enumerate(assignments):
-                        ball = balls.get(assignment.route.name)
-                        if not ball or ball.first_contact_s is None or duties[i].complete or duties[i].failure:
-                            continue
-                        ramp = np.clip((t - ball.first_contact_s - .32) / .38, 0., 1.)
-                        route = assignment.route
-                        _, lateral = route.coordinates(pose[i])
-                        left = np.array([-np.sin(route.heading), np.cos(route.heading)])
-                        velocity_side = velocity[i] @ left
-                        aim = route.heading - np.arctan2(lateral + .40 * velocity_side, .72)
-                        error = aim - yaw[i]
-                        turn = np.clip(1.85 * np.arctan2(np.sin(error), np.cos(error)), -.95, .95)
-                        wz[i] += ramp * (turn - wz[i])
-                        correction = np.clip(-1.55 * lateral - .75 * velocity_side, -.40, .40)
-                        vy[i] = ramp * correction * np.cos(yaw[i] - route.heading)
                 if signal and shared_motor:
                     i = signal.index
                     duty = duties[i]
@@ -327,7 +305,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
             if signal:
-                signal.apply(command, duties[signal.index], t, float(human.weights.get('signal_gain', 1.)) if shared_motor else 1.)
+                signal.apply(command, duties[signal.index], t)
             if human:
                 human.apply(command, robot, assignments, running, dialogue, signal, balls, t, human_motion_gain)
             if getattr(policy, 'needs_kick_context', False):
@@ -342,6 +320,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             speeds = np.linalg.norm(velocity, axis=1)
             foot_forces = sensor.data.net_normal_forces_w_history.torch[:, :, feet]
             force_history = foot_forces.norm(dim=-1)
+            normal = foot_forces[:, 0, :, 2].cpu().numpy() if shared_motor else None
             force = force_history.amax(1).cpu().numpy()
             contact = (force_history[:, 0] > CONTACT_N).cpu().numpy()
             flight = ~(force_history.flip(1) > CONTACT_N).any(dim=-1).cpu().numpy()
@@ -360,20 +339,19 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             if dialogue:
                 dialogue.observe(t, robot, speeds, force)
             if signal:
-                signal.observe(t, robot, speeds, force)
+                signal.observe(t, robot, speeds, force, current_load=normal)
             if recording is not None:
                 standing = None
                 if human and 'standing_support' in human.weights:
                     standing = np.column_stack((human.idle_age, human.standing_feedback[:, 0]))
-                normal = foot_forces[:, 0, :, 2].cpu().numpy() if shared_motor else None
                 recording.capture(step, robot, balls, standing if shared_motor else None, normal)
             if (step+1) % 250 == 0:
                 print(f'{(step+1)*dt:.1f}s: {sum(d.complete for d in duties)}/{len(duties)} reached checkpoints', flush=True)
     elapsed = time.monotonic() - now
+    if hasattr(policy, 'demonstrations'):
+        np.savez_compressed('motor-demonstrations.npz', transitions=np.asarray(policy.demonstrations),
+                            skills=np.array([2 if a.running else int(a.route.duty == 'football') for a in assignments]))
     if recording is not None:
-        if hasattr(policy, 'demonstrations'):
-            np.savez_compressed('motor-demonstrations.npz', transitions=np.asarray(policy.demonstrations),
-                                skills=np.array([2 if a.running else int(a.route.duty == 'football') for a in assignments]))
         checkpoint_metadata['observations_sha256'] = recording.save(Path('physics-observations.npz'))
     rows = [dict(duty.report(), start_xy=start, final_xyz=p[:3].tolist(), depart_at_s=a.depart_at,
                  speed_command_m_s=a.speed, checkpoint_xy=[a.route.point(d) for d in a.route.checkpoints])
