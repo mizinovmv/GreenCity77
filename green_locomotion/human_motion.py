@@ -1,7 +1,5 @@
 """Proprioceptive human-motion reference policy for Green's native actuator controller."""
 
-from pathlib import Path
-
 import numpy as np
 
 LANDMARKS = (
@@ -89,7 +87,7 @@ def predict(w, x):
 
 class HumanMotionPolicy:
     def __init__(self, path, robot, dt):
-        with np.load(Path(path), allow_pickle=False) as checkpoint:
+        with np.load(path, allow_pickle=False) as checkpoint:
             if int(checkpoint['version']) != 1:
                 raise ValueError('Unsupported human-motion checkpoint')
             self.weights = dict(checkpoint)
@@ -101,8 +99,31 @@ class HumanMotionPolicy:
         self.dt = dt
         self.previous = self.stride_rate = self.previous_hip = self.speed = None
         self.filtered = self.bias = None
-        self.kick_start = None
+        self.kick_start = np.full(robot.num_instances, np.nan)
+        self.kick_right = np.zeros(robot.num_instances, dtype=bool)
+        self.strike_lead = np.full(robot.num_instances, float(self.weights.get('strike_lead_m', 0.)))
+        self.strike_brake = np.full(robot.num_instances, float(self.weights.get('strike_brake_m_s', 0.)))
+        self.idle_age = np.zeros(robot.num_instances)
+        self.idle_integral = np.zeros((robot.num_instances, 12))
+        self.idle_error = np.zeros((robot.num_instances, 12))
         self.counts = np.zeros((robot.num_instances, len(MODES)), dtype=int)
+
+    def football_speed(self, index, command, root_x, ball, time, departure):
+        if command <= .2:
+            return command
+        distance = ball.xyz[0] - root_x
+        if ball.first_contact_s is None:
+            if distance > 0.:
+                command += float(self.weights['intercept']) * np.clip((time - departure) / .75, 0., 1.)
+            fade = 1. if distance > -.10 else 0.
+        else:
+            age = time - ball.first_contact_s
+            fade = float(np.clip(1. - age / .20, 0., 1.))
+        brake = self.strike_brake[index]
+        if brake != 0. and fade > 0.:
+            near = float(np.clip((.87 - distance) / .53, 0., 1.))
+            command = max(.24, command - brake * fade * near * near * (3. - 2. * near))
+        return command
 
     def apply(self, command, robot, orders, running, dialogue, signal, balls, t, gain):
         p = robot.data.body_link_pos_w.torch[:, self.indices].cpu().numpy()
@@ -122,6 +143,8 @@ class HumanMotionPolicy:
         mode = np.where(command['lin_vel_x'] > 0.2, np.where(running, 1, 0), 5)
         clock = np.zeros(len(mode))
         mirror = np.zeros(len(mode), dtype=bool)
+        self.kick_contact_feedback = np.zeros((len(mode), 2), dtype='f')
+        self.kick_contact_feedback[:, 0] = -1.0
         if signal and signal.start is not None and 0 <= t - signal.start < signal.duration:
             mode[signal.index] = 3
             clock[signal.index] = (t - signal.start) / signal.duration
@@ -139,21 +162,106 @@ class HumanMotionPolicy:
             if name not in balls:
                 continue
             ball = balls[name]
-            # Trigger the kick relative to the observed ball in the football lane.
-            if self.kick_start is None and 0 < ball.xyz[0] - hip[i, 0] < 0.52 and self.speed[i] > 0.2:
-                self.kick_start = t
-            if self.kick_start is not None and 0 <= t - self.kick_start < 1.15:
+            struck_with = getattr(ball, 'striking_foot', None)
+            if ball.first_contact_s is not None and struck_with in ('left', 'right'):
+                self.kick_contact_feedback[i] = t - ball.first_contact_s, struck_with == 'right'
+            velocity = self.speed[i] * leg[i]
+            distance = ball.xyz[0] - hip[i, 0]
+            intercept = 'intercept' in self.weights
+            onset = (0.16 + 0.63 * velocity if intercept else 0.52) + self.strike_lead[i]
+            if np.isnan(self.kick_start[i]) and 0 < distance < onset and self.speed[i] > 0.2:
+                self.kick_start[i] = t
+                self.kick_right[i] = bool(intercept and stride[i, 0] > 0.0)
+            if 0 <= t - self.kick_start[i] < 1.15:
                 mode[i] = 2
-                clock[i] = min(1.0, (t - self.kick_start) / 1.15)
+                elapsed = t - self.kick_start[i]
+                if intercept and ball.first_contact_s is not None:
+                    elapsed = 0.60 + t - ball.first_contact_s
+                clock[i] = np.clip(elapsed / 1.15, 0.0, 1.0)
+                mirror[i] = self.kick_right[i]
+        if 'rest_period_s' in self.weights:
+            idle = mode == 5
+            departures = np.array([a.depart_at for a in orders])
+            clock[idle] = ((t - departures[idle]) / self.weights['rest_period_s']) % 1.0
+        self.event_feedback = np.column_stack((clock, mirror)).astype('f')
         sign = np.where(mirror, -1.0, 1.0)[:, None]
         x = features(stride * sign, self.stride_rate * sign, self.speed, clock, mode)
-        target = predict(self.weights, x)
+        if 'clips' in self.weights:
+            from .motion_clips import sample_clip
+
+            sampled = sample_clip(
+                self.weights['clips'], stride * sign, self.stride_rate * sign, mode, clock
+            )
+            if 'standing_sequence' in self.weights:
+                quiet = (mode == 5) & (self.counts[:, :5].sum(1) > 0)
+                self.idle_age = np.where(quiet, self.idle_age + self.dt, 0.0)
+                blend = np.clip((self.idle_age - 4.0) / 1.4, 0.0, 1.0) * np.clip(
+                    (0.48 - self.speed) / 0.34, 0.0, 1.0
+                )
+                curve = self.weights['standing_sequence']
+                frame = (self.idle_age / self.dt) % len(curve)
+                lower = frame.astype(int)
+                rate = (frame - lower)[:, None]
+                stand = (1.0 - rate) * curve[lower] + rate * curve[(lower + 1) % len(curve)]
+                if 'standing_support' in self.weights:
+                    support = self.weights['standing_support']
+                    phase = (self.idle_age / self.dt) % len(support)
+                    index = phase.astype(int)
+                    mix = (phase - index)[..., None]
+                    offsets = (1.0 - mix) * support[index] + mix * support[(index + 1) % len(support)]
+                    names = (
+                        'root_height',
+                        'roll',
+                        'pitch',
+                        'left_knee_crank_joint',
+                        'right_knee_crank_joint',
+                        'left_hip_pitch_joint',
+                        'right_hip_pitch_joint',
+                    )
+                    for channel, name in enumerate(names[: support.shape[1]]):
+                        command[name] = command.get(name, 0.0) + blend * offsets[..., channel]
+                if 'slow_standing' not in self.weights:
+                    sampled = sampled + blend[:, None] * (stand - sampled)
+            target = sampled[:, :12].copy()
+        else:
+            target = predict(self.weights, x)
         for start in range(0, 10, 2):
             target[mirror, start : start + 2] = target[mirror, start : start + 2][:, ::-1]
         target[mirror, 11] *= -1
         # Corrections act on measured anatomical errors through the existing
         # balance controller. Preserve the strong native lift during a signal.
         error = np.arctan2(np.sin(target - angles), np.cos(target - angles))
+        if 'standing_sequence' in self.weights:
+            self.idle_integral = np.where(
+                blend[:, None] > 0.0,
+                np.clip(
+                    self.idle_integral * np.exp(-self.dt / 3.0) + self.dt * blend[:, None] * error,
+                    -0.68,
+                    0.68,
+                ),
+                0.0,
+            )
+            if 'slow_standing' in self.weights:
+                posture_error = np.angle(np.exp(1j * (stand[:, :12] - angles)))
+                anticipation = float(self.weights.get('standing_lead_s', 0.0))
+                posture_error += anticipation * stand[:, 12:]
+                alpha = 1.0 - np.exp(-self.dt / 0.55)
+                self.idle_error += alpha * (posture_error - self.idle_error)
+                self.idle_error[blend == 0.0] = 0.0
+                self.idle_integral = np.where(
+                    blend[:, None] > 0.0,
+                    np.clip(
+                        self.idle_integral * np.exp(-self.dt / 3.0)
+                        + self.dt * blend[:, None] * (posture_error - error),
+                        -0.68,
+                        0.68,
+                    ),
+                    0.0,
+                )
+                settled = self.idle_error + 0.40 * self.idle_integral
+            else:
+                settled = self.idle_integral
+            self.standing_feedback = np.column_stack((blend, settled)).astype('f')
         limits = np.array([0.75, 0.75, 0.40, 0.40, 0.90, 0.90, 0.28, 0.28, 0.40, 0.40, 0.14, 0.25])
         correction = np.clip(error, -limits, limits)
         if self.filtered is None:
@@ -173,9 +281,15 @@ class HumanMotionPolicy:
         values[mode == 5] *= 0.35
         # The faster courier has less time to transfer weight. Use the fast
         # feedback path alone to preserve alternating spring-loaded stances.
-        values[running] = self.filtered[running] * gain * (0.8 / 0.75)
-        if self.velocity_model:
-            desired = predict(self.velocity_model, x)
+        fast = self.filtered[running] * gain * (0.8 / 0.75)
+        if 'settled_running_feedback' in self.weights:
+            settled = self.standing_feedback[running, :1]
+            fast = fast + settled * (values[running] - fast)
+        values[running] = fast
+        if self.velocity_model or 'clips' in self.weights:
+            desired = (
+                sampled[:, 12:].copy() if 'clips' in self.weights else predict(self.velocity_model, x)
+            )
             for start in range(0, 10, 2):
                 desired[mirror, start : start + 2] = desired[mirror, start : start + 2][:, ::-1]
             desired[mirror, 11] *= -1
@@ -185,6 +299,20 @@ class HumanMotionPolicy:
             change = angles - self.last_angles
             self.omega += response * (np.arctan2(np.sin(change), np.cos(change)) / self.dt - self.omega)
             self.last_angles = angles.copy()
+            if 'clips' in self.weights:
+                self.motor_feedback = np.column_stack(
+                    (
+                        np.clip(error, -2.0, 2.0),
+                        np.clip(0.1 * (desired - self.omega), -2.0, 2.0),
+                        np.eye(len(MODES))[mode],
+                        np.clip(angles, -3.0, 3.0),
+                        self.speed,
+                        stride,
+                        0.1 * self.stride_rate[:, 0],
+                        command.get('lin_vel_y', np.zeros(len(mode))),
+                        command['ang_vel_z'],
+                    )
+                ).astype('f')
             rate_error = (desired - self.omega) * [
                 0.085,
                 0.085,

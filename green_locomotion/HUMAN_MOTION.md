@@ -25,3 +25,15 @@ python -m green_locomotion.evaluate_human_motion /path/to/trained-take results/p
 ```
 
 The evaluator uses observed world-link positions and the same pelvis-relative measurements for both skeletons. It samples locomotion at 16 stride phases and gestures at 16 points in the action. It reports pose error, signed angular-velocity error, and error in mean angular speed for each robot and action. The verification set also measures the final 2.5 seconds of standing. Capture 19_08 uses the other performer from the training interaction. These comparisons describe motion on a small set of recorded actions.
+
+## Run the neighborhood with one shared motor policy
+
+On mlrig, pass the shared TorchScript checkpoint and the built coast to the city launcher. The checkpoint includes the motion reference library. The launcher uses deterministic CPU physics and records the shared checkpoint digest and the decision count for each Green.
+
+```bash
+bash scripts/run_green_city_77_.sh /path/to/fresh-run \
+  --neighborhood --seed 2213 --profile balanced --record-poses \
+  --coast /path/to/coast --shared-motor /path/to/shared-policy.pt
+```
+
+Use the trained neighborhood checkpoint for this option. Set `GREEN_FIT_TRACE=1` when the run needs the complete control trace for scoring and replay verification.

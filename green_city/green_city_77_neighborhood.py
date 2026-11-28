@@ -51,7 +51,7 @@ class HarborSignal:
     duration = 4.20
     joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint', 'right_shoulder_roll_joint')
 
-    def __init__(self, index, controller, robot, dt):
+    def __init__(self, index, controller, robot, dt, *, max_start_tilt_deg=None):
         self.index = index
         self.dt = dt
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
@@ -59,11 +59,23 @@ class HarborSignal:
         self.indices = [robot.joint_names.index(name) for name in self.joints[:3]]
         self.hand, self.shoulder = [robot.body_names.index(n) for n in ('right_hand_base_link', 'right_shoulder_pitch_link')]
         self.start = None
+        self.ready_at = None
+        self.planted_seconds = 0.
+        self.tilt_limit = None if max_start_tilt_deg is None else -cos(np.deg2rad(max_start_tilt_deg))
+        self.balance_ready = False
         self.samples = []
 
     def apply(self, command, duty, t):
         if self.start is None and duty.complete:
-            self.start = round(t + .90, 3)
+            if self.tilt_limit is None:
+                self.start = round(t + .90, 3)
+            else:
+                if self.ready_at is None:
+                    self.ready_at = round(t + .90, 3)
+                if self.balance_ready and t + 1e-8 >= self.ready_at and (
+                    self.planted_seconds + 1e-8 >= .24 or t + 1e-8 >= self.ready_at + 1.4
+                ):
+                    self.start = round(t, 3)
         if self.start is None or not 0. <= t - self.start <= self.duration:
             return
         age = t - self.start
@@ -76,7 +88,15 @@ class HarborSignal:
             values[self.index] = self.neutral[joint][self.index] + offset * envelope
             command[joint] = values
 
-    def observe(self, t, robot, speeds, force):
+    def observe(self, t, robot, speeds, force, *, current_load=None):
+        if self.start is None and self.tilt_limit is not None:
+            gravity_z = float(robot.data.projected_gravity_b.torch[self.index, 2].item())
+            load = force[self.index] if current_load is None else current_load[self.index]
+            still = speeds[self.index] <= .16
+            self.balance_ready = still and max(load) > 5. and gravity_z <= self.tilt_limit
+            if self.ready_at is not None:
+                planted = still and min(load) > 5.
+                self.planted_seconds = self.planted_seconds + self.dt if planted else 0.
         if self.start is not None and 0. <= t - self.start < self.duration:
             angles = robot.data.joint_pos.torch[self.index, self.indices].cpu().numpy()
             body_z = robot.data.body_link_pos_w.torch[self.index, [self.hand, self.shoulder], 2].cpu().numpy()

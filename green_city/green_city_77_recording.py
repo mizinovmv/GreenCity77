@@ -47,8 +47,18 @@ class PoseRecorder:
         self.ball_positions = np.empty((steps, len(self.ball_names), 3), dtype=np.float32)
         self.ball_orientations = np.empty((steps, len(self.ball_names), 4), dtype=np.float32)
         self.period = period
+        self.standing_control = None
+        self.normal_force = None
 
-    def capture(self, step, robot, balls):
+    def capture(self, step, robot, balls, standing=None, normal_force=None):
+        if normal_force is not None:
+            if self.normal_force is None:
+                self.normal_force = np.zeros((*self.body_poses.shape[:2], 2), dtype=np.float32)
+            self.normal_force[step] = normal_force
+        if standing is not None:
+            if self.standing_control is None:
+                self.standing_control = np.zeros((*self.body_poses.shape[:2], 2), dtype=np.float32)
+            self.standing_control[step] = standing
         # Isaac Lab body_link_pose_w is world position followed by an XYZW quaternion.
         self.body_poses[step] = robot.data.body_link_pose_w.torch.cpu().numpy()
         for index, name in enumerate(self.ball_names):
@@ -56,7 +66,10 @@ class PoseRecorder:
             self.ball_orientations[step, index] = balls[name].orientation_xyzw
 
     def save(self, path):
-        np.savez_compressed(path, body_poses=self.body_poses, body_names=self.body_names,
+        extra = {} if self.standing_control is None else {'standing_control': self.standing_control}
+        if self.normal_force is not None:
+            extra['foot_normal_force_n'] = self.normal_force
+        np.savez_compressed(path, **extra, body_poses=self.body_poses, body_names=self.body_names,
                             route_names=self.route_names, ball_positions=self.ball_positions,
                             ball_orientations=self.ball_orientations,
                             ball_names=self.ball_names, frame_period_s=self.period,
