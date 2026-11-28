@@ -140,6 +140,30 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
             'art_clubboard.png', 'art_courtposter.png'} <= maps
 
 
+def test_side_nets_enclose_the_goal_beyond_the_scoring_line(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Usd, UsdGeom, UsdPhysics
+    from green_city.assets.green_city_77_court import NET_BACK_HEIGHT, NET_DEPTH
+    from green_city.assets.green_city_77_ import write_district
+    from green_city.green_city_77_routes import BALL_RADIUS, COURT_Y, GOAL_HALF_WIDTH, GOAL_X
+
+    stage = Usd.Stage.Open(str(write_district(tmp_path / 'court.usda')))
+    bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['guide'])
+    for goal, y in enumerate(COURT_Y):
+        path = f'/Asset/Court/Goal_{goal}'
+        for index, side in enumerate((-1, 1)):
+            prim = stage.GetPrimAtPath(f'{path}/SideNet_{index}/Collision')
+            assert prim.HasAPI(UsdPhysics.CollisionAPI)
+            assert not prim.HasAPI(UsdPhysics.RigidBodyAPI)
+            box = bounds.ComputeWorldBound(prim).ComputeAlignedBox()
+            low, high = box.GetMin(), box.GetMax()
+            assert low[0] == pytest.approx(GOAL_X + .16)
+            assert low[0] > GOAL_X + BALL_RADIUS
+            assert high[0] == pytest.approx(GOAL_X + NET_DEPTH)
+            assert (high if side < 0 else low)[1] == pytest.approx(y + side * GOAL_HALF_WIDTH)
+            assert high[2] == pytest.approx(NET_BACK_HEIGHT)
+
+
 def test_crossings_keep_existing_collision_and_emissive_signal_states(tmp_path):
     pytest.importorskip('pxr')
     import numpy as np
