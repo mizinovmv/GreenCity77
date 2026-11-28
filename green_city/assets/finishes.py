@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
+from .coastal_motion import drift_ripples
 from .geometry import PALETTE
 from .sign_lettering import draw_centered, fit
 from .dockyard import COATINGS, coating_maps
@@ -166,6 +167,7 @@ def finish_water(stage, material):
     uv = reader.CreateOutput('result', typ.Float2)
     connect_texture(stage, shader, uv, 'water', 'normal', 'normal', WATER_REPEATS)
     connect_texture(stage, shader, uv, 'water', 'roughness', 'roughness', WATER_REPEATS)
+    drift_ripples(stage, UsdShade.Shader.Get(stage, material.GetPath().AppendChild('Scale')))
 
 
 def finish(root):
