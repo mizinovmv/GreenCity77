@@ -3,6 +3,36 @@ from pathlib import Path
 import pytest
 
 
+def test_potted_palms_keep_their_placement_and_compose_as_scenery(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+
+    from green_city.assets.geometry import Asset
+    from green_city.assets.green_city_77_dressing import write_planters
+
+    asset = Asset(tmp_path/'planters.usda', (62., 22., 4.), 'district', 0.)
+    ordinary = asset.box('/Asset/OrdinaryLeaf', (0., 0., 0.), (.1, .1, .1), 'leaf')
+    write_planters(asset)
+    stage = Usd.Stage.Open(str(asset.save()))
+    planters = list(stage.GetPrimAtPath('/Asset/Planters').GetChildren())
+    assert len(planters) == 8
+    assert tuple(planters[-1].GetAttribute('xformOp:translate').Get()) == (-14.35, 11.33, 0.)
+    assert not any(prim.HasAPI(UsdPhysics.CollisionAPI) for prim in stage.Traverse())
+    for planter in planters:
+        leaf = UsdGeom.Mesh(planter.GetChild('planter_frond'))
+        points = leaf.GetPointsAttr().Get()
+        assert len(points) > 3000 and leaf.GetDoubleSidedAttr().Get()
+        assert all(.98 <= normal.GetLength() <= 1.02 for normal in leaf.GetNormalsAttr().Get())
+        assert UsdGeom.Mesh.ValidateTopology(leaf.GetFaceVertexIndicesAttr().Get(),
+                                             leaf.GetFaceVertexCountsAttr().Get(), len(points))[0]
+        material, _ = UsdShade.MaterialBindingAPI(leaf).ComputeBoundMaterial()
+        source = material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
+        assert source and source[0].GetPrim().GetName() == 'VertexColour'
+    ordinary = stage.GetPrimAtPath(ordinary.GetPath())
+    material, _ = UsdShade.MaterialBindingAPI(ordinary).ComputeBoundMaterial()
+    assert not material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
+
+
 def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
     pytest.importorskip('pxr')
     import numpy as np
