@@ -3,6 +3,44 @@ from pathlib import Path
 import pytest
 
 
+def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
+    pytest.importorskip('pxr')
+    import numpy as np
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+
+    from green_city.assets.finishes import FINISHES, fields, finish, water_relief
+    from green_city.assets.geometry import Asset
+    from green_city.assets.sea import sea
+
+    asset = Asset(tmp_path/'surroundings.usda', (320, 240, 45), 'coast', 0.)
+    sea(asset)
+    path = asset.save()
+    finish(tmp_path)
+    stage = Usd.Stage.Open(str(path))
+    mesh = UsdGeom.Mesh.Get(stage, '/Asset/Sea')
+    assert not mesh.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    assert len(mesh.GetNormalsAttr().Get()) == len(mesh.GetPointsAttr().Get())
+
+    material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
+    surface = material.ComputeSurfaceSource()[0]
+    assert surface.GetInput('diffuseColor').GetConnectedSource()[0].GetPrim().GetName() == 'Depth'
+    assert surface.GetInput('metallic').Get() == 0.
+    assert surface.GetInput('ior').Get() == pytest.approx(1.333)
+    normal = UsdShade.Shader(surface.GetInput('normal').GetConnectedSource()[0].GetPrim())
+    normal_path = normal.GetInput('file').Get().resolvedPath
+    with Image.open(normal_path) as image:
+        tangents = np.asarray(image, dtype=float) / 127.5 - 1.
+    slopes = tangents[..., :2]
+    assert .06 < np.sqrt(np.mean(slopes**2)) < .35
+    assert np.mean(abs(slopes[0] - slopes[-1])) < .035
+    assert np.mean(abs(slopes[:, 0] - slopes[:, -1])) < .035
+    _, cloud, x, y = fields(271 + FINISHES.index('water'))
+    relief, _ = water_relief(x, y, cloud)
+    row_gradient = np.roll(relief, -1, axis=0) - np.roll(relief, 1, axis=0)
+    assert np.mean(slopes[..., 1] * row_gradient) > 0.
+
+
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     pytest.importorskip('pxr')
     from pxr import Ar, Usd, UsdGeom, UsdPhysics

@@ -121,6 +121,7 @@ def open_replay(path, take):
 
 def configure_rtx(settings, dlss):
     for name, value in {
+        '/app/viewport/grid/enabled': False,
         '/rtx/post/aa/op': 3,
         '/rtx/post/dlss/execMode': DLSS[dlss],
         '/rtx-transient/dlssg/enabled': False,
@@ -373,7 +374,7 @@ def render(app, args, take, replay, shots):
                     fleet_result_sha256=take.report_sha256, observations_sha256=take.observations_sha256,
                     replay=str(replay), replay_sha256=file_sha256(replay), resolution=RESOLUTION, fps=FPS,
                     dlss=args.dlss, gpu=args.gpu, shots=rows)
-    for key in ('phase_checkpoint_sha256', 'run_checkpoint_sha256', 'human_motion_sha256'):
+    for key in ('shared_motor_sha256', 'phase_checkpoint_sha256', 'run_checkpoint_sha256', 'human_motion_sha256'):
         if take.report.get(key):
             evidence[key] = take.report[key]
     if not args.preview:

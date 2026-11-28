@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import re
 
 import numpy as np
 
@@ -96,11 +97,12 @@ class RecordedTake:
         if dialogue is not None and not (dialogue['success'] and len(dialogue['turns']) == 2
                                          and all(turn['success'] for turn in dialogue['turns'])):
             raise ValueError('The cinematic needs both verified conversation turns')
+        shared_motor = self.report.get('shared_motor_sha256')
         if any(m.get('requested_gait') == 'run' for m in missions):
-            if not self.report.get('phase_checkpoint_sha256') or any(
+            if not (self.report.get('phase_checkpoint_sha256') or shared_motor) or any(
                     not m.get('running', {}).get('running_verified')
                     for m in missions if m.get('requested_gait') == 'run'):
-                raise ValueError('The fleet result lacks verified running or the phase checkpoint SHA-256')
+                raise ValueError('The fleet result lacks verified running or its trained policy SHA-256')
         waterfront = [m for m in missions if m['duty'] == 'waterfront_run']
         if waterfront:
             from .green_city_77_gait import verified_walk
@@ -137,6 +139,12 @@ class RecordedTake:
         if not np.isclose(self.period, self.report['control_dt_s']) or self.period <= 0:
             raise ValueError('Recording interval does not match the physics control interval')
         frames = round(self.report['sim_seconds'] / self.period)
+        if shared_motor is not None:
+            steps = self.report.get('shared_motor_steps_per_robot')
+            if (not isinstance(shared_motor, str) or re.fullmatch(r'[0-9a-f]{64}', shared_motor) is None
+                    or shared_motor != self.report['checkpoint_sha256']
+                    or type(steps) is not int or steps != frames):
+                raise ValueError('Shared motor evidence does not cover the whole take')
         if self.report.get('human_motion_sha256'):
             verify_human_control(self.report, frames)
         expected_routes = [mission['route'] for mission in missions]
