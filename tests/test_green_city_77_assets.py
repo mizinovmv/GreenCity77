@@ -109,6 +109,57 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
             'art_clubboard.png', 'art_courtposter.png'} <= maps
 
 
+def test_crossings_keep_existing_collision_and_emissive_signal_states(tmp_path):
+    pytest.importorskip('pxr')
+    import numpy as np
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+    from green_city.assets.green_city_77_ import write_district
+    from green_city.green_city_77_routes import CROSSINGS
+
+    stage = Usd.Stage.Open(str(write_district(tmp_path/'green_city_77_.usda')))
+    paint = UsdGeom.Mesh.Get(stage, '/Asset/Markings/CrosswalkPaint')
+    assert len(paint.GetFaceVertexCountsAttr().Get()) == 11 * len(CROSSINGS)
+    assert not paint.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    surface = UsdShade.MaterialBindingAPI(paint).ComputeBoundMaterial()[0].ComputeSurfaceSource()[0]
+    source, channel, _ = surface.GetInput('opacity').GetConnectedSource()
+    assert channel == 'a' and surface.GetInput('opacityThreshold').Get() == .5
+    image_path = UsdShade.Shader(source.GetPrim()).GetInput('file').Get().resolvedPath
+    with Image.open(image_path) as image:
+        paint_opacity = np.asarray(image.getchannel('A'))
+    assert .75 < (paint_opacity == 255).mean() < .97
+    assert not paint_opacity[:, 0].any() and not paint_opacity[:, -1].any()
+    signals = stage.GetPrimAtPath('/Asset/Signals')
+    collision = {str(p.GetPath()) for p in Usd.PrimRange(signals) if p.HasAPI(UsdPhysics.CollisionAPI)}
+    expected = set()
+    for i, (x, _) in enumerate(CROSSINGS):
+        ramp = stage.GetPrimAtPath(f'/Asset/Markings/Tactile_{i}')
+        assert ramp
+        for material in ('tactile_ochre', 'tactile_ochre_pale'):
+            geometry = UsdGeom.Mesh.Get(stage, ramp.GetPath().AppendChild(material))
+            assert max(p[2] for p in geometry.GetPointsAttr().Get()) == pytest.approx(.016)
+            assert tuple(geometry.GetFaceVertexCountsAttr().Get()).count(8) >= 400
+            assert not geometry.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+        for j, side in enumerate((-1, 1)):
+            prefix = f'/Asset/Signals/Cross_{i}_{j}'
+            expected.add(prefix + '/PoleCollision')
+            pole = UsdGeom.Cylinder.Get(stage, prefix + '/PoleCollision')
+            assert pole.GetRadiusAttr().Get() == pytest.approx(.095)
+            assert pole.GetHeightAttr().Get() == pytest.approx(2.5)
+            assert tuple(pole.GetOrderedXformOps()[0].Get()) == pytest.approx((x + 3.27 * side, 3.34 * side, 1.25))
+            for state, material, visible in (('Red', 'stop_light', UsdGeom.Tokens.inherited),
+                                             ('Green', 'walk_light', UsdGeom.Tokens.invisible)):
+                for face in range(2):
+                    lens = UsdGeom.Mesh.Get(stage, f'{prefix}/{state}/Lens_{face}')
+                    counts = lens.GetFaceVertexCountsAttr().Get()
+                    assert len(counts) > 35 and set(counts) == {8}
+                    assert UsdGeom.Imageable(lens).ComputeVisibility() == visible
+                    bound, _ = UsdShade.MaterialBindingAPI(lens).ComputeBoundMaterial()
+                    assert bound.GetPath().name == material
+                    assert max(bound.ComputeSurfaceSource()[0].GetInput('emissiveColor').Get()) > 1.
+    assert collision == expected
+
+
 def test_football_cover_fits_the_sphere_and_composes_with_its_material():
     pytest.importorskip('pxr')
     from pxr import Ar, Usd, UsdGeom, UsdPhysics, UsdShade
