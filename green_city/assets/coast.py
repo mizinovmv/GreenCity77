@@ -5,7 +5,7 @@ from pathlib import Path
 import math
 import random
 
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Usd, UsdGeom
 
 from .coastal_materials import coastal_surface
 from .street_details import street_details
@@ -18,6 +18,7 @@ from .frontage import window, entrance_windows
 from .geometry import Asset, PALETTE
 from .finishes import WORDS, finish
 from .pack import placements
+from .palm_foliage import coloured_mesh, finish_coloured_mesh, palm_leaflet
 
 
 def instance(stage, name, filename, position, angle=0., scale=(1., 1., 1.)):
@@ -103,37 +104,6 @@ def building(root, style, floors, detailed, sign_index=None):
     return name
 
 
-def palm_leaflet(origin, along, side, span, sweep, width, colour, maturity):
-    """Build a tapered, folded blade with a raised midrib and a drooping tip."""
-    x, y, z = origin
-    dx, dy = along
-    points, colours = [origin], [colour]
-    for t in (.18, .38, .61, .81):
-        advance = sweep * t ** 1.25
-        outward = side * span * t
-        r = width * math.sin(math.pi * t) ** .77
-        height = z + .04 * math.sin(math.pi * t) - span * (.31 + .28 * maturity) * t ** 2
-        for edge in (-1, 0, 1):
-            station = advance + r * edge
-            fold = (.38 if edge == 0 else -.19) * r + .16 * maturity * edge * r
-            points.append((x + dx * station - dy * outward,
-                           y + dy * station + dx * outward, height + fold))
-            warmth = maturity * t ** 2
-            vein = .10 if edge == 0 else 0.
-            colours.append(tuple(channel * (1 + vein) + warmth * shift
-                                 for channel, shift in zip(colour, (.023, .009, -.009))))
-    points.append((x + sweep * dx - side * span * dy,
-                   y + sweep * dy + side * span * dx, z - span * (.31 + .28 * maturity)))
-    colours.append(tuple(channel + maturity * shift for channel, shift in zip(colour, (.027, .011, -.01))))
-    faces = [(0, 1, 2), (0, 2, 3)]
-    for k in (1, 4, 7):
-        faces.extend(((k, k + 3, k + 4, k + 1), (k + 1, k + 4, k + 5, k + 2)))
-    faces.extend(((10, 13, 11), (11, 13, 12)))
-    if side > 0:
-        faces = [tuple(reversed(face)) for face in faces]
-    return points, faces, colours
-
-
 def palm(root, variant):
     asset = Asset(root/f'palm_{variant}.usda',(6,6,8),'palm',0)
     points, faces = [], []
@@ -189,26 +159,9 @@ def palm(root, variant):
                 points.extend(blade)
                 colours.extend(tones)
                 faces.extend(tuple(k + index for index in face) for face in surface)
-        leaf = UsdGeom.Mesh(asset.mesh(f'/Asset/Frond_{i}', points, faces, material))
-        leaf.CreateDoubleSidedAttr(True)
-        leaf.CreateDisplayColorPrimvar('vertex').Set(colours)
-        vertices = [Gf.Vec3f(*point) for point in points]
-        normals = [Gf.Vec3f(0.) for _ in points]
-        for a, b, c, *rest in faces:
-            normal = Gf.Cross(vertices[b] - vertices[a], vertices[c] - vertices[a])
-            for index in (a, b, c, *rest):
-                normals[index] += normal
-        leaf.CreateNormalsAttr([normal.GetNormalized() for normal in normals])
-        leaf.SetNormalsInterpolation('vertex')
+        coloured_mesh(asset, f'/Asset/Frond_{i}', points, faces, material, colours, double_sided=True)
     for material in ('leaf', 'young_leaf'):
-        path = f'/Asset/Materials/{material}'
-        shader = UsdShade.Shader.Get(asset.stage, path + '/Surface')
-        shade = UsdShade.Shader.Define(asset.stage, path + '/LeafColor')
-        shade.CreateIdAttr('UsdPrimvarReader_float3')
-        shade.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('displayColor')
-        shader.GetInput('diffuseColor').ConnectToSource(shade.CreateOutput('result', Sdf.ValueTypeNames.Float3))
-        shader.CreateInput('clearcoat', Sdf.ValueTypeNames.Float).Set(.16)
-        shader.CreateInput('clearcoatRoughness', Sdf.ValueTypeNames.Float).Set(.31)
+        finish_coloured_mesh(asset, material, .16, .31)
     asset.save()
 
 

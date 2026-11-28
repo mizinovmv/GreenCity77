@@ -7,6 +7,7 @@ from pxr import UsdGeom
 from .green_city_77_details import Details
 from .green_city_77_frontage import lettered_panel, poster
 from .geometry import PALETTE
+from .palm_foliage import PLANTER_SURFACES, finish_coloured_mesh, potted_palm
 from .sea import swell
 
 
@@ -111,7 +112,8 @@ def market_stalls(asset):
     detail.write(asset, '/Asset/MarketStalls/Festoon')
 
 
-def planters_and_lamps(asset):
+def write_planters(asset):
+    PALETTE.update(PLANTER_SURFACES)
     for i, (x, y, size) in enumerate((
         (-54.62,-10.12,1.), (-41.64,-10.16,.77), (-27.12,-10.15,.94), (-13.83,-10.14,1.04),
         (.48,-10.09,.89), (-42.34,11.38,.91), (-29.62,11.37,1.07), (-14.35,11.33,.77),
@@ -119,28 +121,16 @@ def planters_and_lamps(asset):
         path = f'/Asset/Planters/Palm_{i}'
         prim = asset.xform(path, (x,y,0.))
         UsdGeom.Xformable(prim).AddScaleOp().Set((size,)*3)
-        detail = Details()
-        detail.tube((0,0,.04),(0,0,.46),.29,'planter_clay', sides=12, end_radius=.41)
-        detail.tube((0,0,.46),(0,0,.53),.436,'shell_stone', sides=12)
-        detail.tube((0,0,.529),(0,0,.537),.375,'soil', sides=12)
-        detail.tube((0,0,.53),(.13,0,1.78),.079,'palm_bark', end_radius=.052)
-        for j in range(12):
-            z = .58+j*.098
-            detail.tube(((z-.53)*.104,0,z),((z-.49)*.104,0,z+.036),.080-j*.0018,'crate_wood')
-        for j in range(15):
-            angle = j*2.39996+i*.35
-            u, v = cos(angle), sin(angle)
-            length = .62+.28*sin(j*2.1)**2
-            points = []
-            for k in range(7):
-                t = k/6
-                r = length*t
-                z = 1.74+(.45+.13*(j%3))*sin(t*2.19)-.34*t*t
-                w = .108*sin(pi*t)**.7+.006
-                points.extend((.13+u*r-v*w*s, v*r+u*w*s, z+(.024 if s==0 else 0)) for s in (-1,0,1))
-            faces = [(3*k+s,3*k+3+s,3*k+4+s,3*k+1+s) for k in range(6) for s in (0,1)]
-            detail.mesh(points, faces, 'leaf' if j%3 else 'young_leaf')
-        detail.write(asset, path+'/Dressing', double_sided=('leaf','young_leaf'))
+        potted_palm(asset, path, i)
+    for material, coat, roughness in (
+        ('planter_frond', .14, .32), ('planter_frond_new', .17, .29),
+        ('planter_terracotta', .08, .68), ('planter_trunk', .03, .70),
+    ):
+        finish_coloured_mesh(asset, material, coat, roughness)
+
+
+def planters_and_lamps(asset):
+    write_planters(asset)
     for i, x in enumerate(STREET_LAMPS):
         detail = Details()
         y = -9.48
@@ -236,7 +226,6 @@ def waterfront_dressing(asset):
         'fish_scale': ((.39,.56,.57),.26,.68), 'fish_back': ((.09,.25,.28),.32,.58),
         'market_apricot': ((.85,.25,.026),.45,0.), 'market_lemon': ((.80,.57,.042),.44,0.),
         'market_tomato': ((.73,.049,.020),.39,0.), 'market_blossom': ((.61,.072,.22),.65,0.),
-        'planter_clay': ((.44,.16,.096),.66,0.), 'palm_bark': ((.21,.142,.079),.87,0.),
         'rope_hessian': ((.39,.29,.17),.94,0.), 'net_green': ((.07,.22,.15),.90,0.),
         'port_iron': ((.057,.080,.087),.43,.61), 'buoy_red': ((.64,.098,.046),.49,0.),
         'boat_ivory': ((.71,.67,.47),.48,.05), 'boat_bottom': ((.16,.064,.041),.68,.09),
