@@ -27,21 +27,6 @@ def plan_dialogue(assignments, *, stay_at_market=False):
     return pair
 
 
-def hold_forward(anchors, holding, pose, velocity, yaw):
-    """Use the pose at arrival to correct forward drift during a gesture."""
-    commands = []
-    for i in holding:
-        xy = pose[i, :2]
-        anchor = anchors.setdefault(i, xy.copy())
-        direction = np.array((cos(yaw[i]), sin(yaw[i])))
-        error = float((xy - anchor) @ direction)
-        speed = float(velocity[i] @ direction)
-        drift = error - np.clip(error, -.07, .07)
-        motion = speed - np.clip(speed, -.05, .05)
-        commands.append(np.clip(-1.10 * drift - .72 * motion, -.19, .15))
-    return commands
-
-
 class MarketDialogue:
     def __init__(self, pair, assignments, controller, robot):
         self.pair = pair
@@ -67,7 +52,18 @@ class MarketDialogue:
         return []
 
     def hold_forward(self, holding, pose, velocity, yaw):
-        return hold_forward(self.hold_positions, holding, pose, velocity, yaw)
+        """Use the pose at arrival to correct forward drift during a gesture."""
+        commands = []
+        for i in holding:
+            xy = pose[i, :2]
+            anchor = self.hold_positions.setdefault(i, xy.copy())
+            direction = np.array((cos(yaw[i]), sin(yaw[i])))
+            error = float((xy - anchor) @ direction)
+            speed = float(velocity[i] @ direction)
+            drift = error - np.clip(error, -.07, .07)
+            motion = speed - np.clip(speed, -.05, .05)
+            commands.append(np.clip(-1.10 * drift - .72 * motion, -.19, .15))
+        return commands
 
     def resume(self, t, forward):
         """Reapply forward commands gradually when the pair leaves the conversation."""

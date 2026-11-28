@@ -106,39 +106,6 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
         return Shot(name, 'sunset', start, length, length / 2.,
                     (*eye, 1.87), (0., 0., 0.), (*aim, .99), (0., 0., 0.), 24., 16., index)
 
-    dialogue = take.report.get('conversation')
-
-    def dialogue_shot():
-        turns = dialogue['turns']
-        route_indices = {mission['route']: i for i, mission in enumerate(missions)}
-        talk_start = window(turns[0]['start_s'], .25, 6.5)
-        tx, ty = np.mean([take.smoothed_xy(talk_start, route_indices[turn['route']]) for turn in turns], axis=0)
-        return Shot('09-dialogue', 'sunset', talk_start, 6.5, 2.,
-                    (tx + .8, ty + 4.6, 2.2), (-1.1, -.35, -.15),
-                    (tx, ty, 1.15), (.08, .07, .06), 31., 5.6)
-
-    if take.report.get('layout') == 'task_plan':
-        speakers = {turn['route'] for turn in (dialogue or {}).get('turns', ())}
-        shots = []
-        for i, mission in enumerate(missions):
-            if mission['route'] in speakers:
-                continue
-            lead = .8
-            if 'harbor_signal' in mission:
-                event = mission['harbor_signal']['start_s']
-            elif 'ball' in mission:
-                event = mission['ball']['first_contact_s']
-            elif 'running' in mission:
-                event = mission['running']['window_s'][0]
-            else:
-                event = mission['reached_at_s'][-1]
-                lead = 3.
-            start = window(event, lead, 6.)
-            shots.append(follow(f'{i+1:02d}-{mission["assigned_task"]}', i, start, 6.))
-        if dialogue:
-            shots.append(dialogue_shot())
-        return tuple(shots)
-
     if missions[0]['duty'] == 'waterfront_run':
         # Face the front rank at street level. Keep the lens clear of the
         # parked vehicles on the road side and the kiosks on the water side.
@@ -260,8 +227,15 @@ def plan_shots(take, *, head_closeup=False, traffic_closeups=False, third_person
                  (-27.7, .78, 1.4), (1.55, -.38, -.14), (-23.4, 3.88, .76), (.20, -.04, .02), 32., 5.6),
         )
         shots = shots[:1] + parked + shots[1:]
+    dialogue = take.report.get('conversation')
     if dialogue:
-        shots += (dialogue_shot(),)
+        turns = dialogue['turns']
+        route_indices = {mission['route']: i for i, mission in enumerate(missions)}
+        talk_start = window(turns[0]['start_s'], .25, 6.5)
+        tx, ty = np.mean([take.smoothed_xy(talk_start, route_indices[turn['route']]) for turn in turns], axis=0)
+        shots += (Shot('09-dialogue', 'sunset', talk_start, 6.5, 2.,
+                       (tx + .8, ty + 4.6, 2.2), (-1.1, -.35, -.15),
+                       (tx, ty, 1.15), (.08, .07, .06), 31., 5.6),)
     if third_person:
         walker = actor('crosswalk', lambda m: (m['start_xy'][1] < 0, abs(m['start_xy'][0] + 37.5)))
         crossing_start = window(missions[walker]['depart_at_s'], .25, 8.5)
