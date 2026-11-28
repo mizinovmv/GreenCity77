@@ -164,6 +164,21 @@ def test_cinematic_rejects_fast_walk_labeled_as_run(take_directory):
     assert crosswalk.start_s + .8 <= 7.2 < 10.1 <= crosswalk.start_s + 5.8
 
 
+def test_cinematic_accepts_a_running_take_from_one_shared_policy(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report.update(shared_motor_sha256=report['checkpoint_sha256'], shared_motor_steps_per_robot=1500)
+    report['missions'][3].update(requested_gait='run', running={'running_verified': True, 'window_s': [7.2, 10.1]})
+    path.write_text(json.dumps(report))
+    assert plan_shots(RecordedTake(take_directory))[1].actor == 3
+
+    for override in (dict(shared_motor_sha256='b' * 64), dict(shared_motor_steps_per_robot=1499),
+                     dict(shared_motor_steps_per_robot=None)):
+        path.write_text(json.dumps(report | override))
+        with pytest.raises(ValueError, match='Shared motor evidence does not cover the whole take'):
+            RecordedTake(take_directory)
+
+
 def test_quay_shot_tracks_the_verified_runner_at_speed(take_directory):
     path = take_directory / 'fleet-result.json'
     report = json.loads(path.read_text())
