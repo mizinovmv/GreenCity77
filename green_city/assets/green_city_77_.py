@@ -11,6 +11,7 @@ from .green_city_77_dressing import waterfront_dressing
 from .green_city_77_frontage import lettered_panel, markets, slab
 from .finishes import connect_texture, make_maps
 from .geometry import Asset, PALETTE
+from .harbor_service import harbor_service
 from ..green_city_77_routes import CROSSINGS, X_MAX, X_MIN, Y_MAX, Y_MIN, ROAD_HALF_WIDTH, district_routes
 from ..lighting import write_green_city_77_skies
 
@@ -206,4 +207,5 @@ def write_district(path, coast=None, *, course=()):
         course_marks(asset, course)
     if coast:
         write_green_city_77_skies(asset, coast)
+        harbor_service(asset)
     return asset.save()
