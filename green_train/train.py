@@ -1,6 +1,7 @@
 """Train one Green policy on every skill at once, starting from the original network."""
 import argparse
 import copy
+import hashlib
 import json
 import os
 import time
@@ -13,8 +14,10 @@ from green_locomotion.phase_gait import AIRBORNE_APEX_PHASE, PhaseGait, RUN_SPEE
 from .policy import HIDDEN_DIMS, WBC_ACTIONS, WBC_OBS, build_actor, extract_mlp, widen_input
 from .metrics import SkillMetrics, foot_clearance, per_step, readiness
 from .rewards import MOVING_COMMAND, SWING_HEIGHT_M, reward_terms, slow_swing_timing
+from .reward_dashboard import RewardDashboard
 from .skills import SKILL_NAMES, SKILLS, AdaptiveSkillSampler, sample_commands
 from .terrain import SCAN_POINTS, height_above_ground, is_step_column, normalized_scan, relief_ahead, stair_height
+from .trailer_motion import EXERCISES, ORIGINAL_GREEN_SHA256, TrailerMotion
 
 ACTOR_OBS = WBC_OBS + SCAN_POINTS
 PUSH_IMPULSE_NS = (20., 60.)
@@ -51,7 +54,7 @@ def arm_references(names, defaults, blend):
 
 def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None, steps_per_iteration=24,
                   *, slow_gait=False, phase_gait=False, run_propulsion=False, walk_rhythm=False,
-                  walk_pauses=False, run_airborne=False):
+                  walk_pauses=False, run_airborne=False, dashboard=None, trace_path=None):
     import torch
     from green_locomotion.actuator_profile import resample_delay
     from rsl_rl.env import VecEnv
@@ -89,6 +92,7 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             self.metrics, self.metrics_path, self.controls = SkillMetrics(SKILL_NAMES, self.num_envs, self.device), metrics_path, 0
             self.steps_per_iteration = steps_per_iteration
             self.start_level = np.zeros(self.num_envs, int)
+            self.motion = TrailerMotion(torch, self, self.controller, dashboard, seed, trace_path) if dashboard else None
             env.reset(seed=seed)
             self._assign(np.arange(self.num_envs))
             env.green_terrain_ready = True
@@ -103,6 +107,10 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             self.env.episode_length_buf = value
 
         def _assign(self, ids):
+            if self.motion is not None:
+                self.motion.reset(ids)
+                self.skill[ids] = np.where(self.motion.schedule.exercise[ids] < 2, WALK_SKILL, SKILL_NAMES.index('arms_stand'))
+                return
             if slow_gait or phase_gait:
                 chosen = self.rng.choice((WALK_SKILL, STAND_SKILL), len(ids), p=(.88, .12))
             else:
@@ -159,6 +167,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             return self.sensor.data.net_normal_forces_w_history.torch[:, :, self.sensor_feet].norm(dim=-1).amax(1) > 5.
 
         def _measure(self):
+            if self.motion is not None:
+                self.motion.command()
             if phase_gait:
                 vx = self.controller.commands[:, self.controller.command_names.index('lin_vel_x')]
                 refs, stance, blend, run = self.phase_gait.advance(vx, self.running)
@@ -242,7 +252,8 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
             targets = self.policy.direct.copy()
             targets[:, self.policy.action_ids] = body
             targets = np.clip(targets, self.policy.limits[:, :, 0], self.policy.limits[:, :, 1])
-            self._pushes()
+            if self.motion is None:
+                self._pushes()
             _, _, terminated, truncated, _ = self.env.step(torch.as_tensor(targets, device=self.device, dtype=torch.float32))
             state = self._state(raw, original)
             terms = reward_terms(torch, state)
@@ -277,7 +288,10 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 terms['slow_swing_timing'] = timing_weight * slow_swing_timing(
                     torch, state['contact_time'], state['air_time'], self.previous_air, state['command_xy'][:, 0])
                 self.previous_air.copy_(state['air_time'])
-            reward = sum(terms.values()) - 50. * terminated.float()
+            if self.motion is not None:
+                reward = self.motion.observe(self, terms, state, terminated, truncated)
+            else:
+                reward = sum(terms.values()) - 50. * terminated.float()
             self.previous = raw.detach().clone()
             dones = terminated | truncated
             self.timer -= 1
@@ -290,31 +304,36 @@ def build_vec_env(env, policy, frozen, mean, std, noise, seed, metrics_path=None
                 both = (state['contact_time'][moving] > 0.).all(dim=-1).float()
                 log['Gait/double_support'] = both.mean()
                 log['Gait/airborne_foot'] = (state['contact_time'][moving] <= 0.).float().mean()
-            self.metrics.update(per_step(torch, state))
             self.controls += 1
+            if self.motion is None:
+                self.metrics.update(per_step(torch, state))
             if len(done):
-                fallen = terminated[torch.as_tensor(done, device=self.device)].cpu().numpy()
-                self.metrics.finish(done, self.skill[done], fallen, stair_height(self.start_level[done]))
-                self.sampler.update(self.skill[done], terminated[torch.as_tensor(done, device=self.device)].float().cpu().numpy())
                 ids = torch.as_tensor(done, device=self.device)
                 self.policy.reset(done)
-                self._push_force(done, np.zeros((len(done), 2)))
-                self.push_until[done] = -1
+                if self.motion is None:
+                    fallen = terminated[ids].cpu().numpy()
+                    self.metrics.finish(done, self.skill[done], fallen, stair_height(self.start_level[done]))
+                    self.sampler.update(self.skill[done], fallen.astype(float))
+                    self._push_force(done, np.zeros((len(done), 2)))
+                    self.push_until[done] = -1
                 resample_delay(self.drive, ids)
                 self.previous[ids] = 0.
                 if track_swing_timing:
                     self.previous_air[ids] = 0.
                 self._assign(done)
-            for index, name in enumerate(SKILL_NAMES):
-                log[f'Skill/fail_{name}'] = torch.tensor(float(self.sampler.failure[index]))
-            if self.controls % METRICS_EVERY_CONTROLS == 0:
-                log.update({name: torch.tensor(float(value)) for name, value in self.metrics.log().items()})
-                if self.metrics_path is not None:
-                    report = write_metrics(self.metrics_path, self.metrics, self.controls, self.steps_per_iteration)
-                    log['City/ready_checks'] = torch.tensor(float(report['ready']))
-            again = np.flatnonzero(self.timer <= 0)
-            if len(again):
-                self._command(again)
+            if self.motion is None:
+                for index, name in enumerate(SKILL_NAMES):
+                    log[f'Skill/fail_{name}'] = torch.tensor(float(self.sampler.failure[index]))
+                if self.controls % METRICS_EVERY_CONTROLS == 0:
+                    log.update({name: torch.tensor(float(value)) for name, value in self.metrics.log().items()})
+                    if self.metrics_path is not None:
+                        report = write_metrics(self.metrics_path, self.metrics, self.controls, self.steps_per_iteration)
+                        log['City/ready_checks'] = torch.tensor(float(report['ready']))
+                again = np.flatnonzero(self.timer <= 0)
+                if len(again):
+                    self._command(again)
+            else:
+                self.motion.dashboard.flush()
             self.obs = self._measure()
             return self.get_observations(), reward, dones.long(), {'time_outs': truncated, 'log': log}
 
@@ -360,10 +379,16 @@ def evaluate(runner, vec_env, args, output, steps_per_iteration):
     with torch.inference_mode():
         for _ in range(args.evaluate):
             obs, _, _, _ = vec_env.step(policy(obs))
-    report = write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, steps_per_iteration)
-    (output / 'evaluation.json').write_text(json.dumps({'controls': args.evaluate, 'num_envs': args.num_envs, 'seed': args.seed,
-        'policy': args.resume or 'original body_latest.onnx', 'ready': report['ready'], 'total': report['total'],
-        'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40]}, indent=1))
+    report = {'controls': vec_env.controls, 'num_envs': args.num_envs, 'seed': args.seed,
+              'policy': args.resume or 'original body_latest.onnx',
+              'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40]}
+    if vec_env.motion is None:
+        metrics = write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, steps_per_iteration)
+        report.update(ready=metrics['ready'], total=metrics['total'])
+    else:
+        vec_env.motion.save_trace()
+        report.update(exercises=EXERCISES, traces='traces/robot-motion.npz')
+    (output / 'evaluation.json').write_text(json.dumps(report, indent=1))
 
 
 def main():
@@ -387,10 +412,18 @@ def main():
                         help='Emphasize longer steps and lateral balance in walking-only training')
     parser.add_argument('--walk-pauses', action='store_true',
                         help='Include stationary commands between walking intervals')
+    parser.add_argument('--trailer-motion', action='store_true',
+                        help='Train isolated trailer motion exercises from the audited original Green actor')
     add_launcher_args(parser)
     args = parser.parse_args()
     if (args.iterations is None) == (args.evaluate is None):
         parser.error('give exactly one of --iterations or --evaluate')
+    if args.trailer_motion and (args.slow_gait or args.phase_gait):
+        parser.error('--trailer-motion selects its own command schedule')
+    if args.trailer_motion and args.iterations is not None and args.resume:
+        parser.error('--trailer-motion training starts from the original Green actor; --resume is for evaluation')
+    if args.trailer_motion and args.num_envs < len(EXERCISES):
+        parser.error('--trailer-motion requires enough environments for all four exercises (use 100 or more)')
     if args.walk_rhythm and (not args.phase_gait or args.run_propulsion):
         parser.error('--walk-rhythm needs --phase-gait and a walking-only training run')
     if args.walk_pauses and not args.walk_rhythm:
@@ -408,7 +441,7 @@ def main():
     import green_locomotion.wbc_task as wbc_task
     from green_locomotion.actuator_profile import enable_profile, load_profile
     from green_locomotion.sim_profile import apply_sim_profile, load_sim_profile
-    from green_locomotion.standing_task import GreenPPOCfg
+    from green_locomotion.standing_task import GreenPPOCfg, sample_fall
     from green_locomotion.wbc_policy import NativeGreenWBC
     from green_train.terrain import apply_terrain_scene
     import isaaclab.envs.mdp as mdp
@@ -431,7 +464,9 @@ def main():
         'asset_cfg': SceneEntityCfg('robot', body_names='.*'), 'mass_distribution_params': (.9, 1.1), 'operation': 'scale'})
     cfg.events.com = EventTermCfg(func=mdp.randomize_rigid_body_com, mode='startup', params={
         'asset_cfg': SceneEntityCfg('robot', body_names='torso'), 'com_range': {'x': (-.03, .03), 'y': (-.03, .03), 'z': (-.03, .03)}})
-    apply_terrain_scene(cfg, flat_only=args.slow_gait or args.phase_gait)
+    apply_terrain_scene(cfg, flat_only=args.slow_gait or args.phase_gait or args.trailer_motion)
+    if args.trailer_motion:
+        cfg.terminations.fall.func = sample_fall
 
     @configclass
     class UnifiedPPOCfg(GreenPPOCfg):
@@ -446,20 +481,48 @@ def main():
 
     agent = handle_deprecated_rsl_rl_cfg(UnifiedPPOCfg(), check_rsl_rl_version())
     agent.algorithm.entropy_coef, agent.algorithm.learning_rate, agent.algorithm.desired_kl = .001, 1e-4, .005
+    if args.trailer_motion:
+        agent.algorithm.learning_rate = 3e-5
+        agent.algorithm.desired_kl = .002
+        agent.algorithm.schedule = 'fixed'
+        agent.algorithm.num_learning_epochs = 3
+    graph_path = Path(os.environ['GREEN_WBC_FREEZE']) / 'body_latest.onnx'
+    sha256 = hashlib.sha256(graph_path.read_bytes()).hexdigest()
+    if args.trailer_motion and sha256 != ORIGINAL_GREEN_SHA256:
+        raise ValueError(f'Original Green actor digest mismatch: {sha256}')
     with launch_simulation(cfg, args):
         env = wbc_task.make_env(cfg)
+        dashboard = None
         try:
-            graph = onnx.load(os.path.join(os.environ['GREEN_WBC_FREEZE'], 'body_latest.onnx')).graph
+            graph = onnx.load(graph_path).graph
             raw_mean, raw_std, layers = extract_mlp(graph)
             mean, std = (torch.as_tensor(item, device=env.device, dtype=torch.float32) for item in (raw_mean, raw_std))
             frozen = build_actor(graph, SCAN_POINTS).to(env.device).eval()
             policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'])
+            trace_path = None
+            if args.trailer_motion:
+                dashboard = RewardDashboard(output, {'original_actor_sha256': sha256, 'seed': args.seed,
+                    'exercises': EXERCISES, 'num_envs': args.num_envs, 'episode_s': cfg.episode_length_s,
+                    'control_period_s': env.step_dt, 'actuators': 'real-v1 simulated limits',
+                    'evaluation_checkpoint': args.resume, 'training': args.iterations is not None})
+                if args.evaluate is not None:
+                    trace_path = output / 'traces/robot-motion.npz'
             vec_env = build_vec_env(env, policy, frozen, mean, std, noise, args.seed, output / 'metrics.json',
                                     agent.num_steps_per_env, slow_gait=args.slow_gait, phase_gait=args.phase_gait,
                                     run_propulsion=args.run_propulsion, walk_rhythm=args.walk_rhythm,
-                                    walk_pauses=args.walk_pauses, run_airborne=args.run_airborne)
+                                    walk_pauses=args.walk_pauses, run_airborne=args.run_airborne,
+                                    dashboard=dashboard, trace_path=trace_path)
             runner = create_rsl_rl_runner(vec_env, agent, str(output))
             load_original_weights(runner.alg.actor, layers)
+            if args.trailer_motion:
+                with torch.inference_mode():
+                    obs = vec_env.get_observations()
+                    error = (runner.alg.actor.mlp(obs['policy']) - frozen(vec_env.original_input)).abs().max().item()
+                if error > 1e-5:
+                    raise ValueError(f'Initial actor differs from original Green by {error}')
+                provenance = {'original_actor': str(graph_path), 'original_actor_sha256': sha256,
+                              'original_actor_max_action_error': error, 'evaluation_checkpoint': args.resume}
+                (output / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
             if args.resume:
                 runner.load(args.resume)
             if args.evaluate is not None:
@@ -468,15 +531,21 @@ def main():
             runner.learn(args.iterations, init_at_random_ep_len=False)
             runner.save(str(output / 'final.pt'))
             export_policy(runner.alg.actor, mean, std, output / 'unified.pt')
-            write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, agent.num_steps_per_env)
+            if vec_env.motion is None:
+                write_metrics(output / 'metrics.json', vec_env.metrics, vec_env.controls, agent.num_steps_per_env)
             (output / 'training.json').write_text(json.dumps({'iterations': args.iterations, 'num_envs': args.num_envs, 'seed': args.seed,
                 'actor_obs': ACTOR_OBS, 'skills': list(SKILL_NAMES), 'skill_failure': vec_env.sampler.failure.tolist(),
                 'profile': 'real-v1', 'sim_profile': 'balanced', 'delay_range_ms': [0, 40],
                 'slow_gait': args.slow_gait, 'phase_gait': args.phase_gait, 'run_propulsion': args.run_propulsion,
                 'walk_rhythm': args.walk_rhythm, 'walk_pauses': args.walk_pauses,
-                'run_airborne': args.run_airborne, 'resume': args.resume}, indent=1))
+                'run_airborne': args.run_airborne, 'resume': args.resume,
+                'trailer_exercises': EXERCISES if args.trailer_motion else None}, indent=1))
         finally:
-            env.close()
+            try:
+                if dashboard is not None:
+                    dashboard.close()
+            finally:
+                env.close()
 
 
 if __name__ == '__main__':
