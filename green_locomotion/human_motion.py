@@ -78,6 +78,14 @@ def joint_ids(body_names):
     return [[body_names.index(f'{side}_{part}') for side in SIDES] for part in LANDMARKS]
 
 
+def reference_gains(mode, default, gait_gains=None):
+    """Select a joint-reference gain per resident at the active motion mode."""
+    gains = np.full(len(MODES), default, dtype=float)
+    if gait_gains is not None:
+        gains[:2] = gait_gains
+    return gains[mode, None]
+
+
 def predict(w, x):
     state = np.clip((x - w['input_mean']) / w['input_std'], -5.0, 5.0)
     for layer in (0, 1):
@@ -86,7 +94,7 @@ def predict(w, x):
 
 
 class HumanMotionPolicy:
-    def __init__(self, path, robot, dt):
+    def __init__(self, path, robot, dt, *, gait_gains=None):
         with np.load(path, allow_pickle=False) as checkpoint:
             if int(checkpoint['version']) != 1:
                 raise ValueError('Unsupported human-motion checkpoint')
@@ -97,6 +105,7 @@ class HumanMotionPolicy:
         self.last_angles = self.omega = None
         self.indices = joint_ids(robot.body_names)
         self.dt = dt
+        self.gait_gains = gait_gains
         self.previous = self.stride_rate = self.previous_hip = self.speed = None
         self.filtered = self.bias = None
         self.kick_start = np.full(robot.num_instances, np.nan)
@@ -272,6 +281,7 @@ class HumanMotionPolicy:
         if self.bias is None:
             self.bias = np.zeros_like(correction)
         self.bias += (1 - np.exp(-self.dt / 0.48)) * (correction - self.bias)
+        gain = reference_gains(mode, gain, self.gait_gains)
         values = gain * (0.65 * self.filtered + 0.35 * self.bias)
         values[:, 2:6] += gain * self.bias[:, 2:6] * [1.2, 1.2, 0.75, 0.75]
         wave = mode == 3
@@ -281,7 +291,7 @@ class HumanMotionPolicy:
         values[mode == 5] *= 0.35
         # The faster courier has less time to transfer weight. Use the fast
         # feedback path alone to preserve alternating spring-loaded stances.
-        fast = self.filtered[running] * gain * (0.8 / 0.75)
+        fast = self.filtered[running] * gain[running] * (0.8 / 0.75)
         if 'settled_running_feedback' in self.weights:
             settled = self.standing_feedback[running, :1]
             fast = fast + settled * (values[running] - fast)

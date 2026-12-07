@@ -17,7 +17,7 @@ The trainer uses seed 2701. Each network receives 2,400 optimization updates. It
 
 ## Run and measure
 
-Add `--human-motion-checkpoint /absolute/path/to/results/policy/human-motion.npz` to the recorded `--neighborhood` run with the street, walking, and running actors. The trailer uses the balanced actuator profile and a reference gain of 0.75. A recording stores the model digest and the number of decisions in each motion mode for each robot.
+Add `--human-motion-checkpoint /absolute/path/to/results/policy/human-motion.npz` to the recorded `--neighborhood` run with the street, walking, and running actors. The original reference run used the balanced actuator profile and a gain of 0.75. A recording stores the model digest and the number of decisions in each motion mode for each robot. [Showcase calibration](../green_city/SHOWCASE.md)
 
 ```sh
 python -m green_locomotion.evaluate_human_motion /path/to/original-take results/policy --split verification

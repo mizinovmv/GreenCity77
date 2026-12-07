@@ -75,7 +75,7 @@ def world_geometry(cfg, district, surroundings):
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
-                human_motion_checkpoint=None, human_motion_gain=.75, shared_motor=None):
+                human_motion_checkpoint=None, human_motion_gain=.75, human_gait_gains=None, shared_motor=None):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -115,15 +115,17 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         from green_locomotion.kick_context import collect_kick_context
         from green_locomotion.shared_motor import attach_shared_motor
         motion_data, checkpoint_metadata = attach_shared_motor(policy, env, assignments, shared_motor)
-        human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt)
+        human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt, gait_gains=human_gait_gains)
         policy.motion_reference = human
         checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
                                    human_motion_gain=human_motion_gain)
     elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
-        human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt)
+        human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt, gait_gains=human_gait_gains)
         checkpoint_metadata.update(human_motion_sha256=sha256(human_motion_checkpoint.read_bytes()).hexdigest(),
                                    human_motion_gain=human_motion_gain)
+    if human is not None and human_gait_gains is not None:
+        checkpoint_metadata['human_gait_gains'] = dict(zip(('walk', 'run'), human_gait_gains))
     phased = np.array([a.route.duty != 'football' for a in assignments]) if (phase_checkpoint or shared_motor) else np.zeros(len(assignments), bool)
     running = np.array([a.running for a in assignments])
     lane_rows = np.flatnonzero(phased & (~running | run_spring)) if lane_feedback else ()
@@ -424,6 +426,8 @@ def main():
     parser.add_argument('--shared-motor', type=Path, help='One trained neighborhood actuator policy with embedded reference clips')
     parser.add_argument('--human-motion-checkpoint', type=Path, help='Trained human-marker reference policy for the neighborhood')
     parser.add_argument('--human-motion-gain', type=float, default=.75)
+    parser.add_argument('--human-gait-gains', type=float, nargs=2, metavar=('WALK', 'RUN'),
+                        help='Override the human-reference gain during walking and running')
     parser.add_argument('--checkpoint', type=Path, help='Frozen unified Green TorchScript actor')
     parser.add_argument('--phase-checkpoint', type=Path,
                         help='Phase-conditioned actor for pedestrians, trained with --phase-gait')
@@ -443,6 +447,10 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.human_gait_gains is not None:
+        if not ((args.shared_motor or args.human_motion_checkpoint)
+                and all(0. < gain <= 3. for gain in args.human_gait_gains)):
+            parser.error('--human-gait-gains requires a human-motion policy and two gains in (0, 3]')
     if args.shared_motor:
         if not args.neighborhood or any((args.checkpoint, args.phase_checkpoint, args.run_checkpoint,
                                          args.human_motion_checkpoint)):
@@ -581,6 +589,7 @@ def main():
             result = run_episode(env, assignments, args.seconds, seed, view, checkpoint=checkpoint,
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  human_motion_checkpoint=args.human_motion_checkpoint, human_motion_gain=args.human_motion_gain,
+                                 human_gait_gains=args.human_gait_gains,
                                  shared_motor=args.shared_motor,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
