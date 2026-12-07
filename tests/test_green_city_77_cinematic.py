@@ -98,6 +98,32 @@ def test_head_closeup_tracks_the_recorded_neck(take_directory):
     assert .8 < np.linalg.norm(eye - target) < 1.1
 
 
+def test_showcase_cut_covers_measured_actions(take_directory):
+    from green_city.showcase import plan_showcase
+
+    take = RecordedTake(take_directory)
+    missions = take.report['missions']
+    missions[0].update(route='quay_2_0', harbor_signal={'start_s': 17.2, 'duration_s': 4.2})
+    missions.append({'route': 'run_quay', 'duty': 'quay_run', 'start_xy': [-59., 9.],
+                     'checkpoint_xy': [[-36., 9.]], 'running': {'window_s': [6.2, 13.9]}})
+    take.report.update(layout='neighborhood', shared_motor_sha256='a' * 64, robots=6, successful=6,
+                       conversation={'turns': [{'route': 'market_0_1', 'start_s': 9.4, 'duration_s': 2.8},
+                                               {'route': 'market_0_1', 'start_s': 12.2, 'duration_s': 2.8}]})
+    original_xy = take.smoothed_xy
+    take.smoothed_xy = lambda t, actor, **kwargs: original_xy(t, actor % 4, **kwargs)
+    shots = plan_showcase(take)
+    assert [shot.name for shot in shots] == [
+        'green-portrait', 'port-arrival', 'crossing-release', 'market-check-in',
+        'court-strike', 'quay-courier', 'ferry-signal', 'port-afterglow',
+    ]
+    assert 34 <= sum(shot.frames for shot in shots) / FPS <= 40
+    for shot in shots:
+        assert take.first_s <= shot.time(0) < shot.time(shot.frames - 1) <= take.last_s
+    for shot, events in ((shots[2], (2.8, 3.)), (shots[3], (9.4, 15.)),
+                         (shots[4], (7.97, 8.62)), (shots[6], (17.2, 21.4))):
+        assert all(shot.time(0) <= event <= shot.time(shot.frames - 1) for event in events)
+
+
 def test_traffic_closeups_frame_the_existing_parking_bays(take_directory):
     take = RecordedTake(take_directory)
     sedan, suv = plan_shots(take, traffic_closeups=True)[1:3]
