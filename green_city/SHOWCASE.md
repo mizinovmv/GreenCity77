@@ -1,8 +1,8 @@
 # GreenCity77 · Port Lazurny
 
-The showcase uses a single 36 s Isaac Lab neighborhood recording. Six Green robots with black armour and a green visor wave share the district. The camera edit follows the crossing signal, the market exchange, a contact-driven football strike, a run along the quay, and the ferry signal. The walking and running shots play at the recorded speed.
+The 38.8 s showcase uses a single 36 s Isaac Lab neighborhood recording. Six Green robots with black armour and a green visor wave share the district. Eight cameras follow the crossing signal, the market exchange, a contact-driven football strike, a run along the quay, and the ferry signal. The action plays at the recorded speed.
 
-Open **GreenCity77.usdz** in Isaac Sim 6.2. Cameras are listed under **World → ShowcaseCameras**. Each camera's custom data gives its source range in seconds. Play the timeline to see the recorded fleet, ball and signal changes. The packaged scene opens at sunset. The trailer moves from sunset to twilight.
+Open **GreenCity77.usdz** in Isaac Sim 6.2. The opening view is the sunset harbour overview. Select a shot under **World → ShowcaseCameras** and use the camera's source range in seconds to find its action on the 50 Hz timeline. The stage plays back the recorded fleet, ball and signal changes. The trailer moves from sunset to twilight.
 
 ## Render again on mlrig
 
@@ -17,14 +17,14 @@ runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
   "$TAKE" "$REEL" "$MASTER"
 ~~~
 
-The renderer writes the portable USDZ in the reel folder. The mastering command writes the 1440p trailer and the verification report. The report identifies the source recording by SHA-256 and maps the cut and contact audio to the original simulation clock.
+The renderer writes the portable USDZ in the reel folder. The mastering command writes the 1440p trailer, a poster from the RTX portrait shot, and the verification report. The report identifies the source recording and packaged scene by SHA-256 and maps the cut, poster and contact audio to the original simulation clock.
 
 For a fresh live physics run, pass the qualified shared controller and the complete coastline to the city launcher. Seed 1739 supplies the film. Seed 2213 also completed all six missions with this calibration.
 
 ~~~bash
 bash scripts/run_green_city_77_.sh "$TAKE" --seed 1739 --profile balanced \
   --neighborhood --record-poses --coast "$COAST" --shared-motor "$CHECKPOINT" \
-  --human-motion-gain 1.10 --human-gait-gains 0.83 1.10
+  --human-motion-gain 0.75 --human-gait-gains 0.75 1.10
 ~~~
 
 The gait gains apply to the active walking and running reference modes. The shared controller still drives Green's joints against the physical terrain and ball. Compare the recorded poses against the CMU verification recordings with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)

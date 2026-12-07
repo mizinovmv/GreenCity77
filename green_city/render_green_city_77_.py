@@ -182,6 +182,40 @@ def set_camera_frame(camera, transform, shot, index, take, time_code=None):
         raise RuntimeError(f'Could not position the camera for {shot.name} frame {index}')
 
 
+def set_package_presentation(layer, overview_path):
+    from pxr import Gf, Usd, UsdGeom, UsdRender
+
+    stage = Usd.Stage.Open(layer)
+    start = Usd.TimeCode(stage.GetStartTimeCode())
+    # Default-time clients show the same world as a viewer at timeline start.
+    # Author these values in the flattened layer alongside the recorded samples.
+    for prim in stage.Traverse():
+        for attr in prim.GetAuthoredAttributes():
+            if attr.GetNumTimeSamples() and (value := attr.Get(start)) is not None:
+                attr.Set(value)
+
+    stage.RemovePrim(CAMERA)
+    overview = UsdGeom.Camera.Get(stage, overview_path)
+    settings = UsdRender.Settings.Define(stage, '/Render/Showcase')
+    settings.CreateCameraRel().SetTargets([overview_path])
+    settings.CreateResolutionAttr(Gf.Vec2i(*RESOLUTION))
+    stage.SetMetadata('renderSettingsPrimPath', settings.GetPath().pathString)
+
+    # Kit may open on its built-in perspective camera. Aim that editable view
+    # at the same scene as the authored overview camera.
+    perspective = UsdGeom.Camera.Get(stage, '/OmniverseKit_Persp')
+    if perspective:
+        vectors = UsdGeom.XformCommonAPI(overview).GetXformVectorsByAccumulation(Usd.TimeCode.Default())
+        UsdGeom.XformCommonAPI(perspective).SetXformVectors(*vectors, Usd.TimeCode.Default())
+        for name in ('clippingRange', 'focalLength', 'horizontalAperture', 'verticalAperture',
+                     'focusDistance', 'fStop'):
+            value = overview.GetPrim().GetAttribute(name).Get()
+            perspective.GetPrim().GetAttribute(name).Set(value)
+        pivot = perspective.GetPrim().GetAttribute('omni:kit:centerOfInterest')
+        if pivot:
+            pivot.Set(Gf.Vec3d(0., 0., -overview.GetFocusDistanceAttr().Get()))
+
+
 def package_showcase_scene(stage, take, shots, output):
     """Package the dressed stage with shot cameras at the original simulation times."""
     from pxr import Sdf, UsdGeom, UsdUtils
@@ -201,6 +235,7 @@ def package_showcase_scene(stage, take, shots, output):
 
     layer = stage.Flatten(addSourceFileComment=False)
     layer.defaultPrim = 'World'
+    set_package_presentation(layer, group.GetPath().AppendChild('port_arrival'))
     with TemporaryDirectory(prefix='.greencity77-', dir=output.parent) as temp:
         root = Path(temp) / 'GreenCity77.usdc'
         package = Path(temp) / output.name

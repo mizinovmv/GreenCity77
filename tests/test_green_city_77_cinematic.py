@@ -154,6 +154,27 @@ def test_showcase_shell_is_black_and_preserves_the_green_wave():
     assert tuple(wave_scale.Get()) == pytest.approx((*WAVE_EMISSION, 1.))
 
 
+def test_showcase_master_requires_the_rendered_scene_digest(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Sdf, Usd, UsdUtils
+    from types import SimpleNamespace
+
+    from scripts.finish_green_city_77_showcase import verify_showcase_scene
+
+    root = tmp_path / 'scene.usda'
+    package = tmp_path / 'GreenCity77.usdz'
+    stage = Usd.Stage.CreateNew(str(root))
+    stage.SetDefaultPrim(stage.DefinePrim('/World', 'Xform'))
+    stage.GetRootLayer().customLayerData = {'fleet_result_sha256': 'report', 'observations_sha256': 'poses'}
+    stage.Save()
+    assert UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(root)), str(package))
+    take = SimpleNamespace(report_sha256='report', observations_sha256='poses')
+
+    with pytest.raises(ValueError, match='scene digest'):
+        verify_showcase_scene(take, package, None)
+    assert verify_showcase_scene(take, package, file_sha256(package)) == file_sha256(package)
+
+
 def test_traffic_closeups_frame_the_existing_parking_bays(take_directory):
     take = RecordedTake(take_directory)
     sedan, suv = plan_shots(take, traffic_closeups=True)[1:3]
