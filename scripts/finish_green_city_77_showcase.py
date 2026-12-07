@@ -209,8 +209,10 @@ def master(take, reel, output):
         manifest = dict(seconds=duration, frames=frames, fps=FPS, resolution=RESOLUTION,
                         trailer_sha256=file_sha256(movie), scene_sha256=scene_sha256,
                         render_sha256=file_sha256(picture), observations_sha256=take.observations_sha256,
-                        fleet_result_sha256=take.report_sha256, robots=take.report['robots'],
+                        fleet_result_sha256=take.report_sha256, seed=take.report['seed'], robots=take.report['robots'],
                         successful=take.report['successful'], physics_steps=take.report['physics_steps'],
+                        human_motion_gain=take.report.get('human_motion_gain'),
+                        human_gait_gains=take.report.get('human_gait_gains'),
                         shots=rows, contact_events=events)
         (delivery / 'Showcase-verification.json').write_text(json.dumps(manifest, indent=2) + '\n')
         delivery.rename(output)

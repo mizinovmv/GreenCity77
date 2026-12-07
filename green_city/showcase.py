@@ -27,7 +27,8 @@ def plan_showcase(take):
     cross, crossing = duties['crosswalk']
     permission = take.signal_times[int(crossing['route'].split('_')[1])]
     direction = np.sign(crossing['checkpoint_xy'][0][1] - crossing['start_xy'][1])
-    cross_start = window(permission - .35, 4.4)
+    cross_duration = 6.2
+    cross_start = window(permission - .35, cross_duration)
     cx, cy = take.smoothed_xy(cross_start, cross)
 
     first, reply = report['conversation']['turns']
@@ -62,7 +63,7 @@ def plan_showcase(take):
         Shot('port-arrival', 'sunset', window(2., 4.1), 4.1, 2.3,
              (-65.8, 43.8, 10.50), (5.8, -6.1, -1.60),
              (-39.7, -1.7, 5.65), (1.8, -.3, -.27), 25., 9.),
-        Shot('crossing-release', 'sunset', cross_start, 4.4, 2.9,
+        Shot('crossing-release', 'sunset', cross_start, cross_duration, 3.5,
              (cx - 2.80, cy + 3.4 * direction, 1.35), (-.25, .28 * direction, .16),
              (cx - .10, cy + .38 * direction, .94), (.06, .23 * direction, .08),
              27., 6.3, cross, tracking=(.8, .70)),
@@ -97,8 +98,8 @@ def plan_showcase(take):
 def dress_green_shells(stage, robot_paths):
     from pxr import Sdf, Usd, UsdGeom, UsdShade
 
-    # Apply the enamel to existing armour panels. Joints, optics, and
-    # mechanical parts retain the audited model's finishes.
+    # Neutral black enamel with a soft clearcoat makes the armour readable
+    # against the street while keeping the green emission on the visor.
     panels = ('torso_yaw_link', 'pelvis_link_covers', 'shoulder_roll_link',
               'forearm_link', 'knee_pitch_link_covers', 'elbow_pitch_link_covers')
     base = '/World/GreenHeadFinishes'
@@ -106,14 +107,12 @@ def dress_green_shells(stage, robot_paths):
     shader = UsdShade.Shader.Define(stage, base + '/BodyEnamel/Surface')
     shader.CreateIdAttr('UsdPreviewSurface')
     names = Sdf.ValueTypeNames
-    shader.CreateInput('diffuseColor', names.Color3f).Set((.026, .225, .106))
-    for name, value in (('roughness', .34), ('metallic', .26), ('clearcoat', .35),
-                        ('clearcoatRoughness', .23)):
+    shader.CreateInput('diffuseColor', names.Color3f).Set((.023, .025, .028))
+    for name, value in (('roughness', .36), ('metallic', .20), ('clearcoat', .42),
+                        ('clearcoatRoughness', .26)):
         shader.CreateInput(name, names.Float).Set(value)
     material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), 'surface')
 
-    trim = UsdShade.Shader.Get(stage, base + '/Shell/TrimMask').GetInput('scale')
-    trim.Set((.038, .156, .073, 1.))
     for path in robot_paths:
         root = stage.GetPrimAtPath(path)
         meshes = [prim.GetPath() for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies())
@@ -147,11 +146,12 @@ def light_showcase(stage, take, preset):
         fill.AddRotateXYZOp().Set((48., -23., -33.))
     fill.CreateAngleAttr(31.)
     fill.CreateColorAttr((.82, .92, 1.))
-    fill.CreateSpecularAttr(.26)
-    fill.CreateIntensityAttr().Set(310. if twilight else 570.)
+    fill.CreateSpecularAttr(.38)
+    fill.CreateIntensityAttr().Set(420. if twilight else 600.)
 
     for name, position, color, radius, intensity in (
         ('MarketLantern', (-47.72, -5.80, 3.25), (1., .84, .63), .62, 2400.),
+        ('QuayWestLantern', (-53.6, 8.25, 3.65), (1., .87, .69), .88, 4800.),
         ('QuayLantern', (-44.4, 7.30, 3.85), (1., .84, .64), .85, 4200.),
         ('FerryLantern', (-11.50, 4.85, 3.78), (1., .82, .65), .90, 4800.),
     ):

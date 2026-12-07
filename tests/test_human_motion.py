@@ -26,6 +26,17 @@ def test_batched_modes_and_event_phase_are_independent_per_robot():
         np.testing.assert_allclose(single[0], x[i])
 
 
+def test_gait_gain_calibration_only_applies_during_walk_and_run():
+    from green_locomotion.human_motion import reference_gains
+
+    active_modes = np.array([0, 1, 2, 3, 4, 5, 0])
+    np.testing.assert_allclose(reference_gains(active_modes, .75), np.full((7, 1), .75))
+    np.testing.assert_allclose(
+        reference_gains(active_modes, .75, (.85, 1.1))[:, 0],
+        [.85, 1.1, .75, .75, .75, .75, .85],
+    )
+
+
 def test_phase_comparison_handles_heading_wrap_and_reports_velocity_separately():
     import pytest
 
