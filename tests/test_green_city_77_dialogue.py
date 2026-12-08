@@ -57,3 +57,28 @@ def test_conversation_holds_the_pair_until_both_turns_and_preserves_final_checkp
     dialogue.samples[0] = [(0., 0., True)] * 40 + [(-.4, -.5, True)] * 20
     dialogue.samples[1] = [(0., 0., True)] * 40 + [(-.4, -.5, False)] * 20
     assert [turn['success'] for turn in dialogue.report()['turns']] == [True, False]
+
+
+def test_arm_response_only_changes_the_active_speaker_at_the_start_of_each_turn():
+    assignments = assign(17, 20, phase_gait=True, runners=1)
+    pair = plan_dialogue(assignments)
+    names = (*ARMS[0], *ARMS[1], 'neck_yaw_joint')
+    controller = SimpleNamespace(command_names=names, commands=np.zeros((20, len(names))))
+    dialogue = MarketDialogue(pair, assignments, controller, SimpleNamespace(joint_names=names))
+    dialogue.start = 10.
+
+    response = np.full((20, 4), .06)
+    dialogue.target_response(10.5, response, [0, 3])
+    np.testing.assert_array_equal(response, .06)
+    dialogue.target_response(10.25, response, [0, 3], response_s=.14)
+    np.testing.assert_allclose(response[pair[0]], [.14, .06, .06, .14])
+    middle = np.full((20, 4), .06)
+    dialogue.target_response(11.4, middle, [0, 3], response_s=.14)
+    np.testing.assert_array_equal(middle, .06)
+    dialogue.target_response(12.6, middle, [0, 3], response_s=.14)
+    np.testing.assert_array_equal(middle, .06)
+    np.testing.assert_array_equal(np.delete(response, pair[0], axis=0), .06)
+    response.fill(.06)
+    dialogue.target_response(10. + TURN_S + .5, response, [0, 3], response_s=.14)
+    assert .06 < response[pair[1], 0] < .14
+    assert response[pair[0], 0] == .06

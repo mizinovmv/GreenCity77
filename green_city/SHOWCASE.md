@@ -33,6 +33,17 @@ The gait gains apply to the active walking and running reference modes. The shar
 
 The market walk lifts the toes during swing and the opening uses a sustained walking interval. The courier applies landing phase corrections over several control steps and uses a smaller knee compression reference under load. At the ferry, the passive arm eases toward its resting pitch while the right arm signals. The motion report records the simulated settings and comparisons with the earlier physical take.
 
+For the refined motion take, add `--refined-motion` to the physics command. Use the exported courier actor from the delivery bundle to reproduce its run.
+
+~~~bash
+bash scripts/run_green_city_77_.sh "$TAKE" --seed 1739 --profile balanced \
+  --neighborhood --record-poses --record-support-trace --coast "$COAST" \
+  --shared-motor "$CHECKPOINT" --human-motion-gain 0.75 --human-gait-gains 0.75 1.10 \
+  --refined-motion --courier-residual "$COURIER" --courier-residual-scale .88
+~~~
+
+The refined take uses measured swing clearance and approach speed for the walkers, a supported transition into the market hold, and contact-triggered recovery after the football strike. The ferry arm eases back into its resting stance while preserving both palm turns. The response times and correction bounds are simulation settings.
+
 ## Asset credits
 
 - Green robot geometry by Sber Robotics Center. This version adapts the shell finish and visor for the showcase. [Green model source](https://github.com/greenvla/GreenSim/tree/8daa5cb5f8632a8a4e7a07553028cc580542c465/assets/green_open_source) · [MIT license](https://github.com/greenvla/GreenSim/blob/8daa5cb5f8632a8a4e7a07553028cc580542c465/LICENSE)
