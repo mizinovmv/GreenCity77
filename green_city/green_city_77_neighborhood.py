@@ -13,6 +13,7 @@ MARKET_SETTLING_S = .44
 MARKET_SWING_DORSIFLEXION_RAD = .16
 WALKING_TOE_CLEARANCE_RAD = {'market_checkin': .19}
 COURIER_STANDING_REFERENCE_GAIN = 0.
+HARBOR_LOWERING_S = 1.16
 RUNNING_RESPONSE = dict(touchdown_response_s=.065, spring_compression_rad=.235)
 TARGET_RESPONSE_S = {'shoulder': .055, 'elbow': .065, 'neck': .065, 'torso': .020,
                      'hip': .012, 'knee': .012, 'ankle': .012}
@@ -97,15 +98,23 @@ def peak_neighbors(xy):
 class HarborSignal:
     """A stationary attendant raises an arm and signals twice toward the water."""
 
-    duration = 4.20
+    reference_duration = 4.20
+    lowering_start = 3.48
+    default_lowering_s = .72
+    duration = reference_duration
     joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint', 'right_shoulder_roll_joint')
     wrist = 'right_wrist_roll_joint'
     passive_arm_joints = ('left_shoulder_pitch_joint', 'left_elbow_pitch_joint')
     passive_arm_blend = .12
 
-    def __init__(self, index, controller, robot, dt, *, wrist_neutral, max_start_tilt_deg=None):
+    def __init__(self, index, controller, robot, dt, *, wrist_neutral, max_start_tilt_deg=None,
+                 lowering_s=default_lowering_s):
+        if not 0. < lowering_s <= 2. * self.default_lowering_s:
+            raise ValueError('Lowering duration must give a monotone reference phase')
         self.index = index
         self.dt = dt
+        self.lowering_s = lowering_s
+        self.duration = self.lowering_start + lowering_s
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
                         for name in self.joints}
         self.wrist_neutral = wrist_neutral
@@ -119,6 +128,17 @@ class HarborSignal:
         self.tilt_limit = None if max_start_tilt_deg is None else -cos(np.deg2rad(max_start_tilt_deg))
         self.balance_ready = False
         self.samples = []
+
+    def motion_phase(self, t):
+        age = t - self.start
+        if age <= self.lowering_start or self.lowering_s == self.default_lowering_s:
+            return age / self.reference_duration
+        original_lowering = self.reference_duration - self.lowering_start
+        stretch = self.lowering_s / original_lowering - 1.
+        u = (age - self.lowering_start) / self.lowering_s
+        # Keep the learned phase rate continuous when the arm starts lowering.
+        reference_age = self.lowering_start + original_lowering * (u + stretch * u * (1. - u))
+        return reference_age / self.reference_duration
 
     def apply(self, command, duty, t):
         self.envelope = 0.
@@ -141,7 +161,7 @@ class HarborSignal:
                 self.wrist_active = False
                 return self.wrist_neutral
             return
-        ramp = min(1., age / .82, (self.duration - age) / .72)
+        ramp = min(1., age / .82, (self.duration - age) / self.lowering_s)
         envelope = ramp * ramp * (3. - 2. * ramp)
         self.envelope = envelope
         phase = min(2., max(0., (age - .80) / 1.28))
