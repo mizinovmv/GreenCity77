@@ -20,6 +20,7 @@ from green_city.green_city_77_neighborhood import (
 from green_city.green_city_77_routes import Duty
 
 from .contact_stride import ContactStride, ease
+from .courier_residual import residual_metadata, verify_shared_motor
 from .forward_evidence import fallen_from_pose
 from .human_motion import HumanMotionPolicy
 from .phase_gait import PhaseGait, SPRING_RUN_SPEED
@@ -299,7 +300,24 @@ def make_runner(env, iterations, output):
     last_layer = [layer for layer in runner.alg.actor.mlp if isinstance(layer, torch.nn.Linear)][-1]
     torch.nn.init.zeros_(last_layer.weight)
     torch.nn.init.zeros_(last_layer.bias)
+    save_checkpoint = runner.save
+
+    def save_with_lineage(path, infos=None):
+        lineage = dict(infos or {}, shared_motor_sha256=env.metadata['shared_motor_sha256'])
+        save_checkpoint(path, lineage)
+
+    runner.save = save_with_lineage
     return runner
+
+
+def verify_resume_base(path, checkpoint, expected_sha):
+    metadata = checkpoint.get('infos') or {}
+    if 'shared_motor_sha256' not in metadata:
+        manifest = path.with_name('training.json')
+        if not manifest.is_file():
+            raise ValueError('A legacy courier checkpoint requires its original training.json beside it')
+        metadata = json.loads(manifest.read_text())
+    verify_shared_motor(metadata, expected_sha)
 
 
 def export_model(torch, runner, env, output):
@@ -307,7 +325,8 @@ def export_model(torch, runner, env, output):
     target = output / 'residual.pt'
     actor = torch.jit.load(str(target), map_location='cpu').eval()
     metadata = json.dumps({'shared_motor_sha256': env.metadata['shared_motor_sha256'],
-                           'num_actions': env.num_actions})
+                           'num_actions': env.num_actions,
+                           'iteration': runner.current_learning_iteration})
     torch.jit.save(actor, str(target), _extra_files={'courier-residual.json': metadata})
     return torch.jit.load(str(target), map_location=env.device).eval()
 
@@ -379,13 +398,18 @@ def main():
             if args.iterations or args.resume:
                 runner = make_runner(vec, args.iterations, output)
                 if args.resume:
+                    base_sha = vec.metadata['shared_motor_sha256']
+                    checkpoint = torch.load(args.resume, map_location='cpu', weights_only=True)
+                    verify_resume_base(args.resume, checkpoint, base_sha)
                     runner.load(str(args.resume))
                 if args.iterations:
                     runner.learn(args.iterations, init_at_random_ep_len=False)
                     runner.save(str(output / 'final.pt'))
                 actor = export_model(torch, runner, vec, output)
             elif args.evaluate:
-                actor = torch.jit.load(str(args.evaluate), map_location=env.device).eval()
+                extras = {'courier-residual.json': ''}
+                actor = torch.jit.load(str(args.evaluate), map_location=env.device, _extra_files=extras).eval()
+                residual_metadata(extras, vec.metadata['shared_motor_sha256'])
             if not args.iterations:
                 report = rollout(vec, args.smoke_steps, actor)
                 (output / 'rollout.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')

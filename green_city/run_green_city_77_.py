@@ -48,6 +48,7 @@ def attach_fleet_actor(policy, env, checkpoints):
 
 def attach_courier_residual(policy, env, assignments, checkpoint, scale, shared_motor_sha256):
     import torch
+    from green_locomotion.courier_residual import CourierResidual, residual_metadata
 
     rows = [i for i, assignment in enumerate(assignments) if assignment.route.name == 'run_quay']
     if (len(rows) != 1 or assignments[rows[0]].route.duty != 'quay_run'
@@ -58,15 +59,11 @@ def attach_courier_residual(policy, env, assignments, checkpoint, scale, shared_
     actor = torch.jit.load(BytesIO(weights), map_location=env.device, _extra_files=extras).eval()
     metadata = dict(courier_residual=str(checkpoint), courier_residual_sha256=sha256(weights).hexdigest(),
                     courier_residual_scale=scale)
-    if extras['courier-residual.json']:
-        artifact = json.loads(extras['courier-residual.json'])
-        if not isinstance(artifact, dict) or artifact.get('shared_motor_sha256') != shared_motor_sha256:
-            raise ValueError('Courier residual metadata does not match the shared motor SHA-256')
+    artifact = residual_metadata(extras, shared_motor_sha256)
+    if artifact is not None:
         metadata['courier_residual_metadata'] = artifact
     if scale == 0.:
         return None, metadata
-
-    from green_locomotion.courier_residual import CourierResidual
 
     controller = CourierResidual(env, policy, rows=rows)
 

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from green_city import run_green_city_77_ as city
+from green_locomotion import courier_residual
 
 
 @pytest.mark.parametrize(('options', 'error'), [
@@ -79,7 +80,7 @@ def test_courier_residual_changes_only_the_selected_native_row(tmp_path, monkeyp
         calls.append('finish')
         return targets
 
-    monkeypatch.setitem(sys.modules, 'green_locomotion.courier_residual', SimpleNamespace(CourierResidual=Controller))
+    monkeypatch.setattr(courier_residual, 'CourierResidual', Controller)
     policy = SimpleNamespace(prepare_targets=prepare_targets, finish_targets=finish_targets)
     action, metadata = city.attach_courier_residual(policy, env, assignments, checkpoint, .5, base_sha256)
 
@@ -95,7 +96,10 @@ def test_zero_scale_records_lineage_without_constructing_a_controller(tmp_path, 
     base_sha256 = 'd' * 64
     checkpoint, calls = setup_checkpoint(tmp_path, monkeypatch, base_sha256)
     assignments = [assignment('run_quay', 'quay_run', running=True)]
-    monkeypatch.setitem(sys.modules, 'green_locomotion.courier_residual', None)
+    def unexpected_controller(*args, **kwargs):
+        pytest.fail('Zero scale should not construct a controller')
+
+    monkeypatch.setattr(courier_residual, 'CourierResidual', unexpected_controller)
 
     action, metadata = city.attach_courier_residual(None, SimpleNamespace(device='cpu'), assignments, checkpoint,
                                                     0., base_sha256)

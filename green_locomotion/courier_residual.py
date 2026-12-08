@@ -1,5 +1,6 @@
 """Bounded, causal correction of Green's native courier drive targets."""
 
+import json
 import math
 
 import numpy as np
@@ -14,6 +15,20 @@ JOINT_CORRECTIONS = {
     for joint, limit in (('hip_pitch', .12), ('knee_pitch', .12), ('ankle_pitch', .10), ('ankle_roll', .06))
 }
 FOOT_NAMES = ('left_ankle_roll_link', 'right_ankle_roll_link')
+
+
+def verify_shared_motor(metadata, expected_sha):
+    if not isinstance(metadata, dict) or metadata.get('shared_motor_sha256') != expected_sha:
+        raise ValueError('Courier checkpoint metadata does not match the shared motor SHA-256')
+
+
+def residual_metadata(extras, expected_sha):
+    data = extras['courier-residual.json']
+    if not data:
+        return None
+    metadata = json.loads(data)
+    verify_shared_motor(metadata, expected_sha)
+    return metadata
 
 
 class CourierResidual:
@@ -54,13 +69,16 @@ class CourierResidual:
         """Modify the selected physical targets before NativeGreenWBC clamps them."""
         if actions.shape != self.previous.shape:
             raise ValueError('Expected one correction per selected courier drive')
-        self.previous.lerp_(actions.detach().clamp(-1., 1.), self.response)
+        filtered = self.previous.lerp(actions.detach().clamp(-1., 1.), self.response)
         weight = np.clip((forward[self.rows] - .25) / 1.05, 0., 1.)
         gate = weight**2 * (3. - 2. * weight) * blend[self.rows]**2
-        active = self.previous * self.previous.new_tensor(gate[:, None])
+        active = filtered * filtered.new_tensor(gate[:, None])
         indices = np.ix_(self.rows, self.joints)
         requested = targets[indices]
         correction = (active * self.limits).cpu().numpy()
+        if not np.isfinite(correction).all():
+            raise ValueError('Nonfinite courier drive correction')
+        self.previous.copy_(filtered)
         np.add(requested, correction, out=requested, where=correction != 0.)
         targets[indices] = requested
         return active

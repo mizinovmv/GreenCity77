@@ -1,4 +1,5 @@
 from collections import deque
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,6 +8,7 @@ import pytest
 from green_city.green_city_77_gait import ArmSwing
 from green_locomotion.actuator_profile import reset_delay_history
 from green_locomotion.courier_residual import CourierResidual, JOINT_CORRECTIONS
+from green_locomotion.train_courier import verify_resume_base
 
 
 def test_reset_rebases_stride_without_changing_other_row():
@@ -60,6 +62,31 @@ def test_residual_zero_scope_and_reset():
     np.testing.assert_array_equal(targets[:, -1], 1.)
     torch.testing.assert_close(applied[1], torch.zeros_like(applied[1]))
 
+    before = residual.previous.clone()
+    with pytest.raises(ValueError, match='Nonfinite courier'):
+        residual.apply(targets, torch.full_like(before, float('nan')), phase_blend, forward)
+    torch.testing.assert_close(residual.previous, before)
+
     residual.reset([0])
     torch.testing.assert_close(residual.previous[0], torch.zeros_like(residual.previous[0]))
     assert residual.previous[1].min() > 0.
+
+
+def test_resume_honors_checkpoint_lineage_even_in_another_training_directory(tmp_path):
+    checkpoint = tmp_path / 'model_25.pt'
+    model = {'infos': {'shared_motor_sha256': 'base-a'}}
+    (tmp_path / 'training.json').write_text(json.dumps({'shared_motor_sha256': 'base-b'}))
+
+    verify_resume_base(checkpoint, model, 'base-a')
+    with pytest.raises(ValueError, match='shared motor SHA-256'):
+        verify_resume_base(checkpoint, model, 'base-b')
+
+
+def test_resume_uses_legacy_training_metadata_only_when_lineage_is_missing(tmp_path):
+    checkpoint = tmp_path / 'final.pt'
+    with pytest.raises(ValueError, match='training.json'):
+        verify_resume_base(checkpoint, {'infos': None}, 'base-a')
+    (tmp_path / 'training.json').write_text(json.dumps({'shared_motor_sha256': 'base-a'}))
+    verify_resume_base(checkpoint, {'infos': None}, 'base-a')
+    with pytest.raises(ValueError, match='shared motor SHA-256'):
+        verify_resume_base(checkpoint, {'infos': None}, 'base-other')
