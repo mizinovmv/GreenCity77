@@ -36,10 +36,12 @@ def test_packaged_scene_keeps_both_showcase_lighting_presets(tmp_path, monkeypat
     camera = packaged.GetPrimAtPath('/World/ShowcaseCameras/port_arrival')
     sky = UsdLux.DomeLight.Get(packaged, '/World/Sky')
     sun = UsdLux.DistantLight.Get(packaged, '/World/Sun')
+    fill = UsdLux.DistantLight.Get(packaged, '/World/ShowcaseLights/WaterfrontBounce')
     assert camera.GetCustomDataByKey('lightingPreset') == 'Sunset'
     for preset, color, intensity in (('Sunset', 'sunset', 1970.), ('Twilight', 'twilight', 430.)):
         assert variants.SetVariantSelection(preset)
         assert sun.GetIntensityAttr().Get() == intensity
+        assert fill.GetPrim().GetAttribute('visibleInPrimaryRay').Get() is False
         texture = sky.GetTextureFileAttr().Get().resolvedPath
         assert Ar.IsPackageRelativePath(texture)
         outer, inner = Ar.SplitPackageRelativePathOuter(texture)
