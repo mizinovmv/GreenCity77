@@ -2,6 +2,15 @@
 
 from math import ceil, expm1, isclose
 
+from .courier_contacts import CourierContacts
+
+
+def _landing_peak_cost(xp, force_n):
+    """Give low loads room, then apply a quadratic knee with a linear tail."""
+    excess = xp.clip((force_n - 4500.) / 2500., 0., None)
+    knee = xp.clip(excess, 0., 1.)
+    return .18 * (knee ** 2 + 2. * (excess - knee))
+
 
 class CourierReward:
     """Track each environment's gait at the physics rate.
@@ -13,7 +22,7 @@ class CourierReward:
     normalized to their joint limits.
     """
 
-    def __init__(self, xp, count, *, physics_dt, control_dt, device=None):
+    def __init__(self, xp, count, *, physics_dt, control_dt, device=None, confirmed_impact=False):
         self.xp, self.count, self.dt, self.control_dt = xp, count, physics_dt, control_dt
         self.substeps = round(control_dt / physics_dt)
         if self.substeps < 1 or not isclose(self.substeps * physics_dt, control_dt):
@@ -23,6 +32,7 @@ class CourierReward:
         self.contact_ticks = ceil(.070 / physics_dt - 1e-9)
         self.flight_ticks = ceil(.024 / physics_dt - 1e-9)
         self.acceleration_response = -expm1(-control_dt / .045)
+        self.contacts = CourierContacts(xp, count, physics_dt=physics_dt, device=device) if confirmed_impact else None
         options = {} if device is None else {'device': device}
         self.offsets = xp.arange(1, self.substeps + 1, dtype=xp.int64, **options)
         self.tick = xp.zeros(count, dtype=xp.int64, **options)
@@ -39,6 +49,7 @@ class CourierReward:
         self.previous_pelvis_velocity = xp.zeros((count, 3), dtype=xp.float32, **options)
         self.pelvis_acceleration = xp.zeros_like(self.previous_pelvis_velocity)
         self.landing_impulse = xp.zeros_like(self.previous_angular)
+        self.landing_peak = xp.zeros_like(self.landing_impulse)
         self.landing_at_pace = self.last_loaded != 0
         self.last_step_impulse = xp.zeros_like(self.last_interval)
         self.last_step_at_pace = self.last_step != 0
@@ -47,7 +58,7 @@ class CourierReward:
             self.tick, self.last_loaded, self.last_unloaded, self.last_landing, self.last_body_support,
             self.last_step, self.last_side, self.last_interval, self.previous_angular,
             self.older_angular, self.previous_sole_speed, self.previous_pelvis_velocity,
-            self.pelvis_acceleration, self.landing_impulse, self.landing_at_pace,
+            self.pelvis_acceleration, self.landing_impulse, self.landing_peak, self.landing_at_pace,
             self.last_step_impulse, self.last_step_at_pace,
         )
 
@@ -57,6 +68,8 @@ class CourierReward:
             value[ids] = 0
         if self.previous_residual is not None:
             self.previous_residual[ids] = 0
+        if self.contacts is not None:
+            self.contacts.reset(ids)
 
     def _last_event(self, hit, ticks, previous):
         xp = self.xp
@@ -86,29 +99,43 @@ class CourierReward:
         last_landing = self._last_event(landed, ticks, self.last_landing)
         landing_age = ticks - last_landing
         early_force = xp.where((last_landing > 0) & (landing_age < self.impact_ticks), normal_force_history, 0.)
-        peak = xp.amax(xp.amax(early_force, 2), 1)
+        foot_peak = xp.amax(early_force, 1)
         foot_impulse = xp.sum(early_force, 1) * self.dt
         impulse = xp.sum(foot_impulse, 1)
         physical_strike = xp.any(landed, 1)
         accumulated_impulse = xp.where(physical_strike, 0., self.landing_impulse) + foot_impulse
+        previous_peak = xp.where(physical_strike, 0., self.landing_peak)
+        landing_peak = xp.maximum(previous_peak, xp.asarray(foot_peak, dtype=self.landing_peak.dtype))
+        # Pay the growth in per-foot cost as samples arrive. This sums to one
+        # cost per strike regardless of the contact's position in the control step.
+        peak_cost = xp.sum(_landing_peak_cost(xp, landing_peak) - _landing_peak_cost(xp, previous_peak), 1)
 
-        # The first sustained support after an actual swing confirms a landing.
-        confirmed = loaded & (support_age == self.contact_ticks) & (landing_age == self.contact_ticks - 1)
-        touchdown_tick = xp.amax(xp.where(confirmed, last_landing, 0), 1)
-        touched = touchdown_tick > 0
-        touchdown_count = xp.sum(touched, 1)
-        side = xp.where(touchdown_tick[:, 0] > 0, 1, -1)
         running = target_speed >= 1.45
         pace = running & (velocity_xy[:, 0] >= .8 * target_speed)
+        landing_at_pace = xp.where(physical_strike, pace[:, None], self.landing_at_pace)
+        if self.contacts is None:
+            confirmed = loaded & (support_age == self.contact_ticks) & (landing_age == self.contact_ticks - 1)
+            touchdown_tick = xp.amax(xp.where(confirmed, last_landing, 0), 1)
+            touched = touchdown_tick > 0
+            confirmed_peaks = xp.where(touched, landing_peak, 0.)
+            step_impulse = xp.sum(xp.where(touched, accumulated_impulse, 0.), 1)
+            step_at_pace = pace & xp.any(touched & landing_at_pace, 1)
+        else:
+            touchdown_tick, confirmed_peaks, confirmed_impulse = self.contacts.step(normal_force_history, valid)
+            touched = touchdown_tick > 0
+            step_impulse = xp.sum(confirmed_impulse, 1)
+            step_at_pace = pace & xp.any(touched, 1)
+            # Keep a small immediate cost for sharp scuffs and score sustained
+            # landings by the same definition as the city comparison.
+            peak_cost = .15 * peak_cost + xp.sum(_landing_peak_cost(xp, confirmed_peaks), 1)
+        touchdown_count = xp.sum(touched, 1)
+        side = xp.where(touchdown_tick[:, 0] > 0, 1, -1)
         new_step = (touchdown_count == 1) & running
         step_tick = xp.amax(touchdown_tick, 1)
         interval = (step_tick - self.last_step) * self.dt
         recent = new_step & (self.last_step > 0) & (interval <= .85)
         alternating = recent & (side != self.last_side) & (interval >= .16) & (interval <= .72)
         gap = xp.where(alternating & (self.last_interval > 0.), xp.abs(interval - self.last_interval), 0.)
-        landing_at_pace = xp.where(physical_strike, pace[:, None], self.landing_at_pace)
-        step_at_pace = pace & xp.any(touched & landing_at_pace, 1)
-        step_impulse = xp.sum(xp.where(touched, accumulated_impulse, 0.), 1)
         paired_landings = alternating & step_at_pace & self.last_step_at_pace
         impulse_gap = xp.where(paired_landings, xp.abs(step_impulse - self.last_step_impulse), 0.)
 
@@ -143,7 +170,8 @@ class CourierReward:
         terms = {
             'pace': 2.4 * xp.exp(-(speed_error ** 2) - (velocity_xy[:, 1] / .45) ** 2),
             'orientation': -.20 * xp.clip((lean - .23) / .25, 0., 1.5) ** 2,
-            'impact': -.30 * xp.clip(impulse / 50., 0., 1.5) - .12 * xp.clip(peak / 6000., 0., 1.5) ** 2,
+            'impact': -.30 * xp.clip(impulse / 50., 0., 1.5),
+            'impact_peak': -peak_cost,
             'slip': -.12 * xp.clip(slip / .75, 0., 1.5) ** 2,
             'approach': -.08 * xp.clip(approach / 5., 0., 1.5) ** 2,
             'torso_jerk': -.10 * xp.clip(jerk / 400., 0., 1.5) ** 2,
@@ -157,7 +185,9 @@ class CourierReward:
         }
         metrics = {
             'forward_speed_m_s': velocity_xy[:, 0],
-            'early_landing_peak_n': peak,
+            'early_landing_peak_n': xp.amax(foot_peak, 1),
+            'left_landing_peak_n': confirmed_peaks[:, 0],
+            'right_landing_peak_n': confirmed_peaks[:, 1],
             'early_landing_impulse_ns': impulse,
             'touchdown_count': touchdown_count,
             'alternating_count': alternating,
@@ -185,6 +215,7 @@ class CourierReward:
         store(self.last_step_at_pace,
               running & (touchdown_count < 2) & xp.where(new_step, step_at_pace, self.last_step_at_pace))
         store(self.landing_impulse, accumulated_impulse)
+        store(self.landing_peak, landing_peak)
         store(self.landing_at_pace, landing_at_pace)
         store(self.older_angular, self.previous_angular)
         store(self.previous_angular, angular_xy)

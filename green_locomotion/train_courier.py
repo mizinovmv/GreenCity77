@@ -67,7 +67,8 @@ def sole_velocity(torch, poses, velocity, corners):
     return (velocity[..., :3] + torch.linalg.cross(velocity[..., 3:], offset))[..., :2]
 
 
-def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
+def build_vec_env(env, config, checkpoint, seed, motion_weight=1., peak_weight=1., confirmed_impact=False,
+                  quay_replicas=False, flight_weight=1.):
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
     from rsl_rl.env import VecEnv
@@ -93,7 +94,11 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             ], dtype=torch.float32, device=self.device)
             env.reset(seed=seed)
 
-            self.orders = replica_assignments(seed, env.scene.env_origins.cpu().numpy())
+            assign = replica_assignments
+            if quay_replicas:
+                from .courier_quay import quay_assignments
+                assign = quay_assignments
+            self.orders = assign(seed, env.scene.env_origins.cpu().numpy())
             self.duties = [Duty(order) for order in self.orders]
             self.running = np.ones(self.num_envs, dtype=bool)
             self.origins = np.array([order.route.start for order in self.orders])
@@ -116,7 +121,8 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             self.residual = CourierResidual(env, self.policy)
             self.num_actions = self.residual.num_actions
             self.reward = CourierReward(torch, self.num_envs, device=self.device,
-                                        physics_dt=env.physics_dt, control_dt=env.step_dt)
+                                        physics_dt=env.physics_dt, control_dt=env.step_dt,
+                                        confirmed_impact=confirmed_impact)
             self.defaults = self.robot.data.default_joint_pos.torch[:, self.drive.joint_indices].clone()
             self._prepare()
 
@@ -231,6 +237,8 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             terms['human_tracking'] = -.15 * (pose_error + .5 * rate_error) * moving
             for name in ('impact', 'approach', 'torso_jerk', 'pelvis_jerk', 'rhythm', 'landing_balance', 'human_tracking'):
                 terms[name] *= motion_weight
+            terms['impact_peak'] *= peak_weight
+            terms['flight'] *= flight_weight
             reward = sum(terms.values()) - 30. * terminated.float() - .50 * failed.float()
             self.metrics = {**metrics, 'reward': reward, 'done': dones, 'fall': terminated,
                             'complete': complete, 'route_failed': failed, 'progress_m': progress}
@@ -295,7 +303,6 @@ def make_runner(env, iterations, output):
     cfg = handle_deprecated_rsl_rl_cfg(CourierPPOCfg(), check_rsl_rl_version())
     cfg.device = str(env.device)
     cfg.seed = env.cfg.seed
-    cfg.seed = env.cfg.seed
     cfg.algorithm.entropy_coef = .001
     cfg.algorithm.learning_rate = 2.e-4
     cfg.algorithm.desired_kl = .006
@@ -345,7 +352,15 @@ def main():
     parser.add_argument('--iterations', type=int, default=0)
     parser.add_argument('--smoke-steps', type=int, default=1000)
     parser.add_argument('--motion-weight', type=float, default=1.,
-                        help='Relative weight of soft landings, step timing and human motion tracking')
+                        help='Relative weight of contact impulse, step timing and human motion tracking')
+    parser.add_argument('--peak-weight', type=float, default=1.,
+                        help='Separate weight of the highest load in the first 40 ms of a landing')
+    parser.add_argument('--flight-weight', type=float, default=1.,
+                        help='Relative reward for airborne transfers while running at the requested pace')
+    parser.add_argument('--confirmed-impact', action='store_true',
+                        help='Use the city contact definition to score landing peaks and timing')
+    parser.add_argument('--quay-replicas', action='store_true',
+                        help='Use copies of the city collision deck and the courier spawn locations')
     parser.add_argument('--resume', type=Path, help='Load a periodic or final PPO checkpoint')
     parser.add_argument('--evaluate', type=Path, help='Evaluate an exported residual TorchScript policy')
     add_launcher_args(parser)
@@ -354,6 +369,10 @@ def main():
         parser.error('Expected a valid seed, nonnegative iterations and at least one smoke step')
     if not np.isfinite(args.motion_weight) or args.motion_weight <= 0.:
         parser.error('--motion-weight must be positive and finite')
+    if not np.isfinite(args.peak_weight) or args.peak_weight <= 0.:
+        parser.error('--peak-weight must be positive and finite')
+    if not np.isfinite(args.flight_weight) or args.flight_weight <= 0.:
+        parser.error('--flight-weight must be positive and finite')
     if args.evaluate and (args.iterations or args.resume):
         parser.error('--evaluate requires a standalone rollout')
     for path in (args.shared_motor, args.resume, args.evaluate):
@@ -387,15 +406,22 @@ def main():
     config = load_controller_config(os.environ['GREEN_WBC_FREEZE'])
 
     with launch_simulation(cfg, args):
+        if args.quay_replicas:
+            from .courier_quay import configure_quay
+            configure_quay(cfg, output / 'quay-deck.usda')
         env = wbc_task.make_env(cfg, controller_config=config)
         try:
             with torch.no_grad():
-                vec = build_vec_env(env, config, args.shared_motor, args.seed, args.motion_weight)
+                vec = build_vec_env(env, config, args.shared_motor, args.seed, motion_weight=args.motion_weight,
+                                    peak_weight=args.peak_weight, confirmed_impact=args.confirmed_impact,
+                                    quay_replicas=args.quay_replicas, flight_weight=args.flight_weight)
             manifest = {**vec.metadata, 'seed': args.seed, 'num_envs': args.num_envs,
                         'device': str(env.device), 'iterations': args.iterations, 'physics_period_s': env.physics_dt,
                         'control_period_s': env.step_dt, 'num_actions': vec.num_actions,
                         'gait_gains': GAIT_GAINS, 'reference_gain': REFERENCE_GAIN,
-                        'motion_weight': args.motion_weight}
+                        'motion_weight': args.motion_weight, 'peak_weight': args.peak_weight,
+                        'flight_weight': args.flight_weight,
+                        'confirmed_impact': args.confirmed_impact, 'quay_replicas': args.quay_replicas}
             (output / 'training.json').write_text(json.dumps(manifest, indent=2) + '\n')
             actor = None
             if args.iterations or args.resume:

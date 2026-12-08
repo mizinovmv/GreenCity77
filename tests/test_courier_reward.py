@@ -3,13 +3,14 @@ import numpy as np
 from green_locomotion.courier_reward import CourierReward
 
 
-def step(reward, forces, *, speed=2., valid=True, residual=0., sole_speed=0., angular=0., pelvis_velocity=None):
+def step(reward, forces, *, speed=2., target_speed=2., valid=True, residual=0.,
+         sole_speed=0., angular=0., pelvis_velocity=None):
     count = len(forces)
     linear_xy = np.column_stack((np.broadcast_to(speed, (count,)), np.zeros(count)))
     if pelvis_velocity is None:
         pelvis_velocity = np.column_stack((linear_xy, np.zeros(count)))
     return reward.step(
-        target_speed=np.full(count, 2.), velocity_xy=linear_xy, pelvis_velocity_w=pelvis_velocity,
+        target_speed=np.broadcast_to(target_speed, (count,)), velocity_xy=linear_xy, pelvis_velocity_w=pelvis_velocity,
         gravity_xy=np.zeros((count, 2)), angular_xy=np.full((count, 2), angular),
         sole_velocity_xy=np.full((count, 2, 2), sole_speed), normal_force_history=forces,
         residual=np.full((count, 3), residual), valid=np.broadcast_to(valid, (count,)),
@@ -45,6 +46,82 @@ def test_40_ms_impact_window_crosses_control_boundaries_and_ignores_short_reload
     _, metrics = step(reward, reload)
     assert metrics['early_landing_peak_n'][0] == 0.
     assert metrics['touchdown_count'][0] == 0.
+
+
+def test_peak_cost_is_unchanged_when_a_strike_crosses_control_boundaries():
+    reward = CourierReward(np, 3, physics_dt=.002, control_dt=.02)
+    forces = np.zeros((3, 100, 2))
+    onsets = [40, 47, 50]
+    for row, onset in enumerate(onsets):
+        forces[row, onset:onset + 42, 0] = 500.
+        forces[row, onset + 2, 0] = 4800.
+        forces[row, onset + 13, 0] = 7900.
+        forces[row, onset + 20, 0] = 14000.  # First sample outside the 40 ms window.
+
+    costs = []
+    events = []
+    for start in range(0, forces.shape[1], 10):
+        terms, metrics = step(reward, forces[:, start:start + 10], speed=[2., 2., 0.], target_speed=[2., 2., 0.])
+        costs.append(terms['impact_peak'])
+        events.append(metrics['left_landing_peak_n'])
+
+    # The staggered row pays two increments. The same physical strike while
+    # stopping still incurs the same cost.
+    assert costs[4][1] < 0. and costs[6][1] < 0.
+    np.testing.assert_allclose(np.sum(costs, axis=0), -.3096, atol=1e-6)
+    for row, onset in enumerate(onsets):
+        expected = np.zeros(len(events))
+        expected[(onset + 34) // 10] = 7900.
+        np.testing.assert_array_equal(np.asarray(events)[:, row], expected)
+    np.testing.assert_array_equal(np.asarray(costs)[8:], 0.)
+
+
+def test_peak_cost_adds_concurrent_feet_and_keeps_increasing_above_nine_kn():
+    reward = CourierReward(np, 2, physics_dt=.002, control_dt=.02)
+    forces = np.zeros((2, 100, 2))
+    forces[:, 41:90, 0] = 350.
+    forces[:, 46:95, 1] = 390.
+    forces[:, 54, 0] = [9000., 11000.]
+    forces[:, 56, 1] = 10000.
+    cost = np.zeros(2)
+    left_peaks = np.zeros(2)
+    right_peaks = np.zeros(2)
+    for start in range(0, forces.shape[1], 10):
+        terms, metrics = step(reward, forces[:, start:start + 10])
+        cost += terms['impact_peak']
+        left_peaks += metrics['left_landing_peak_n']
+        right_peaks += metrics['right_landing_peak_n']
+
+    # Both peaks occur in one control slice, on opposite feet and at different landing ages.
+    np.testing.assert_allclose(cost, [-1.08, -1.368], atol=1e-6)
+    np.testing.assert_array_equal(left_peaks, [9000., 11000.])
+    np.testing.assert_array_equal(right_peaks, [10000., 10000.])
+
+
+def test_peak_cost_and_confirmation_cannot_cross_a_reset():
+    reward = CourierReward(np, 2, physics_dt=.002, control_dt=.02)
+    force = np.zeros((2, 10, 2))
+    for _ in range(4):
+        step(reward, force)
+    force[:, :, 0] = 500.
+    force[:, 2, 0] = 9500.
+    terms, _ = step(reward, force, valid=[False, True])
+    assert terms['impact_peak'][0] == 0.
+    assert terms['impact_peak'][1] < 0.
+
+    force[:, 2, 0] = 500.
+    for _ in range(3):
+        terms, metrics = step(reward, force)
+        np.testing.assert_array_equal(terms['impact_peak'], 0.)
+    np.testing.assert_array_equal(metrics['left_landing_peak_n'], [0., 9500.])
+
+    reward.reset([1])
+    for _ in range(4):
+        step(reward, np.zeros_like(force))
+    force[:, 3, 0] = 7000.
+    terms, metrics = step(reward, force)
+    np.testing.assert_allclose(terms['impact_peak'], -.18, atol=1e-6)
+    np.testing.assert_array_equal(metrics['left_landing_peak_n'], 0.)
 
 
 def test_alternation_and_directional_timing_require_sustained_landings():
@@ -175,3 +252,22 @@ def test_landing_balance_cannot_compare_across_an_invalid_row():
         cost += terms['landing_balance']
     assert cost[0] == 0.
     assert cost[1] < 0.
+
+
+def test_confirmed_impact_reports_a_peak_across_a_single_sample_contact_gap():
+    strict = CourierReward(np, 1, physics_dt=.002, control_dt=.02)
+    city = CourierReward(np, 1, physics_dt=.002, control_dt=.02, confirmed_impact=True)
+    contacts = np.zeros((1, 160, 2))
+    contacts[:, 54:115, 0] = 800.
+    contacts[:, 56, 0] = 7800.
+    contacts[:, 77, 0] = 0.
+
+    peaks = []
+    for reward in (strict, city):
+        values = []
+        for start in range(0, contacts.shape[1], 10):
+            _, metrics = step(reward, contacts[:, start:start + 10])
+            values.extend(metrics['left_landing_peak_n'])
+        peaks.append([value for value in values if value > 0.])
+
+    assert peaks == [[], [7800.]]
