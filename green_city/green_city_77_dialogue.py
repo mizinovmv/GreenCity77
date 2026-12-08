@@ -28,11 +28,12 @@ def plan_dialogue(assignments, *, stay_at_market=False):
 
 
 class MarketDialogue:
-    def __init__(self, pair, assignments, controller, robot):
+    def __init__(self, pair, assignments, controller, robot, *, settling_s=0.):
         self.pair = pair
         self.stay = all(len(assignments[i].route.checkpoints) == 1 for i in pair)
         self.routes = [assignments[i].route.name for i in pair]
         self.start = None
+        self.settling_s = settling_s
         self.resumed = False
         self.hold_positions = {}
         self.names = (*ARMS[0], *ARMS[1], 'neck_yaw_joint')
@@ -46,7 +47,9 @@ class MarketDialogue:
             return []
         at_meeting = [i for i in self.pair if duties[i].reached]
         if len(at_meeting) == 2 and self.start is None:
-            self.start = t
+            arrival = max(duties[i].reached[-1] for i in self.pair)
+            if t + 1e-8 >= arrival + self.settling_s:
+                self.start = t
         if self.stay or self.start is None or t < self.start + 2 * TURN_S + SETTLE_S:
             return at_meeting
         return []

@@ -83,6 +83,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     from green_diagnostic.run import guard_root
     from green_locomotion.wbc_policy import NativeGreenWBC
     from .green_city_77_dialogue import MarketDialogue
+    from .green_city_77_neighborhood import MARKET_SETTLING_S, TARGET_RESPONSE_S, joint_response_times
 
     from .quay_approach import guide
 
@@ -101,7 +102,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     shoulders = [robot.joint_names.index(name) for name in pitch_names]
     env.reset(seed=seed)
     policy = NativeGreenWBC(env, os.environ['GREEN_WBC_FREEZE'], controller_config=controller_config)
-    dialogue = MarketDialogue(conversation_pair, assignments, policy.controller, robot) if conversation_pair else None
+    settling_s = MARKET_SETTLING_S if shared_motor else 0.
+    dialogue = (MarketDialogue(conversation_pair, assignments, policy.controller, robot, settling_s=settling_s)
+                if conversation_pair else None)
     signal = None
     if neighborhood and conversation_pair:
         from .green_city_77_neighborhood import HarborSignal
@@ -119,8 +122,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         motion_data, checkpoint_metadata = attach_shared_motor(policy, env, assignments, shared_motor)
         human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt, gait_gains=human_gait_gains)
         policy.motion_reference = human
+        policy.set_target_response(joint_response_times(policy.leaders, assignments))
         checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
-                                   human_motion_gain=human_motion_gain)
+                                   human_motion_gain=human_motion_gain,
+                                   target_response_s=TARGET_RESPONSE_S, market_settling_s=settling_s)
     elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
         human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt, gait_gains=human_gait_gains)

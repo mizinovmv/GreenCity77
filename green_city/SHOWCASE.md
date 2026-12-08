@@ -29,7 +29,7 @@ bash scripts/run_green_city_77_.sh "$TAKE" --seed 1739 --profile balanced \
   --human-motion-gain 0.75 --human-gait-gains 0.75 1.10
 ~~~
 
-The gait gains apply to the active walking and running reference modes. The shared controller drives Green's joints against the physical terrain and ball. At the crossing, Green eases into the first stride over 0.55 seconds. During the ferry signal, the wrist drive turns the palm with the two elbow pulses and returns it to its resting angle. The mission report measures the wrist movement and support during the gesture. Compare the recorded poses against the CMU verification captures with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)
+The gait gains apply to the active walking and running reference modes. The shared controller drives Green's joints against the physical terrain and ball. The neighborhood uses a causal position target response of 55 ms for the shoulders, 65 ms for the elbows and neck, 20 ms for the torso, and 12 ms for the hips, knees and ankles. These times are simulation tuning assumptions. The crossing legs and the striker retain their immediate targets for contact and balance. At the crossing, Green eases into the first stride over 0.55 seconds. The market pair has 0.44 seconds to settle after both reach their marks. During the ferry signal, the wrist drive turns the palm with the two elbow pulses and returns it to its resting angle. Compare the recorded poses against the CMU verification captures with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)
 
 ## Asset credits
 
