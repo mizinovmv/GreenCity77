@@ -153,6 +153,26 @@ def test_crossing_on_red_or_discontinuous_motion_cannot_pass():
     assert other.report()['reason'] == 'discontinuous_motion'
 
 
+def test_showcase_crossing_eases_into_the_first_stride():
+    crossing = next(a for a in assign(17) if a.route.duty == 'crosswalk')
+    crossing = replace(crossing, speed=.78, depart_at=3.)
+    duty = Duty(crossing)
+    start, heading = crossing.start_xy, crossing.route.heading
+
+    assert duty.command(2.99, start, heading, smooth_crossing=True) == (0., 0.)
+    assert duty.command(3., start, heading, smooth_crossing=True)[0] == pytest.approx(.26)
+    assert duty.command(3.275, start, heading, smooth_crossing=True)[0] == pytest.approx(.52)
+    assert duty.command(3.55, start, heading, smooth_crossing=True)[0] == pytest.approx(.78)
+    assert duty.command(3., start, heading)[0] == pytest.approx(.78)
+    assert duty.command(3.25, crossing.route.point(7.15), heading, smooth_crossing=True) == (0., 0.)
+
+    market = Duty(next(a for a in assign(17) if a.route.duty == 'market_checkin'))
+    route = market.assignment.route
+    t = market.assignment.depart_at
+    assert market.command(t, market.assignment.start_xy, route.heading, smooth_crossing=True) == market.command(
+        t, market.assignment.start_xy, route.heading)
+
+
 def test_lateral_feedback_respects_departure_and_counters_drift_in_either_direction():
     for a in (item for item in assign(17) if item.route.duty == 'quay_patrol'):
         duty = Duty(a)

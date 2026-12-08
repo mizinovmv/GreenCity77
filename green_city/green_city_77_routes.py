@@ -161,7 +161,7 @@ class Duty:
         return (not self.failure and bool(self.reached) and t >= self.reached[0] + 1.
                 and dist(self.previous, route.point(route.checkpoints[0])) <= GOAL_M)
 
-    def command(self, t, xy, yaw):
+    def command(self, t, xy, yaw, *, smooth_crossing=False):
         task = self.assignment
         if self.failure or self.complete or t < task.depart_at:
             return 0., 0.
@@ -177,6 +177,12 @@ class Duty:
             # Brake before the checkpoint, with a slow final approach and stand.
             approach = max(approach, (2. * 1.15 * max(remaining - .85, 0.)) ** .5)
         speed = max(.28, min(.77 if warmup else task.speed, approach)) * max(.28, cos(error))
+        if smooth_crossing and task.route.duty == 'crosswalk':
+            # The first drive request starts just above the stride threshold.
+            # Ease toward travel speed during the initial weight transfer.
+            ramp = min(1., (t - task.depart_at) / .55)
+            ramp = ramp * ramp * (3. - 2. * ramp)
+            speed = min(speed, .26 + (task.speed - .26) * ramp)
         return speed, max(-.45, min(.45, 1.8*error))
 
     def lateral_command(self, t, xy, velocity, yaw):

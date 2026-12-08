@@ -184,6 +184,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         recording = PoseRecorder(robot, assignments, steps, dt)
     now = time.monotonic()
     minimum_gap = start_gap
+    smooth_crossing = neighborhood and shared_motor is not None
     with torch.inference_mode(), observe_balls(env, assignments) as balls:
         for step in range(steps):
             t = step * dt
@@ -191,7 +192,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 view.before_step(t)
             _, _, yaw = euler_xyz_from_quat(robot.data.root_quat_w.torch)
             yaw = yaw.cpu().numpy()
-            vx, wz = np.array([duty.command(t, p, y) for duty, p, y in zip(duties, pose, yaw)]).T
+            vx, wz = np.array([duty.command(t, p, y, smooth_crossing=smooth_crossing)
+                               for duty, p, y in zip(duties, pose, yaw)]).T
             if waterfront and switch_step is None:
                 # Regroup at the first supported stop before changing the actor.
                 # Preserve the physical state, proprioception and action history.
