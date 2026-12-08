@@ -128,7 +128,7 @@ def dress_green_shells(stage, robot_paths):
 
 
 def light_showcase(stage, take, preset):
-    from pxr import UsdLux
+    from pxr import Sdf, UsdLux
 
     from .green_city_77_camera import stage_lights
 
@@ -143,6 +143,7 @@ def light_showcase(stage, take, preset):
 
     # Turn the warm twilight fill toward the front of Green along the quay.
     fill = UsdLux.DistantLight.Define(stage, '/World/ShowcaseLights/WaterfrontBounce')
+    fill.GetPrim().CreateAttribute('visibleInPrimaryRay', Sdf.ValueTypeNames.Bool).Set(False)
     if not fill.GetOrderedXformOps():
         fill.AddRotateXYZOp()
     fill.GetOrderedXformOps()[0].Set((53., 34., -10.) if twilight else (48., -23., -33.))
