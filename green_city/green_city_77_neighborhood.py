@@ -1,12 +1,12 @@
 """Six residents on separate city errands and the harbour attendant's signal."""
-from math import cos, pi, sin
+from math import cos, hypot, pi, sin
 from random import Random
 
 import numpy as np
 
 from green_locomotion.contact_stride import ease
 from green_locomotion.phase_gait import SPRING_RUN_SPEED
-from .green_city_77_routes import Assignment, QUAY_RUN, Route, district_routes
+from .green_city_77_routes import Assignment, GOAL_M, QUAY_RUN, Route, district_routes
 
 RESIDENTS = ('cross_0_2', 'market_0_0', 'market_0_1', 'football_1', 'quay_2_0', 'run_quay')
 MARKET_SETTLING_S = .44
@@ -22,10 +22,19 @@ TARGET_RESPONSE_S = {'shoulder': .055, 'elbow': .065, 'neck': .065, 'torso': .02
 class WalkingToeClearance:
     """Lift a low, steeply pitched toe during an unloaded step on the city deck."""
 
-    def __init__(self, assignments, dt):
+    def __init__(self, assignments, dt, *, scuff_clearance_rad=None):
         self.max_pitch = np.array([WALKING_TOE_CLEARANCE_RAD.get(a.route.duty, 0.) for a in assignments])
         self.pitch = np.zeros((len(assignments), 2))
         self.response = -np.expm1(-dt / .040)
+        self.scuff_pitch = None
+        if scuff_clearance_rad:
+            self.scuff_pitch = np.array([
+                (0., 0.) if a.running else scuff_clearance_rad.get(a.route.name, (0., 0.))
+                for a in assignments
+            ], dtype=float)
+            if (self.scuff_pitch.shape != self.pitch.shape or not np.isfinite(self.scuff_pitch).all()
+                    or np.any(self.scuff_pitch < 0.)):
+                raise ValueError('Expected finite, nonnegative left and right toe corrections in radians')
 
     def advance(self, foot_pose, air_time, blend):
         x, y, z, w = np.moveaxis(foot_pose[..., 3:], -1, 0)
@@ -39,10 +48,47 @@ class WalkingToeClearance:
         unloaded = ease((air_time - .04) / .04)
         steep = ease((toe_down - np.deg2rad(20.)) / np.deg2rad(12.))
         low = ease((.050 - toe_height) / .020)
-        target = self.max_pitch[:, None] * unloaded * steep * low * blend[:, None]
-        self.pitch += self.response * (target - self.pitch)
+        target = self.max_pitch[:, None] * unloaded * steep * low
+        if self.scuff_pitch is not None:
+            # Crossing and quay scuffs are low, strongly toe-down swings after toe-off.
+            swing = ease((air_time - .070) / .045)
+            toe_first = ease((toe_down - np.deg2rad(26.)) / np.deg2rad(12.))
+            low = ease((.052 - toe_height) / .026)
+            target += self.scuff_pitch * swing * toe_first * low
+        self.pitch += self.response * (target * blend[:, None] - self.pitch)
         # Equal offsets to the two cranks rotate the foot in pitch.
         return -.957 * np.repeat(self.pitch, 2, axis=1)
+
+
+def walking_approach_speed(duty, t, xy, velocity, forward, *, launch_s=0., brake_preview_s=0.):
+    """Limit a walking request during departure and the supported approach to a checkpoint."""
+    if forward <= 0. or duty.complete or duty.assignment.running:
+        return forward
+    assignment = duty.assignment
+    if launch_s > 0. and not duty.reached:
+        ramp = ease((t - assignment.depart_at) / launch_s)
+        forward = min(forward, .26 + (assignment.speed - .26) * ramp)
+    if brake_preview_s > 0.:
+        route = assignment.route
+        goal_x, goal_y = route.point(route.checkpoints[len(duty.reached)])
+        dx, dy = goal_x - xy[0], goal_y - xy[1]
+        distance = hypot(dx, dy)
+        if distance > GOAL_M:
+            closing_speed = max(0., (dx * velocity[0] + dy * velocity[1]) / distance)
+            margin = max(0., distance - GOAL_M - brake_preview_s * closing_speed)
+            # Keep the step reference active while the robot is still outside the goal.
+            forward = min(forward, .28 + .60 * margin)
+    return forward
+
+
+def walking_hold_command(duty, t, xy, velocity, yaw, station, *, fade_s=0.):
+    """Blend lane correction into the station hold after reaching a checkpoint."""
+    if fade_s <= 0. or not duty.reached or t >= duty.reached[-1] + fade_s:
+        return station
+    weight = ease((t - duty.reached[-1]) / fade_s)
+    forward, lateral, turn = station
+    lane_lateral = duty.lateral_command(t, xy, velocity, yaw)
+    return weight * forward, (1. - weight) * lane_lateral + weight * lateral, weight * turn
 
 
 def joint_response_times(leader_names, assignments):
@@ -108,13 +154,14 @@ class HarborSignal:
     passive_arm_blend = .12
 
     def __init__(self, index, controller, robot, dt, *, wrist_neutral, max_start_tilt_deg=None,
-                 lowering_s=default_lowering_s):
+                 lowering_s=default_lowering_s, smooth_gestures=False):
         if not 0. < lowering_s <= 2. * self.default_lowering_s:
             raise ValueError('Lowering duration must give a monotone reference phase')
         self.index = index
         self.dt = dt
         self.lowering_s = lowering_s
         self.duration = self.lowering_start + lowering_s
+        self.smooth_gestures = smooth_gestures
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
                         for name in self.joints}
         self.wrist_neutral = wrist_neutral
@@ -140,6 +187,19 @@ class HarborSignal:
         reference_age = self.lowering_start + original_lowering * (u + stretch * u * (1. - u))
         return reference_age / self.reference_duration
 
+    @staticmethod
+    def _even_travel(progress):
+        # Integrate a velocity ramp with continuous acceleration at both ends.
+        edge = .22
+        distance = min(progress, 1. - progress)
+        if distance < edge:
+            ramp = distance / edge
+            travel = edge * ramp ** 3 * (1. - .5 * ramp)
+        else:
+            travel = distance - .5 * edge
+        travel /= 1. - edge
+        return travel if progress <= .5 else 1. - travel
+
     def apply(self, command, duty, t):
         self.envelope = 0.
         if self.start is None and duty.complete:
@@ -162,17 +222,40 @@ class HarborSignal:
                 return self.wrist_neutral
             return
         ramp = min(1., age / .82, (self.duration - age) / self.lowering_s)
-        envelope = ramp * ramp * (3. - 2. * ramp)
+        wrist_envelope = ramp * ramp * (3. - 2. * ramp)
+        envelope = wrist_envelope
+        elbow_envelope = envelope
+        if self.smooth_gestures:
+            # Start releasing near the end of the second pulse and keep its wrist timing.
+            lowering = (self.duration - age) / (self.lowering_s + .20)
+            envelope = self._even_travel(min(1., age / .82, lowering))
+            elbow_envelope = self._even_travel(min(1., max(0., age - .06) / .76, lowering))
         self.envelope = envelope
         phase = min(2., max(0., (age - .80) / 1.28))
         beat = .5 - .5 * cos(2 * pi * phase)
-        for joint, offset in zip(self.joints, (-1.48, -.91 - .60 * beat, .38, -.30)):
+        offsets = (-1.48 * envelope, (-.91 - .60 * beat) * elbow_envelope, .38 * envelope, -.30 * envelope)
+        for joint, offset in zip(self.joints, offsets):
             values = command.get(joint, self.neutral[joint]).copy()
-            values[self.index] = self.neutral[joint][self.index] + offset * envelope
+            values[self.index] = self.neutral[joint][self.index] + offset
             command[joint] = values
         # Turn the palm during the elbow pulses while the shoulder supports it.
         self.wrist_active = True
-        return self.wrist_neutral + .42 * envelope * beat * sin(2 * pi * phase)
+        return self.wrist_neutral + .42 * wrist_envelope * beat * sin(2 * pi * phase)
+
+    def target_response(self, t, seconds, arm_drives, *, response_s=None):
+        """Soften the signal arm drives without changing wrist targets or support."""
+        if self.start is None or response_s is None:
+            return
+        age = t - self.start
+        blend = ease(min((age + .16) / .16, (self.duration + .34 - age) / .34))
+        baseline = seconds[self.index, arm_drives]
+        seconds[self.index, arm_drives] = baseline + blend * np.maximum(0., response_s - baseline)
+
+    def station_relaxation(self, t):
+        """Allow a small supported shift as the signaling arm comes down."""
+        if self.start is None or not self.smooth_gestures:
+            return 0.
+        return float(ease((t - self.start - (self.lowering_start - .28)) / .28))
 
     def observe(self, t, robot, speeds, force, *, current_load=None):
         if self.start is None and self.tilt_limit is not None:
