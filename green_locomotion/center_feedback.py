@@ -55,6 +55,10 @@ class CenterFeedback:
         angles, stride = anatomy(points)
         self.state = torch.cat((angles, torch.zeros_like(angles), stride, torch.zeros_like(stride)), dim=-1)
 
+    def reset(self, points, ids):
+        angles, stride = anatomy(points)
+        self.state[ids] = torch.cat((angles, torch.zeros_like(angles), stride, torch.zeros_like(stride)), dim=-1)
+
     def observe(self, points):
         q, stride = anatomy(points)
         previous = self.state

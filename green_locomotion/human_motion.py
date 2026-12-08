@@ -118,6 +118,24 @@ class HumanMotionPolicy:
         self.idle_error = np.zeros((robot.num_instances, 12))
         self.counts = np.zeros((robot.num_instances, len(MODES)), dtype=int)
 
+    def reset(self, robot, ids):
+        """Rebase measured motion and clear learned-reference history at an indexed reset."""
+        if self.previous is not None:
+            positions = robot.data.body_link_pos_w.torch[:, self.indices].cpu().numpy()[ids]
+            angles, stride, _ = anatomy(positions)
+            self.previous[ids] = stride
+            self.previous_hip[ids] = positions[:, 0].mean(axis=1)[:, :2]
+            self.stride_rate[ids] = 0.
+            self.speed[ids] = 0.
+            if self.last_angles is not None:
+                self.last_angles[ids] = angles
+                self.omega[ids] = 0.
+        for history in (self.filtered, self.bias, self.idle_age, self.idle_integral, self.idle_error, self.counts):
+            if history is not None:
+                history[ids] = 0
+        self.kick_start[ids] = np.nan
+        self.kick_right[ids] = False
+
     def football_speed(self, index, command, root_x, ball, time, departure):
         if command <= .2:
             return command
@@ -192,7 +210,8 @@ class HumanMotionPolicy:
         if 'rest_period_s' in self.weights:
             idle = mode == 5
             departures = np.array([a.depart_at for a in orders])
-            clock[idle] = ((t - departures[idle]) / self.weights['rest_period_s']) % 1.0
+            times = np.broadcast_to(t, mode.shape)
+            clock[idle] = ((times[idle] - departures[idle]) / self.weights['rest_period_s']) % 1.0
         self.event_feedback = np.column_stack((clock, mirror)).astype('f')
         sign = np.where(mirror, -1.0, 1.0)[:, None]
         x = features(stride * sign, self.stride_rate * sign, self.speed, clock, mode)

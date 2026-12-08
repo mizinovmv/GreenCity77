@@ -12,6 +12,10 @@ class StepClock:
         self.touch = torch.zeros((count, 2), dtype=torch.bool, device=device)
         self.state = torch.zeros((count, WIDTH), device=device)
 
+    def reset(self, ids):
+        self.touch[ids] = False
+        self.state[ids] = 0.
+
     def update(self, contact_age, walking):
         contact = contact_age > .005
         onset = contact & ~self.touch
