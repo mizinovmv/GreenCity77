@@ -4,15 +4,44 @@ from random import Random
 
 import numpy as np
 
+from green_locomotion.contact_stride import ease
 from green_locomotion.phase_gait import SPRING_RUN_SPEED
 from .green_city_77_routes import Assignment, QUAY_RUN, Route, district_routes
 
 RESIDENTS = ('cross_0_2', 'market_0_0', 'market_0_1', 'football_1', 'quay_2_0', 'run_quay')
 MARKET_SETTLING_S = .44
 MARKET_SWING_DORSIFLEXION_RAD = .16
+WALKING_TOE_CLEARANCE_RAD = {'market_checkin': .19}
+COURIER_STANDING_REFERENCE_GAIN = 0.
 RUNNING_RESPONSE = dict(touchdown_response_s=.065, spring_compression_rad=.235)
 TARGET_RESPONSE_S = {'shoulder': .055, 'elbow': .065, 'neck': .065, 'torso': .020,
                      'hip': .012, 'knee': .012, 'ankle': .012}
+
+
+class WalkingToeClearance:
+    """Lift a low, steeply pitched toe during an unloaded step on the city deck."""
+
+    def __init__(self, assignments, dt):
+        self.max_pitch = np.array([WALKING_TOE_CLEARANCE_RAD.get(a.route.duty, 0.) for a in assignments])
+        self.pitch = np.zeros((len(assignments), 2))
+        self.response = -np.expm1(-dt / .040)
+
+    def advance(self, foot_pose, air_time, blend):
+        x, y, z, w = np.moveaxis(foot_pose[..., 3:], -1, 0)
+        forward_z = 2. * (x * z - y * w)
+        lateral_z = 2. * (y * z + x * w)
+        vertical_z = 1. - 2. * (x * x + y * y)
+        # Green's ankle collision box extends 155 mm forward and 53 mm
+        # sideways. Use the lower front corner above the flat deck at z=0.
+        toe_height = foot_pose[..., 2] + .155 * forward_z - .053 * np.abs(lateral_z) - .0451 * vertical_z
+        toe_down = -np.arcsin(np.clip(forward_z, -1., 1.))
+        unloaded = ease((air_time - .04) / .04)
+        steep = ease((toe_down - np.deg2rad(20.)) / np.deg2rad(12.))
+        low = ease((.050 - toe_height) / .020)
+        target = self.max_pitch[:, None] * unloaded * steep * low * blend[:, None]
+        self.pitch += self.response * (target - self.pitch)
+        # Equal offsets to the two cranks rotate the foot in pitch.
+        return -.957 * np.repeat(self.pitch, 2, axis=1)
 
 
 def joint_response_times(leader_names, assignments):

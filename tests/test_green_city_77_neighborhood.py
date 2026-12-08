@@ -29,6 +29,42 @@ def test_transient_cluster_counts_for_every_resident():
     assert peak_neighbors(xy).tolist() == [2, 3, 2]
 
 
+def test_low_unloaded_toe_correction_is_filtered_and_local_to_each_walker_and_foot():
+    from green_city.green_city_77_neighborhood import WALKING_TOE_CLEARANCE_RAD, WalkingToeClearance
+
+    assignments = assign_residents(1739)
+    clearance = WalkingToeClearance(assignments, .02)
+    pose = np.zeros((len(assignments), 2, 7))
+    half_pitch = np.deg2rad(20.)
+    pose[..., 2] = .153
+    pose[..., 4] = np.sin(half_pitch)
+    pose[..., 6] = np.cos(half_pitch)
+    pose[2, 1, 2] = .25
+    air_time = np.full((len(assignments), 2), .12)
+    air_time[1, 1] = 0.
+    air_time[2, 0] = .02
+    blend = np.ones(len(assignments))
+
+    initial = clearance.advance(pose, air_time, blend)
+    rise = -.957 * (1. - np.exp(-.02 / .040))
+    np.testing.assert_allclose(initial[0], rise * WALKING_TOE_CLEARANCE_RAD.get('crosswalk', 0.))
+    np.testing.assert_allclose(initial[1, :2], rise * WALKING_TOE_CLEARANCE_RAD['market_checkin'])
+    np.testing.assert_array_equal(initial[1, 2:], 0.)
+    np.testing.assert_array_equal(initial[2:], 0.)
+
+    raised = clearance.advance(pose, air_time, blend)
+    assert raised[1, 0] < initial[1, 0]
+    air_time[1, 0] = 0.
+    released = clearance.advance(pose, air_time, blend)
+    assert raised[1, 0] < released[1, 0] < 0.
+    np.testing.assert_array_equal(released[2:], 0.)
+
+    air_time[1, 0] = .12
+    blend[1] = 0.
+    settled = clearance.advance(pose, air_time, blend)
+    np.testing.assert_allclose(settled[1], released[1] * np.exp(-.02 / .040))
+
+
 def test_harbor_wave_turns_the_palm_twice_and_releases_the_wrist():
     wrist = 'right_wrist_roll_joint'
     names = HarborSignal.joints
