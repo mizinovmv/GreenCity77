@@ -4,7 +4,7 @@ The 38.8-second showcase uses a single 36-second Isaac Lab recording. Six Green 
 
 - **GreenCity77-Trailer.mp4** is the 2560 × 1440, 30 fps trailer with stereo score and sound timed to measured contacts.
 - **GreenCity77.usdz** is the portable OpenUSD scene. Open it in Isaac Sim 6.2 and press Play to start from the sunset harbour overview. Select a camera under **World → ShowcaseCameras** and use its source range in seconds to find the action on the 50 Hz timeline. Set the **lighting** variant on **World** to the camera's recommended **Sunset** or **Twilight** look. The stage plays the recorded fleet, ball and crossing signal.
-- **GreenCity77-Poster.jpg** comes from the RTX portrait shot. The verification files connect the video, the stage and the observed motion to their source recording.
+- **GreenCity77-Poster.jpg** comes from the opening full-body tracking shot. The verification files connect the video, the stage and the observed motion to their source recording.
 
 ## Render again on mlrig
 
@@ -19,7 +19,7 @@ runtime=/home/mmv/isaac_lab_arena/runtime/IsaacLab-Arena-main
   "$TAKE" "$REEL" "$MASTER"
 ~~~
 
-The renderer writes the portable USDZ in the reel folder. The mastering command writes the 1440p trailer, a poster from the RTX portrait shot, and the verification report. The report identifies the source recording and packaged scene by SHA-256 and maps the cut, poster and contact audio to the original simulation clock.
+The renderer writes the portable USDZ in the reel folder. The mastering command writes the 1440p trailer, the poster, and the verification report. The report identifies the source recording and packaged scene by SHA-256 and maps the cut, poster and contact audio to the original simulation clock.
 
 For a fresh live physics run, pass the qualified shared controller and the complete coastline to the city launcher. Seed 1739 supplies the film. Seed 2213 also completed all six missions with this calibration.
 

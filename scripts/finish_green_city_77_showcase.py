@@ -76,7 +76,7 @@ def contact_events(take, rows):
         normal = recording['foot_normal_force_n']
     events = []
     for shot in rows:
-        if shot['shot'] not in ('crossing-release', 'quay-courier', 'court-strike'):
+        if shot['shot'] not in ('green-approach', 'crossing-release', 'quay-courier', 'court-strike'):
             continue
         actor, mission = missions[shot['route']]
         start, reel_time = shot['source_start_s'], shot['reel_start_s']
@@ -208,12 +208,12 @@ def create_poster(picture, shot, output, directory):
     width, height = poster.size
     shade = Image.new('RGBA', poster.size, INK)
     alpha = np.linspace(0., 1., width)
-    alpha = 118. * np.clip((alpha - .56) / .44, 0., 1.)
+    alpha = 164. * np.clip(1. - alpha / .54, 0., 1.)
     shade.putalpha(Image.fromarray(alpha.astype(np.uint8)[None, :]).resize((width, height)))
     poster = Image.alpha_composite(poster, shade)
     draw = ImageDraw.Draw(poster)
-    draw.text((1520, 155), 'GreenCity77', font=font(HEADLINE_FONT, 65), fill=IVORY, anchor='rs')
-    draw.text((1518, 204), 'PORT LAZURNY', font=font(MONO, 29), fill=SEAFOAM, anchor='rs')
+    draw.text((88, 155), 'GreenCity77', font=font(HEADLINE_FONT, 65), fill=IVORY, anchor='ls')
+    draw.text((90, 204), 'PORT LAZURNY', font=font(MONO, 29), fill=SEAFOAM, anchor='ls')
     poster.convert('RGB').save(output, quality=94, subsampling=0, optimize=True)
     return dict(shot=shot['shot'], reel_frame=frame, source_time_s=shot['still_source_s'],
                 sha256=file_sha256(output))
@@ -226,7 +226,7 @@ def master(take, reel, output):
     port, crossing = (rows[i]['reel_start_s'] for i in (1, 2))
     afterglow = rows[-1]['reel_start_s']
     filtergraph = (
-        '[0:v]setsar=1,fade=in:d=0.32[p];'
+        '[0:v]setsar=1[p];'
         f'[1:v]format=rgba,fade=in:st={port+.48:.6f}:d=0.54:alpha=1,'
         f'fade=out:st={crossing-.55:.6f}:d=0.54:alpha=1[a];'
         f'[2:v]format=rgba,fade=in:st={afterglow+TITLE_DELAY_S:.6f}:d=0.80:alpha=1[b];'
@@ -242,8 +242,7 @@ def master(take, reel, output):
         audio = make_soundtrack(directory, rows, events, duration)
         delivery = directory / 'delivery'
         delivery.mkdir()
-        portrait = next(row for row in rows if row['shot'] == 'green-portrait')
-        poster = create_poster(picture, portrait, delivery / 'GreenCity77-Poster.jpg', directory)
+        poster = create_poster(picture, rows[0], delivery / 'GreenCity77-Poster.jpg', directory)
         movie = delivery / 'GreenCity77-Trailer.mp4'
         run_ffmpeg('-threads', 3, '-i', picture, '-loop', 1, '-framerate', FPS, '-i', directory / 'port.png',
                    '-loop', 1, '-framerate', FPS, '-i', directory / 'title.png', '-i', audio,
