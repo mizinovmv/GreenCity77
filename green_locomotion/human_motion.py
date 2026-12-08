@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .contact_stride import ease
+
 LANDMARKS = (
     'hip_yaw_link',
     'knee_pitch_link',
@@ -94,7 +96,8 @@ def predict(w, x):
 
 
 class HumanMotionPolicy:
-    def __init__(self, path, robot, dt, *, gait_gains=None, standing_reference_gain=1.):
+    def __init__(self, path, robot, dt, *, gait_gains=None, standing_reference_gain=1.,
+                 football_recovery_gain=0., football_approach_brake=0.):
         with np.load(path, allow_pickle=False) as checkpoint:
             if int(checkpoint['version']) != 1:
                 raise ValueError('Unsupported human-motion checkpoint')
@@ -113,6 +116,11 @@ class HumanMotionPolicy:
         self.kick_right = np.zeros(robot.num_instances, dtype=bool)
         self.strike_lead = np.full(robot.num_instances, float(self.weights.get('strike_lead_m', 0.)))
         self.strike_brake = np.full(robot.num_instances, float(self.weights.get('strike_brake_m_s', 0.)))
+        if not (0. <= football_recovery_gain <= 1.
+                and np.isfinite(football_approach_brake) and football_approach_brake >= 0.):
+            raise ValueError('Expected a football recovery gain in [0, 1] and a nonnegative approach brake')
+        self.football_recovery_gain = football_recovery_gain
+        self.football_approach_brake = football_approach_brake
         self.idle_age = np.zeros(robot.num_instances)
         self.idle_integral = np.zeros((robot.num_instances, 12))
         self.idle_error = np.zeros((robot.num_instances, 12))
@@ -151,7 +159,19 @@ class HumanMotionPolicy:
         if brake != 0. and fade > 0.:
             near = float(np.clip((.87 - distance) / .53, 0., 1.))
             command = max(.24, command - brake * fade * near * near * (3. - 2. * near))
-        return command
+        if self.football_approach_brake and ball.first_contact_s is None:
+            # Soften the final approach and release the extra brake as the leg chambers.
+            approach = ease(min((1.28 - distance) / .28, (distance - .62) / .34))
+            command -= min(max(command - .24, 0.), self.football_approach_brake * approach)
+        return command + .20 * self._football_recovery_weight(index, ball, time)
+
+    def _football_recovery_weight(self, index, ball, time):
+        contact = ball.first_contact_s
+        if not (self.football_recovery_gain and contact is not None and self.kick_start[index] <= contact):
+            return 0.
+        age = time - contact
+        # Allow the kicking foot to separate before helping the next weight transfer.
+        return self.football_recovery_gain * ease(min((age - .10) / .16, (.97 - age) / .31))
 
     def apply(self, command, robot, orders, running, dialogue, signal, balls, t, gain):
         p = robot.data.body_link_pos_w.torch[:, self.indices].cpu().numpy()
@@ -185,6 +205,7 @@ class HumanMotionPolicy:
                 mode[speaker] = 4
                 mirror[speaker] = int(turn) == 1
                 clock[speaker] = turn % 1.0
+        recovery = np.zeros(len(mode)) if self.football_recovery_gain else None
         for i, assignment in enumerate(orders):
             name = assignment.route.name
             if name not in balls:
@@ -193,6 +214,8 @@ class HumanMotionPolicy:
             struck_with = getattr(ball, 'striking_foot', None)
             if ball.first_contact_s is not None and struck_with in ('left', 'right'):
                 self.kick_contact_feedback[i] = t - ball.first_contact_s, struck_with == 'right'
+            if recovery is not None:
+                recovery[i] = self._football_recovery_weight(i, ball, t)
             velocity = self.speed[i] * leg[i]
             distance = ball.xyz[0] - hip[i, 0]
             intercept = 'intercept' in self.weights
@@ -374,4 +397,8 @@ class HumanMotionPolicy:
                 command[name] = command.get(name, 0.0) + direction * strength * values[:, start + side]
         command['pitch'] = command.get('pitch', 0.0) + 0.24 * values[:, 10]
         command['torso_yaw_joint'] = command.get('torso_yaw_joint', 0.0) + 0.50 * values[:, 11]
+        if recovery is not None and recovery.any():
+            twist = angles[:, 11]
+            excess = twist - np.clip(twist, -.17, .17)
+            command['torso_yaw_joint'] -= recovery * np.clip(.50 * excess, -.27, .27)
         self.counts[np.arange(len(mode)), mode] += 1

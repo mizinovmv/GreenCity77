@@ -6,6 +6,8 @@ from math import atan2, cos, dist, pi, sin
 
 import numpy as np
 
+from green_locomotion.contact_stride import ease
+
 TURN_S = 2.8
 SETTLE_S = .7
 LINES = ('Evening. Is the quay clear?', 'All clear. The ferry leaves in five.')
@@ -95,13 +97,24 @@ class MarketDialogue:
             refs['neck_yaw_joint'][i] += gaze * np.clip(error, -.62, .62)
         if 0. <= age < 2 * TURN_S:
             speaker = int(age // TURN_S)
-            beat = (age - speaker * TURN_S) / TURN_S
-            emphasis = sin(pi * beat) ** 2 * (.78 + .22 * sin(4 * pi * beat))
+            elapsed = age - speaker * TURN_S
             i = self.pair[speaker]
             shoulder, elbow = ARMS[speaker]
+            beat = elapsed / TURN_S
+            emphasis = sin(pi * beat) ** 2 * (.78 + .22 * sin(4 * pi * beat))
             refs[shoulder][i] -= .61 * emphasis
             refs[elbow][i] -= .78 * emphasis
         return refs
+
+    def target_response(self, t, seconds, arm_drives, *, response_s=None):
+        """Ease the initial stroke of each speaker's arm."""
+        if self.start is None or response_s is None:
+            return
+        for turn, i in enumerate(self.pair):
+            age = t - self.start - turn * TURN_S
+            blend = ease(min((age + .16) / .16, (.64 - age) / .24))
+            baseline = seconds[i, arm_drives]
+            seconds[i, arm_drives] = baseline + blend * np.maximum(0., response_s - baseline)
 
     def observe(self, t, robot, speed, feet_n):
         if self.start is None or not self.start <= t < self.start + 2 * TURN_S:

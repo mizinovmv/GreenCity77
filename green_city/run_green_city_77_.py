@@ -109,17 +109,19 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
                 human_motion_checkpoint=None, human_motion_gain=.75, human_gait_gains=None, shared_motor=None,
-                courier_residual=None, courier_residual_scale=1., record_support_trace=False):
+                courier_residual=None, courier_residual_scale=1., record_support_trace=False, refined_motion=False):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
     from pxr import UsdPhysics
     from green_diagnostic.run import guard_root
+    from green_locomotion.contact_stride import ease
     from green_locomotion.wbc_policy import NativeGreenWBC
     from .green_city_77_dialogue import MarketDialogue
     from .green_city_77_neighborhood import (
         COURIER_STANDING_REFERENCE_GAIN, HARBOR_LOWERING_S, MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD,
         RUNNING_RESPONSE, TARGET_RESPONSE_S, WALKING_TOE_CLEARANCE_RAD, WalkingToeClearance, joint_response_times,
+        walking_approach_speed, walking_hold_command,
     )
 
     from .quay_approach import guide
@@ -128,6 +130,20 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         raise ValueError('The courier residual requires a shared motor and a scale in [0, 1]')
     if record_support_trace and not record_poses:
         raise ValueError('Recording the support trace requires recorded poses')
+    if refined_motion and shared_motor is None:
+        raise ValueError('Refined motion requires the shared city motor')
+    toe_corrections = {'cross_0_2': (.11, 0.), 'quay_2_0': (.11, 0.)} if refined_motion else {}
+    walking_approach = {
+        'cross_0_2': dict(launch_s=.72, brake_preview_s=.20),
+        'market_0_1': dict(brake_preview_s=.10),
+        'quay_2_0': dict(brake_preview_s=.20),
+    } if refined_motion else {}
+    market_hold_s = .40 if refined_motion else 0.
+    market_walk_response_s = .085 if refined_motion else None
+    market_response_s = .10 if refined_motion else None
+    harbor_response_s = .14 if refined_motion else None
+    football_recovery_gain = 1. if refined_motion else 0.
+    football_approach_brake = .04 if refined_motion else 0.
     approach_steps = 0
     duties = [Duty(assignment) for assignment in assignments]
     robot = env.scene['robot']
@@ -155,7 +171,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt,
                               wrist_neutral=wrist_neutral,
                               max_start_tilt_deg=9.44 if shared_motor else None,
-                              lowering_s=HARBOR_LOWERING_S if shared_motor else HarborSignal.default_lowering_s)
+                              lowering_s=HARBOR_LOWERING_S if shared_motor else HarborSignal.default_lowering_s,
+                              smooth_gestures=refined_motion)
         if shared_motor:
             passive_arm = [policy.leaders.index(name) for name in signal.passive_arm_joints]
     human = None
@@ -170,10 +187,17 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         standing_by_duty = {'quay_run': COURIER_STANDING_REFERENCE_GAIN, 'market_checkin': .45}
         standing_gain = [standing_by_duty.get(a.route.duty, 1.) for a in assignments]
         human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt, gait_gains=human_gait_gains,
-                                  standing_reference_gain=standing_gain)
-        toe_clearance = WalkingToeClearance(assignments, env.step_dt)
+                                  standing_reference_gain=standing_gain, football_recovery_gain=football_recovery_gain,
+                                  football_approach_brake=football_approach_brake)
+        toe_clearance = WalkingToeClearance(assignments, env.step_dt, scuff_clearance_rad=toe_corrections)
         policy.motion_reference = human
-        policy.set_target_response(joint_response_times(policy.leaders, assignments))
+        base_response = joint_response_times(policy.leaders, assignments)
+        policy.set_target_response(base_response)
+        if refined_motion:
+            harbor_drives = [i for i, name in enumerate(policy.leaders)
+                            if name.startswith(('right_shoulder_', 'neck_'))]
+            market_drives = [i for i, name in enumerate(policy.leaders)
+                            if name.startswith(('left_shoulder_', 'right_shoulder_', 'left_elbow_', 'right_elbow_'))]
         checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
                                    human_motion_gain=human_motion_gain,
                                    target_response_s=TARGET_RESPONSE_S, market_settling_s=settling_s)
@@ -183,6 +207,12 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         if passive_arm:
             refinement['harbor_passive_arm_blend'] = signal.passive_arm_blend
             refinement['harbor_lowering_s'] = signal.lowering_s
+        if refined_motion:
+            refinement.update(walk_scuff_clearance_rad=toe_corrections, walking_approach=walking_approach,
+                              market_hold_response_s=market_hold_s, market_walking_response_s=market_walk_response_s,
+                              market_gesture_response_s=market_response_s, harbor_gesture_response_s=harbor_response_s,
+                              harbor_return_hold_deadband_m=.10, football_recovery_gain=football_recovery_gain,
+                              football_approach_brake_m_s=football_approach_brake)
         checkpoint_metadata['motion_refinement'] = refinement
         if courier_residual is not None:
             courier_action, courier_metadata = attach_courier_residual(
@@ -271,6 +301,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             yaw = yaw.cpu().numpy()
             vx, wz = np.array([duty.command(t, p, y, smooth_crossing=smooth_crossing)
                                for duty, p, y in zip(duties, pose, yaw)]).T
+            if refined_motion:
+                for i, duty in enumerate(duties):
+                    approach = walking_approach.get(duty.assignment.route.name)
+                    if approach is not None:
+                        vx[i] = walking_approach_speed(duty, t, pose[i], velocity[i], vx[i], **approach)
             if waterfront and switch_step is None:
                 # Regroup at the first supported stop before changing the actor.
                 # Preserve the physical state, proprioception and action history.
@@ -328,14 +363,24 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                     error_xy = anchor - pose[i, :2]
                     forward_error = error_xy @ forward
                     lateral_error = error_xy @ lateral
-                    if shared_motor and i in dialogue.pair:
-                        # The market conversation allows normal sway about the arrival position.
-                        forward_error -= np.clip(forward_error, -.07, .07)
-                        lateral_error -= np.clip(lateral_error, -.07, .07)
-                    vx[i] = np.clip(.98 * forward_error - .71 * (velocity[i] @ forward), -.38, .42)
-                    vy[i] = np.clip(.85 * lateral_error - .41 * (velocity[i] @ lateral), -.25, .25)
+                    relax = signal.station_relaxation(t) if signal and signal.index == i else 0.
+                    # Leave room for a supported weight shift without chasing the arrival pose.
+                    deadband = .07 if shared_motor and i in dialogue.pair else .10 * relax
+                    forward_error -= np.clip(forward_error, -deadband, deadband)
+                    lateral_error -= np.clip(lateral_error, -deadband, deadband)
+                    forward_request = .98 * forward_error
+                    lateral_request = .85 * lateral_error
+                    if relax:
+                        # Limit pull toward the old stance while retaining motion damping.
+                        forward_request = np.clip(forward_request, -.38 + .28 * relax, .42 - .30 * relax)
+                        lateral_request = np.clip(lateral_request, -.25 + .15 * relax, .25 - .15 * relax)
+                    vx[i] = np.clip(forward_request - .71 * (velocity[i] @ forward), -.38, .42)
+                    vy[i] = np.clip(lateral_request - .41 * (velocity[i] @ lateral), -.25, .25)
                     heading = assignments[i].route.heading - yaw[i]
                     wz[i] = np.clip(.70 * np.arctan2(np.sin(heading), np.cos(heading)), -.22, .22)
+                    if refined_motion and i in dialogue.pair:
+                        vx[i], vy[i], wz[i] = walking_hold_command(duties[i], t, pose[i], velocity[i], yaw[i],
+                                                                  (vx[i], vy[i], wz[i]), fade_s=market_hold_s)
             shoulder_pitch = neutral_pitch + arm_swing.advance(feet_xyz[:, :, :2], yaw, vx)
             command = {'lin_vel_x': vx, 'ang_vel_z': wz, **dict(zip(pitch_names, shoulder_pitch.T))}
             if lane_feedback:
@@ -388,7 +433,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 if toe_clearance is not None:
                     foot_pose = robot.data.body_link_pose_w.torch[:, ankles].cpu().numpy()
                     air_time = sensor.data.current_air_time.torch[:, feet].cpu().numpy()
-                    walking = blend * np.array([not d.reached for d in duties])
+                    walking = blend * np.array([
+                        not d.complete if d.assignment.route.name in toe_corrections else not d.reached for d in duties
+                    ])
                     offsets = toe_clearance.advance(foot_pose, air_time, walking)
                     for name, offset in zip(phase_gait.ankles, offsets.T):
                         command[name] = command[name] + offset
@@ -397,6 +444,16 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             wrist = signal.apply(command, duties[signal.index], t) if signal else None
             if human:
                 human.apply(command, robot, assignments, running, dialogue, signal, balls, t, human_motion_gain)
+            if refined_motion:
+                response = base_response.copy()
+                if dialogue is not None:
+                    arms = np.ix_(dialogue.pair, market_drives)
+                    walking = ease((vx[list(dialogue.pair)] - .24) / .35)[:, None]
+                    response[arms] += walking * np.maximum(0., market_walk_response_s - response[arms])
+                    dialogue.target_response(t, response, market_drives, response_s=market_response_s)
+                if signal is not None:
+                    signal.target_response(t, response, harbor_drives, response_s=harbor_response_s)
+                policy.set_target_response(response)
             if getattr(policy, 'needs_kick_context', False):
                 policy.kick_context = collect_kick_context(pose, assignments, balls)
             policy.command(command)
@@ -528,6 +585,7 @@ def main():
     parser.add_argument('--record-support-trace', action='store_true',
                         help='Save native ankle forces for every physics step alongside the recorded poses')
     parser.add_argument('--shared-motor', type=Path, help='One trained neighborhood actuator policy with embedded reference clips')
+    parser.add_argument('--refined-motion', action='store_true', help='Use the tuned neighborhood motion references')
     parser.add_argument('--courier-residual', type=Path, help='TorchScript joint target correction for the quay courier')
     parser.add_argument('--courier-residual-scale', type=float, help='Scale the courier correction from 0 to 1 (default: 1)')
     parser.add_argument('--human-motion-checkpoint', type=Path, help='Trained human-marker reference policy for the neighborhood')
@@ -553,6 +611,8 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.refined_motion and args.shared_motor is None:
+        parser.error('--refined-motion requires --shared-motor')
     if args.record_support_trace and not args.record_poses:
         parser.error('--record-support-trace requires --record-poses')
     if args.courier_residual_scale is not None:
@@ -715,7 +775,7 @@ def main():
                                  courier_residual_scale=args.courier_residual_scale,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
-                                 record_support_trace=args.record_support_trace,
+                                 record_support_trace=args.record_support_trace, refined_motion=args.refined_motion,
                                  neighborhood=bool(args.neighborhood or args.resident_pair),
                                  controller_config=controller_config)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,
