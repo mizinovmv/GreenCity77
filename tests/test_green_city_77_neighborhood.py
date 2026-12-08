@@ -29,6 +29,20 @@ def test_transient_cluster_counts_for_every_resident():
     assert peak_neighbors(xy).tolist() == [2, 3, 2]
 
 
+def test_ferry_hold_releases_position_correction_during_the_return():
+    joints = (*HarborSignal.joints, HarborSignal.wrist)
+    controller = SimpleNamespace(commands=np.zeros((1, len(joints))), command_names=joints)
+    robot = SimpleNamespace(joint_names=joints, body_names=('right_hand_base_link', 'right_shoulder_pitch_link'))
+    signal = HarborSignal(0, controller, robot, .02, wrist_neutral=0., smooth_gestures=True)
+    assert signal.station_relaxation(12.) == 0.
+    signal.start = 12.
+    assert signal.station_relaxation(15.15) == 0.
+    assert signal.station_relaxation(15.34) == pytest.approx(.5)
+    assert signal.station_relaxation(15.5) == signal.station_relaxation(23.) == 1.
+    signal.smooth_gestures = False
+    assert signal.station_relaxation(23.) == 0.
+
+
 def test_low_unloaded_toe_correction_is_filtered_and_local_to_each_walker_and_foot():
     from green_city.green_city_77_neighborhood import WALKING_TOE_CLEARANCE_RAD, WalkingToeClearance
 
@@ -114,6 +128,54 @@ def test_harbor_lowering_preserves_the_wave_and_retimes_its_return():
     assert command['right_shoulder_pitch_joint'][0] < 0.
     assert slower.apply({}, duty, 5.66) == -.08
     assert slower.envelope == 0.
+
+
+def test_harbor_smooths_shoulder_speed_through_lift_and_return_without_changing_palm_timing():
+    names = HarborSignal.joints
+    robot = SimpleNamespace(joint_names=[*names, HarborSignal.wrist],
+                            body_names=['right_hand_base_link', 'right_shoulder_pitch_link'])
+    controller = SimpleNamespace(commands=np.zeros((2, len(names))), command_names=names)
+    original = HarborSignal(1, controller, robot, .02, wrist_neutral=-.08, lowering_s=1.16)
+    smoother = HarborSignal(1, controller, robot, .02, wrist_neutral=-.08, lowering_s=1.16,
+                            smooth_gestures=True)
+    original.start = smoother.start = 1.
+    duty = SimpleNamespace(complete=True)
+    shoulder = names[0]
+
+    def motion(signal, ages):
+        wrist = []
+        pitch = []
+        for age in ages:
+            command = {}
+            wrist.append(signal.apply(command, duty, 1. + age))
+            pitch.append(command.get(shoulder, np.zeros(2))[1])
+        return np.array(wrist), np.array(pitch)
+
+    for ages in (np.arange(0., .83, .01), np.arange(3.26, 4.65, .01)):
+        _, before = motion(original, ages)
+        _, after = motion(smoother, ages)
+        assert np.max(np.abs(np.diff(after))) < .90 * np.max(np.abs(np.diff(before)))
+        np.testing.assert_allclose(after[[0, -1]], before[[0, -1]], atol=1e-6)
+
+    wave = np.arange(.80, 3.37, .01)
+    old_wrist, _ = motion(original, wave)
+    new_wrist, _ = motion(smoother, wave)
+    np.testing.assert_array_equal(new_wrist, old_wrist)
+    np.testing.assert_allclose([smoother.motion_phase(1. + t) for t in wave],
+                               [original.motion_phase(1. + t) for t in wave])
+    assert smoother.duration == original.duration
+
+    response = np.full((2, 4), .06)
+    smoother.target_response(1.8, response, [0, 2])
+    np.testing.assert_array_equal(response, .06)
+    smoother.target_response(1.8, response, [0, 2], response_s=.14)
+    np.testing.assert_allclose(response, [[.06, .06, .06, .06], [.14, .06, .14, .06]])
+    response.fill(.06)
+    smoother.target_response(1. + smoother.duration + .16, response, [0, 2], response_s=.14)
+    assert .06 < response[1, 0] < .14
+    response.fill(.06)
+    smoother.target_response(1. + smoother.duration + .35, response, [0, 2], response_s=.14)
+    np.testing.assert_array_equal(response, .06)
 
 
 def test_harbor_signal_requires_two_observed_pulses_and_stable_support():
