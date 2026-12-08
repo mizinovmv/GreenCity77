@@ -269,14 +269,13 @@ def sync_timeline_rate(timeline, stage):
         raise RuntimeError(f'Timeline runs at {actual} time codes/s, stage needs {rate}')
 
 
-def read_frame(rep, timeline, rgb, t, *, signal_time_codes=()):
-    rate = timeline.get_time_codes_per_second()
-    first, last = sorted((timeline.get_current_time() * rate, t * rate))
+def read_frame(rep, timeline, rgb, t):
+    time_changed = timeline.get_current_time() != t
     timeline.set_current_time(t)
     timeline.commit()
-    # Kit can still draw the previous signal on the first capture after a visibility key.
-    # Render separately at the same time to avoid blending the two lenses within a capture.
-    render_passes = 2 if any(first < key <= last for key in signal_time_codes) else 1
+    # RTX may still return the previous pose, camera and visibility on the first
+    # render after a seek. Capture again at the same time to let Kit apply the change.
+    render_passes = 2 if time_changed else 1
     for _ in range(render_passes):
         rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
     if abs(timeline.get_current_time() - t) > 1e-6:
@@ -408,7 +407,6 @@ def render(app, args, take, replay, shots):
     timeline.pause()
     sync_timeline_rate(timeline, stage)
 
-    signal_time_codes = tuple(opens_at / take.period for opens_at in take.signal_times)
     rows = []
     stills = args.output / 'stills'
     stills.mkdir()
@@ -447,7 +445,7 @@ def render(app, args, take, replay, shots):
                 start = perf_counter()
                 for index in shot_frames:
                     aim_camera(index)
-                    frame = read_frame(rep, timeline, rgb, shot.time(index), signal_time_codes=signal_time_codes)
+                    frame = read_frame(rep, timeline, rgb, shot.time(index))
                     if writer is not None:
                         writer.write(memoryview(np.ascontiguousarray(frame)).cast('B'))
                     if args.preview:

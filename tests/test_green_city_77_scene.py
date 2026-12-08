@@ -57,11 +57,14 @@ def test_package_opens_with_the_recorded_scene_and_overview(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize(('previous', 'requested', 'expected_rgb', 'render_count'), [
-    (83 / 30, 2.8, (0, 255, 0), 2),
-    (2.8, 85 / 30, (0, 255, 0), 1),
-    (2.8, 83 / 30, (255, 0, 0), 2),
+    (82 / 30, 83 / 30, (255, 0, 138), 2),
+    (83 / 30, 2.8, (0, 255, 140), 2),
+    (2.8, 85 / 30, (0, 255, 142), 2),
+    (85 / 30, 2.8, (0, 255, 140), 2),
+    (2.8, 83 / 30, (255, 0, 138), 2),
+    (85 / 30, 85 / 30, (0, 255, 142), 1),
 ])
-def test_capture_updates_the_signal_on_its_first_frame(previous, requested, expected_rgb, render_count, monkeypatch):
+def test_capture_uses_the_requested_pose_and_signal(previous, requested, expected_rgb, render_count, monkeypatch):
     pytest.importorskip('pxr')
     from types import SimpleNamespace
 
@@ -75,6 +78,9 @@ def test_capture_updates_the_signal_on_its_first_frame(previous, requested, expe
     signal = UsdGeom.Sphere.Define(stage, '/Signal').CreateVisibilityAttr()
     signal.Set(UsdGeom.Tokens.invisible, 0.)
     signal.Set(UsdGeom.Tokens.inherited, 140.)
+    pose = UsdGeom.Xform.Define(stage, '/Actor').AddTranslateOp()
+    pose.Set((0., 0., 0.), 0.)
+    pose.Set((150., 0., 0.), 150.)
     monkeypatch.setattr(render, 'RESOLUTION', (1, 1))
 
     class Timeline:
@@ -95,20 +101,25 @@ def test_capture_updates_the_signal_on_its_first_frame(previous, requested, expe
     timeline = Timeline()
     timeline.commit()
     completed_times = []
-    pending = signal.Get(timeline.time_code)
-    frame = np.zeros((1, 1, 4), dtype=np.uint8)
+    frame = np.full((1, 1, 4), 255, dtype=np.uint8)
+
+    def scene_pixel():
+        green = signal.Get(timeline.time_code) == UsdGeom.Tokens.inherited
+        return (0 if green else 255, 255 if green else 0, round(pose.Get(timeline.time_code)[0]))
+
+    pending = scene_pixel()
 
     def step(*, rt_subframes, pause_timeline, delta_time, wait_for_render):
         nonlocal pending
         assert rt_subframes == 1 and pause_timeline and delta_time == 0. and wait_for_render
         completed_times.append(timeline.get_current_time())
-        frame[0, 0, :3] = (0, 255, 0) if pending == UsdGeom.Tokens.inherited else (255, 0, 0)
-        pending = signal.Get(timeline.time_code)
+        frame[0, 0, :3] = pending
+        pending = scene_pixel()
 
     rep = SimpleNamespace(orchestrator=SimpleNamespace(step=step))
     pixels = SimpleNamespace(get_data=lambda: frame)
 
-    result = render.read_frame(rep, timeline, pixels, requested, signal_time_codes=(140.,))
+    result = render.read_frame(rep, timeline, pixels, requested)
 
     assert tuple(result[0, 0, :3]) == expected_rgb
     assert completed_times == [requested] * render_count
