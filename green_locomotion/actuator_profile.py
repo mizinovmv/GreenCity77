@@ -102,6 +102,14 @@ def resample_delay(drive, ids):
         drive.delay_index[ids] = torch.randint(low, high + 1, (len(ids),), device=drive.delay_index.device)
 
 
+def reset_delay_history(drive, ids, defaults):
+    """Replace only reset rows in actuator buffers with their reset targets."""
+    if hasattr(drive, 'delay_history'):
+        drive.delay_history[:, ids] = defaults[ids]
+    for delayed in getattr(drive, 'delayed_targets', ()):
+        delayed[ids] = defaults[ids]
+
+
 def attach_sensor_noise(policy, profile, seed):
     rng = np.random.default_rng(seed)
     noise = profile['sensor_noise']

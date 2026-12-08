@@ -46,6 +46,39 @@ def attach_fleet_actor(policy, env, checkpoints):
     return metadata
 
 
+def attach_courier_residual(policy, env, assignments, checkpoint, scale, shared_motor_sha256):
+    import torch
+    from green_locomotion.courier_residual import CourierResidual, residual_metadata
+
+    rows = [i for i, assignment in enumerate(assignments) if assignment.route.name == 'run_quay']
+    if (len(rows) != 1 or assignments[rows[0]].route.duty != 'quay_run'
+            or not assignments[rows[0]].running):
+        raise ValueError('The courier residual requires one running Green on the quay courier route')
+    weights = checkpoint.read_bytes()
+    extras = {'courier-residual.json': ''}
+    actor = torch.jit.load(BytesIO(weights), map_location=env.device, _extra_files=extras).eval()
+    metadata = dict(courier_residual=str(checkpoint), courier_residual_sha256=sha256(weights).hexdigest(),
+                    courier_residual_scale=scale)
+    artifact = residual_metadata(extras, shared_motor_sha256)
+    if artifact is not None:
+        metadata['courier_residual_metadata'] = artifact
+    if scale == 0.:
+        return None, metadata
+
+    controller = CourierResidual(env, policy, rows=rows)
+
+    def action(phase, blend, forward, rest_blend):
+        targets = policy.prepare_targets(env)
+        observation = controller.observe(phase, blend, forward)
+        correction = actor(observation)
+        if scale != 1.:
+            correction = torch.clamp(correction, -1., 1.) * scale
+        controller.apply(targets, correction, blend, forward)
+        return policy.finish_targets(env, targets, rest_blend=rest_blend)
+
+    return action, metadata
+
+
 def reset_fleet(env, env_ids, starts):
     import torch
     from isaaclab.envs.mdp import reset_scene_to_default
@@ -75,7 +108,8 @@ def world_geometry(cfg, district, surroundings):
 def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, phase_checkpoint=None,
                 run_checkpoint=None, walk_rhythm=False, lane_feedback=False, run_airborne=False, run_spring=False,
                 conversation_pair=None, record_poses=False, controller_config=None, neighborhood=False,
-                human_motion_checkpoint=None, human_motion_gain=.75, human_gait_gains=None, shared_motor=None):
+                human_motion_checkpoint=None, human_motion_gain=.75, human_gait_gains=None, shared_motor=None,
+                courier_residual=None, courier_residual_scale=1., record_support_trace=False):
     import numpy as np
     import torch
     from isaaclab.utils.math import euler_xyz_from_quat
@@ -90,6 +124,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
 
     from .quay_approach import guide
 
+    if courier_residual is not None and (shared_motor is None or not 0. <= courier_residual_scale <= 1.):
+        raise ValueError('The courier residual requires a shared motor and a scale in [0, 1]')
+    if record_support_trace and not record_poses:
+        raise ValueError('Recording the support trace requires recorded poses')
     approach_steps = 0
     duties = [Duty(assignment) for assignment in assignments]
     robot = env.scene['robot']
@@ -122,6 +160,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             passive_arm = [policy.leaders.index(name) for name in signal.passive_arm_joints]
     human = None
     toe_clearance = None
+    courier_action = None
     checkpoint_metadata = {}
     if shared_motor:
         from green_locomotion.human_motion import HumanMotionPolicy
@@ -145,6 +184,12 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             refinement['harbor_passive_arm_blend'] = signal.passive_arm_blend
             refinement['harbor_lowering_s'] = signal.lowering_s
         checkpoint_metadata['motion_refinement'] = refinement
+        if courier_residual is not None:
+            courier_action, courier_metadata = attach_courier_residual(
+                policy, env, assignments, courier_residual, courier_residual_scale,
+                checkpoint_metadata['shared_motor_sha256'],
+            )
+            checkpoint_metadata.update(courier_metadata)
     elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
         human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt, gait_gains=human_gait_gains)
@@ -209,9 +254,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     vy = np.zeros(len(duties))
     recording = None
     if record_poses:
-        from .green_city_77_recording import PoseRecorder
+        from .green_city_77_recording import PoseRecorder, file_sha256
 
         recording = PoseRecorder(robot, assignments, steps, dt)
+    support_trace = (np.empty((steps, len(duties), env.cfg.decimation, 2), dtype=np.float32)
+                     if record_support_trace else None)
     now = time.monotonic()
     minimum_gap = start_gap
     smooth_crossing = neighborhood and shared_motor is not None
@@ -358,7 +405,11 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             rest_blend = None
             if passive_arm and signal.envelope > 0.:
                 rest_blend = (signal.index, passive_arm, signal.passive_arm_blend * signal.envelope)
-            _, _, terminated, truncated, _ = env.step(policy.action(env, rest_blend=rest_blend))
+            if courier_action is None:
+                targets = policy.action(env, rest_blend=rest_blend)
+            else:
+                targets = courier_action(phase_gait.phase, blend, vx, rest_blend)
+            _, _, terminated, truncated, _ = env.step(targets)
             if bool((terminated | truncated).any()):
                 raise RuntimeError('Unexpected episode reset')
             pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
@@ -366,8 +417,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             velocity = robot.data.root_lin_vel_w.torch[:, :2].cpu().numpy().copy()
             speeds = np.linalg.norm(velocity, axis=1)
             foot_forces = sensor.data.net_normal_forces_w_history.torch[:, :, feet]
+            if support_trace is not None:
+                support_trace[step] = foot_forces[..., 2].flip(1).cpu().numpy()
             force_history = foot_forces.norm(dim=-1)
-            normal = foot_forces[:, 0, :, 2].cpu().numpy() if shared_motor else None
+            normal = foot_forces[:, 0, :, 2].cpu().numpy() if shared_motor or record_support_trace else None
             force = force_history.amax(1).cpu().numpy()
             contact = (force_history[:, 0] > CONTACT_N).cpu().numpy()
             flight = ~(force_history.flip(1) > CONTACT_N).any(dim=-1).cpu().numpy()
@@ -400,6 +453,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                             skills=np.array([2 if a.running else int(a.route.duty == 'football') for a in assignments]))
     if recording is not None:
         checkpoint_metadata['observations_sha256'] = recording.save(Path('physics-observations.npz'))
+    if support_trace is not None:
+        trace_path = Path('support-trace.npz')
+        np.savez_compressed(trace_path, foot_normal_n=support_trace, sim_dt=env.cfg.sim.dt)
+        checkpoint_metadata['support_trace_sha256'] = file_sha256(trace_path)
     rows = [dict(duty.report(), start_xy=start, final_xyz=p[:3].tolist(), depart_at_s=a.depart_at,
                  speed_command_m_s=a.speed, checkpoint_xy=[a.route.point(d) for d in a.route.checkpoints])
             for duty, a, start, p in zip(duties, assignments, starts, pose)]
@@ -468,7 +525,11 @@ def main():
     parser.add_argument('--record', action='store_true')
     parser.add_argument('--record-poses', action='store_true',
                         help='Save native body and ball observations for an offline cinematic')
+    parser.add_argument('--record-support-trace', action='store_true',
+                        help='Save native ankle forces for every physics step alongside the recorded poses')
     parser.add_argument('--shared-motor', type=Path, help='One trained neighborhood actuator policy with embedded reference clips')
+    parser.add_argument('--courier-residual', type=Path, help='TorchScript joint target correction for the quay courier')
+    parser.add_argument('--courier-residual-scale', type=float, help='Scale the courier correction from 0 to 1 (default: 1)')
     parser.add_argument('--human-motion-checkpoint', type=Path, help='Trained human-marker reference policy for the neighborhood')
     parser.add_argument('--human-motion-gain', type=float, default=.75)
     parser.add_argument('--human-gait-gains', type=float, nargs=2, metavar=('WALK', 'RUN'),
@@ -492,6 +553,21 @@ def main():
     add_launcher_args(parser)
     parser.set_defaults(device='cpu')
     args = parser.parse_args()
+    if args.record_support_trace and not args.record_poses:
+        parser.error('--record-support-trace requires --record-poses')
+    if args.courier_residual_scale is not None:
+        if args.courier_residual is None:
+            parser.error('--courier-residual-scale requires --courier-residual')
+        if not 0. <= args.courier_residual_scale <= 1.:
+            parser.error('--courier-residual-scale must be in [0, 1]')
+    else:
+        args.courier_residual_scale = 1.
+    if args.courier_residual is not None:
+        if args.shared_motor is None:
+            parser.error('--courier-residual requires --shared-motor')
+        args.courier_residual = args.courier_residual.resolve()
+        if not args.courier_residual.is_file():
+            parser.error('--courier-residual requires an existing checkpoint file')
     if args.human_gait_gains is not None:
         if not ((args.shared_motor or args.human_motion_checkpoint)
                 and all(0. < gain <= 3. for gain in args.human_gait_gains)):
@@ -635,9 +711,11 @@ def main():
                                  phase_checkpoint=phase_checkpoint, run_checkpoint=run_checkpoint, walk_rhythm=args.walk_rhythm,
                                  human_motion_checkpoint=args.human_motion_checkpoint, human_motion_gain=args.human_motion_gain,
                                  human_gait_gains=args.human_gait_gains,
-                                 shared_motor=args.shared_motor,
+                                 shared_motor=args.shared_motor, courier_residual=args.courier_residual,
+                                 courier_residual_scale=args.courier_residual_scale,
                                  lane_feedback=args.lane_feedback, run_airborne=args.run_airborne, run_spring=args.run_spring,
                                  conversation_pair=conversation_pair, record_poses=args.record_poses,
+                                 record_support_trace=args.record_support_trace,
                                  neighborhood=bool(args.neighborhood or args.resident_pair),
                                  controller_config=controller_config)
             result.update(profile=args.profile, coast=str(coast) if coast else None, recorded=args.record,

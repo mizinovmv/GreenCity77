@@ -107,8 +107,9 @@ def attach_shared_motor(policy, env, assignments, checkpoint):
             if support_forces:
                 feedback = torch.cat((feedback, support_loads(sensor, feet)), dim=1)
             inputs = (x, command, feedback)
-        if support_forces and x.device.type == 'cpu':
-            # Avoid inlining the nested policy graph during CPU replay.
+        if support_forces:
+            # This checkpoint nests several actors. Keep TorchScript from
+            # spending minutes inlining their graphs at the first decision.
             with torch.jit.optimized_execution(False):
                 output = actor(*inputs)
         else:
@@ -130,6 +131,18 @@ def attach_shared_motor(policy, env, assignments, checkpoint):
         return output.cpu().numpy()
 
     policy.controller.inference = infer
+
+    def reset_shared(ids):
+        rows = torch.as_tensor(ids, device=env.device)
+        policy.motion_reference.reset(robot, ids)
+        if step_timing:
+            contacts.reset(rows)
+        if center_shapes:
+            centered.reset(robot.data.body_link_pos_w.torch[rows][:, marker_centers], rows)
+        if policy.needs_kick_context:
+            policy.kick_context[rows] = 0.
+
+    policy.reset_shared = reset_shared
     digest = sha256(data).hexdigest()
     return extras['motions.npz'], dict(
         checkpoint=str(checkpoint), checkpoint_sha256=digest, shared_motor_sha256=digest

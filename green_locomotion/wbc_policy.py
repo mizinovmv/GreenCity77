@@ -59,7 +59,9 @@ class NativeGreenWBC:
 
     def action(self, env, *, rest_blend=None):
         """Compute physical targets with an optional bounded blend toward a resting arm."""
-        import torch
+        return self.finish_targets(env, self.prepare_targets(env), rest_blend=rest_blend)
+
+    def prepare_targets(self, env):
         robot = env.scene['robot']
         inputs = {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
                   'dof_vel': robot.data.joint_vel.torch.cpu().numpy()[:, self.joint_ids],
@@ -67,6 +69,11 @@ class NativeGreenWBC:
                   'base_ang_vel': robot.data.root_ang_vel_b.torch.cpu().numpy()}
         targets = self.direct.copy()
         targets[:, self.action_ids] = self.controller.step(inputs)
+        return targets
+
+    def finish_targets(self, env, targets, *, rest_blend=None):
+        import torch
+
         clipped = np.clip(targets, self.limits[:, :, 0], self.limits[:, :, 1])
         self.limit_clips += np.any(clipped != targets, axis=1)
         if self.target_blend is not None:

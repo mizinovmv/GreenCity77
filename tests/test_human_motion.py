@@ -95,14 +95,22 @@ def test_standing_reference_can_be_disabled_for_one_robot_without_changing_idle_
     )
     checkpoint = tmp_path / 'references.npz'
     np.savez(checkpoint, version=1, clips=np.zeros((len(MODES), 2, 24)),
-             standing_sequence=np.zeros((2, 24)), standing_support=np.full((2, 1), .025))
+             standing_sequence=np.zeros((2, 24)), standing_support=np.full((2, 1), .025), rest_period_s=4.)
     policy = HumanMotionPolicy(checkpoint, robot, .02, standing_reference_gain=[0., 1.])
     policy.counts[:, 0] = 1
     policy.idle_age[:] = 6.
     command = dict(lin_vel_x=np.zeros(2), ang_vel_z=np.zeros(2), root_height=np.full(2, .9))
-    orders = [SimpleNamespace(route=SimpleNamespace(name=name)) for name in ('courier', 'walker')]
+    orders = [SimpleNamespace(route=SimpleNamespace(name=name), depart_at=2.) for name in ('courier', 'walker')]
     policy.apply(command, robot, orders, np.array([True, False]), None, None, {}, 20., .75)
 
     np.testing.assert_allclose(command['root_height'], [.9, .925])
     np.testing.assert_array_equal(policy.standing_feedback[:, 0], [0., 1.])
     np.testing.assert_array_equal(policy.motor_feedback[:, 24:30], np.eye(len(MODES))[[5, 5]])
+
+    positions[0, :, :, 0] += 2.
+    policy.reset(robot, [0])
+    policy.apply(command, robot, orders, np.array([True, False]), None, None, {}, np.array([.5, 5.]), .75)
+    np.testing.assert_array_equal(policy.speed, [0., 0.])
+    np.testing.assert_array_equal(policy.event_feedback[:, 0], [.625, .75])
+    np.testing.assert_array_equal(policy.counts[:, 0], [0, 1])
+    assert policy.idle_age[0] == 0. < policy.idle_age[1]
