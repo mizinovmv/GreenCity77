@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+artifacts/
+.super-board/active
+.super-board/backup/
+.super-board/cache/
+.super-board/inflight/
+.super-board/migrations/
+.super-board/*halt*.json
+.super-board/onboard-answers.json

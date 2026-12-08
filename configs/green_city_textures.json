@@ -1,0 +1,16 @@
+{
+  "horizon": {
+    "file": "horizon.png",
+    "purpose": "Environment lighting and horizon",
+    "prompt": "Photographic equirectangular 360-degree environment texture for the entirely fictional subtropical coast of Port Lazurny. Exact 2:1 landscape latlong panorama with horizon running straight at vertical center. Broad natural post-rain sky, softly layered blue-grey cumulus, sun low at the far left with apricot and luminous peach cloud edges blending through pale marine blue overhead. Low distant irregular blue coastal hills, thin hazy shoreline and open sea below the central horizon. No foreground objects, buildings, recognizable places, text or watermarks. Even photographic exposure for use as a real-time sky texture.",
+    "generator": "Codex imagegen",
+    "sha256": "cf96caa3ce79ee2f531b0e92a7537f5fa41c0c8bbb88c6708a12714925fc2e34"
+  },
+  "arcade": {
+    "file": "arcade.png",
+    "purpose": "Shopfront and apartment window recesses",
+    "prompt": "Create a photorealistic texture asset for a completely original fictional coastal subtropical town. Perfectly flat orthographic front elevation, rectangular material atlas 3:2 aspect ratio, no perspective distortion, no sidewalks, sky, roof or streetscape. Exactly two equally tall stacked rows edge to edge. Upper half: upscale occupied coral stucco apartments, FOUR evenly spaced window bays with ornate dark teal metal window frames, half-open wooden shutters, white curtains, lit softly from inside, pale travertine trim, restrained flowering balcony boxes. Lower half: a cozy contemporary coastal cafe and ceramic workshop with FOUR wide tall shop windows from sill to lintel, warm glowing detailed interior filled with crockery, hanging amber pendant bulbs, shelves and trailing greenery behind subtly reflective glass, faded coral stucco piers between bays, small patches of salt weathering and tiny brass detailing. Facade fills entire canvas to all four edges. Natural dusk lighting, realistic albedo, no lettering, no signs, no recognizable places, no brands, no people. High-frequency fine detail, authentic inhabited architecture.",
+    "generator": "Codex imagegen",
+    "sha256": "b1f39338a496648ae30254ba15faca4ee60f205d80abac8ae3d3ff6344e6177b"
+  }
+}
