@@ -85,6 +85,37 @@ def test_harbor_wave_turns_the_palm_twice_and_releases_the_wrist():
     assert signal.apply({}, duty, 5.24) is None
 
 
+def test_harbor_lowering_preserves_the_wave_and_retimes_its_return():
+    names = HarborSignal.joints
+    robot = SimpleNamespace(joint_names=[*names, HarborSignal.wrist],
+                            body_names=['right_hand_base_link', 'right_shoulder_pitch_link'])
+    controller = SimpleNamespace(commands=np.zeros((1, len(names))), command_names=names)
+    original = HarborSignal(0, controller, robot, .02, wrist_neutral=-.08)
+    slower = HarborSignal(0, controller, robot, .02, wrist_neutral=-.08, lowering_s=1.16)
+    original.start = slower.start = 1.
+    duty = SimpleNamespace(complete=True)
+    for age in (.84, 1.12, 2.4, 3.48):
+        earlier, revised = {}, {}
+        t = 1. + age
+        assert slower.apply(revised, duty, t) == pytest.approx(original.apply(earlier, duty, t))
+        np.testing.assert_allclose(list(revised.values()), list(earlier.values()))
+        assert slower.motion_phase(t) == pytest.approx(original.motion_phase(t))
+
+    phase = slower.motion_phase(4.48)
+    elapsed = 1e-4
+    left_slope = (phase - slower.motion_phase(4.48 - elapsed)) / elapsed
+    right_slope = (slower.motion_phase(4.48 + elapsed) - phase) / elapsed
+    assert left_slope == pytest.approx(right_slope, abs=1e-4)
+    assert np.all(np.diff([slower.motion_phase(t) for t in np.linspace(4.48, 5.64, 60)]) > 0.)
+    assert slower.motion_phase(5.64) == pytest.approx(1.)
+    assert slower.duration == pytest.approx(4.64)
+    command = {}
+    slower.apply(command, duty, 5.2)
+    assert command['right_shoulder_pitch_joint'][0] < 0.
+    assert slower.apply({}, duty, 5.66) == -.08
+    assert slower.envelope == 0.
+
+
 def test_harbor_signal_requires_two_observed_pulses_and_stable_support():
     class Observations(np.ndarray):
         def cpu(self):

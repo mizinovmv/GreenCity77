@@ -157,7 +157,7 @@ class HumanMotionPolicy:
         self.kick_contact_feedback[:, 0] = -1.0
         if signal and signal.start is not None and 0 <= t - signal.start < signal.duration:
             mode[signal.index] = 3
-            clock[signal.index] = (t - signal.start) / signal.duration
+            clock[signal.index] = signal.motion_phase(t)
         if dialogue and dialogue.start is not None:
             from green_city.green_city_77_dialogue import TURN_S
 

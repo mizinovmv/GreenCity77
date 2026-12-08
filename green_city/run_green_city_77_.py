@@ -84,7 +84,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     from green_locomotion.wbc_policy import NativeGreenWBC
     from .green_city_77_dialogue import MarketDialogue
     from .green_city_77_neighborhood import (
-        COURIER_STANDING_REFERENCE_GAIN, MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD,
+        COURIER_STANDING_REFERENCE_GAIN, HARBOR_LOWERING_S, MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD,
         RUNNING_RESPONSE, TARGET_RESPONSE_S, WALKING_TOE_CLEARANCE_RAD, WalkingToeClearance, joint_response_times,
     )
 
@@ -116,7 +116,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         wrist_neutral = policy.defaults[attendant, policy.leaders.index(HarborSignal.wrist)]
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt,
                               wrist_neutral=wrist_neutral,
-                              max_start_tilt_deg=9.44 if shared_motor else None)
+                              max_start_tilt_deg=9.44 if shared_motor else None,
+                              lowering_s=HARBOR_LOWERING_S if shared_motor else HarborSignal.default_lowering_s)
         if shared_motor:
             passive_arm = [policy.leaders.index(name) for name in signal.passive_arm_joints]
     human = None
@@ -142,6 +143,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                           courier_standing_reference_gain=COURIER_STANDING_REFERENCE_GAIN, **RUNNING_RESPONSE)
         if passive_arm:
             refinement['harbor_passive_arm_blend'] = signal.passive_arm_blend
+            refinement['harbor_lowering_s'] = signal.lowering_s
         checkpoint_metadata['motion_refinement'] = refinement
     elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
