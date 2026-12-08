@@ -1,0 +1,5 @@
+{
+  "reference": {"dt": 0.001, "solver_position_iterations": 32, "solver_velocity_iterations": 4},
+  "balanced": {"dt": 0.002, "solver_position_iterations": 8, "solver_velocity_iterations": 4},
+  "fast": {"dt": 0.005, "solver_position_iterations": 8, "solver_velocity_iterations": 4}
+}

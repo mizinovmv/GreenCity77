@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "GreenChallenge in Isaac Lab-Arena",
+  "project": {
+    "owner": "mizinovmv",
+    "number": 7,
+    "title": "Isaac_lab_arena"
+  },
+  "host": "codex",
+  "worker_backend": "workflow",
+  "target": {
+    "type": "repo",
+    "url": null
+  },
+  "repo": {
+    "path": "/root/.t3/projects/isaac-lab-arena",
+    "remote": "https://github.com/mizinovmv/isaac-lab-arena"
+  },
+  "base_branch": "main",
+  "timezone": "Atlantic/South_Georgia",
+  "columns": [
+    "Backlog",
+    "Ready",
+    "Building",
+    "QA",
+    "Review",
+    "Blocked",
+    "Done"
+  ],
+  "labels": [
+    "qa",
+    "bug",
+    "feature"
+  ],
+  "paths": {
+    "project_md": "README.md",
+    "pre_flight_md": "configs/super-board/pre-flight.md",
+    "runs_dir": "artifacts/super-board/runs"
+  },
+  "human_approves_merge": false,
+  "merge_policy": {
+    "default": "auto",
+    "auto_max_lines": 400
+  },
+  "verify_commands": [
+    "bash -n scripts/setup_mlrig.sh",
+    "python3 -m py_compile scripts/prepare_green_robot.py",
+    "python3 -m json.tool configs/green_runtime.json > /dev/null",
+    "python3 -m pytest -q tests"
+  ],
+  "max_workers": 3,
+  "model_tier": "medium",
+  "collect": {
+    "sources": [
+      "github",
+      "prs"
+    ],
+    "window_days": 14
+  },
+  "migrations": {
+    "allowed_envs": [],
+    "commands": {},
+    "checks": {}
+  },
+  "calibration": {
+    "enabled": false
+  }
+}
