@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from green_locomotion.actuator_profile import reset_delay_history
 from green_locomotion.phase_gait import human_step_period
 
 ORIGINAL_GREEN_SHA256 = '2de5f4908730bd5a243b7c6319923e38869e541bc3ba61d847ab7671ab6c0c75'
@@ -68,6 +69,8 @@ class TrailerMotion:
         self.torch, self.dashboard = torch, dashboard
         self.schedule = TrailerSchedule(env.num_envs, env.env.step_dt, env.defaults, seed + 7001)
         self.controller, self.robot, self.device = controller, env.robot, env.device
+        self.drive = env.drive
+        self.reset_targets = self.robot.data.default_joint_pos.torch[:, self.drive.joint_indices].clone()
         self.origins = env.env.scene.env_origins
         self.exercise = torch.as_tensor(self.schedule.exercise, device=env.device)
         self.indices = [controller.joint_names.index(n) for n in GESTURE_JOINTS]
@@ -100,6 +103,7 @@ class TrailerMotion:
                       self.gesture, self.beats, self.beat_samples, self.hand_high):
             array[ids] = 0
         self.span[ids] = float('inf')
+        reset_delay_history(self.drive, ids, self.reset_targets)
 
     def observe(self, env, terms, s, terminated, truncated):
         torch = self.torch

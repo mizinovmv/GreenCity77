@@ -422,8 +422,8 @@ def main():
         parser.error('--trailer-motion selects its own command schedule')
     if args.trailer_motion and args.iterations is not None and args.resume:
         parser.error('--trailer-motion training starts from the original Green actor; --resume is for evaluation')
-    if args.trailer_motion and args.num_envs < len(EXERCISES):
-        parser.error('--trailer-motion requires enough environments for all four exercises (use 100 or more)')
+    if args.trailer_motion and args.num_envs not in (100, 512, 1024, 2048):
+        parser.error('--trailer-motion requires --num_envs 100, 512, 1024 or 2048')
     if args.walk_rhythm and (not args.phase_gait or args.run_propulsion):
         parser.error('--walk-rhythm needs --phase-gait and a walking-only training run')
     if args.walk_pauses and not args.walk_rhythm:

@@ -60,3 +60,42 @@ def test_evaluation_panel_excludes_inactive_replicas_and_logs_coverage(tmp_path)
     scalar = events.Scalars('Reward/total')[0]
     assert (scalar.step, scalar.value) == (1, -50.)
     assert 'custom_scalars__config__' in events.Tags()['tensors']
+
+
+def test_trailer_reset_discards_previous_delayed_targets_only_for_reset_replica():
+    from types import SimpleNamespace
+
+    from green_train.trailer_motion import TrailerMotion
+
+    motion = TrailerMotion.__new__(TrailerMotion)
+    motion.schedule = TrailerSchedule(4, .02, dict.fromkeys(GESTURE_JOINTS, 0.), 13)
+    motion.reset_targets = np.arange(8, dtype=float).reshape(4, 2)
+    history = np.full((3, 4, 2), -100.)
+    queued = np.full((4, 2), -200.)
+    motion.drive = SimpleNamespace(delay_history=history, delayed_targets=[queued])
+    for field in ('previous', 'previous_air', 'last_swing', 'progress', 'still', 'gesture',
+                  'beats', 'beat_samples', 'hand_high', 'span'):
+        setattr(motion, field, np.ones((4, 2)))
+
+    motion.reset(np.array([2]))
+
+    np.testing.assert_array_equal(history[:, 2], np.tile(motion.reset_targets[2], (3, 1)))
+    np.testing.assert_array_equal(queued[2], motion.reset_targets[2])
+    np.testing.assert_array_equal(history[:, [0, 1, 3]], -100.)
+    np.testing.assert_array_equal(queued[[0, 1, 3]], -200.)
+
+
+def test_trailer_cli_rejects_replica_counts_unsupported_by_wbc(monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+
+    from green_train.train import main
+
+    monkeypatch.setitem(sys.modules, 'isaaclab.app', SimpleNamespace(
+        add_launcher_args=lambda parser: None, launch_simulation=None))
+    monkeypatch.setattr(sys, 'argv', [
+        'train', '--trailer-motion', '--num_envs', '12', '--iterations', '1', '--output', 'unused',
+    ])
+    with pytest.raises(SystemExit, match='2'):
+        main()
+    assert '--trailer-motion requires --num_envs 100, 512, 1024 or 2048' in capsys.readouterr().err
