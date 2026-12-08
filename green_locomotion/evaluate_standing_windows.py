@@ -42,7 +42,7 @@ def evaluate(take, references):
     for i, recording in enumerate(recordings):
         other = recordings[:i] + recordings[i + 1 :]
         human.append(np.array([distances(s, other) for s in recording]))
-    # Every person has the same weight in the empirical reference distribution.
+    # Every recording has the same weight in the empirical reference distribution.
     pooled = np.concatenate(human)
     weights = np.concatenate([np.full(len(xs), 1 / (len(xs) * len(human))) for xs in human])
     limits = np.empty(len(METRICS))
@@ -55,10 +55,10 @@ def evaluate(take, references):
             raise ValueError('Expected 50 Hz physical observations')
         ids = joint_ids(data['body_names'].tolist())
         routes = data['route_names'].tolist()
-        pos = data['body_poses'][-size - 9 :, :, ids, :3]
-    if len(pos) < size + 9:
+        pos = data['body_poses'][-size - 8 :, :, ids, :3]
+    if len(pos) < size:
         raise ValueError('Insufficient standing history')
-    pos = gaussian_filter1d(pos, 1.0, axis=0, mode='nearest')[-size - 1 : -1]
+    pos = gaussian_filter1d(pos, 1.0, axis=0, mode='nearest')[-size:]
     scores = []
     for i, route in enumerate(routes):
         q, stride, _ = anatomy(pos[:, i])

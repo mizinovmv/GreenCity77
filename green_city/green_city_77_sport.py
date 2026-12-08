@@ -55,9 +55,9 @@ class BallScore:
     force_n: float = 0.
     first_contact_s: float | None = None
     goal_s: float | None = None
-    striking_foot: str | None = None
     valid: bool = True
     orientation_xyzw: tuple[float, float, float, float] = (0., 0., 0., 1.)
+    striking_foot: str | None = None
 
     def observe(self, t, position, ankle_force_n, orientation_xyzw=(0., 0., 0., 1.), foot=None):
         if not all(map(isfinite, (*position, *orientation_xyzw, ankle_force_n))):

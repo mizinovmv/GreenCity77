@@ -3,6 +3,115 @@ from pathlib import Path
 import pytest
 
 
+def test_potted_palms_keep_their_placement_and_compose_as_scenery(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+
+    from green_city.assets.geometry import Asset
+    from green_city.assets.green_city_77_dressing import write_planters
+
+    asset = Asset(tmp_path/'planters.usda', (62., 22., 4.), 'district', 0.)
+    ordinary = asset.box('/Asset/OrdinaryLeaf', (0., 0., 0.), (.1, .1, .1), 'leaf')
+    write_planters(asset)
+    stage = Usd.Stage.Open(str(asset.save()))
+    planters = list(stage.GetPrimAtPath('/Asset/Planters').GetChildren())
+    placements = ((-54.62,-10.12,1.), (-41.64,-10.16,.77), (-27.12,-10.15,.94), (-13.83,-10.14,1.04),
+                  (.48,-10.09,.89), (-42.34,11.38,.91), (-29.62,11.37,1.07), (-14.35,11.33,.77))
+    assert len(planters) == len(placements)
+    assert not any(prim.HasAPI(UsdPhysics.CollisionAPI) for prim in stage.Traverse())
+    for i, (planter, (x, y, scale)) in enumerate(zip(planters, placements)):
+        assert planter.GetName() == f'Palm_{i}'
+        assert tuple(planter.GetAttribute('xformOp:translate').Get()) == (x, y, 0.)
+        assert tuple(planter.GetAttribute('xformOp:scale').Get()) == pytest.approx((scale,)*3)
+        for name, material_name, double_sided in (
+            ('Clay', 'planter_terracotta', False), ('Trunk', 'planter_trunk', False),
+            ('planter_frond', 'planter_frond', True), ('planter_frond_new', 'planter_frond_new', True),
+        ):
+            mesh = UsdGeom.Mesh(planter.GetChild(name))
+            points, normals = mesh.GetPointsAttr().Get(), mesh.GetNormalsAttr().Get()
+            assert len(points) == len(normals) and len(points) > 300
+            assert mesh.GetDoubleSidedAttr().Get() is double_sided
+            assert all(.98 <= normal.GetLength() <= 1.02 for normal in normals)
+            assert UsdGeom.Mesh.ValidateTopology(mesh.GetFaceVertexIndicesAttr().Get(),
+                                                 mesh.GetFaceVertexCountsAttr().Get(), len(points))[0]
+            material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
+            assert material.GetPrim().GetName() == material_name
+            source = material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
+            assert source and source[0].GetPrim().GetName() == 'VertexColour'
+    ordinary = stage.GetPrimAtPath(ordinary.GetPath())
+    material, _ = UsdShade.MaterialBindingAPI(ordinary).ComputeBoundMaterial()
+    assert not material.ComputeSurfaceSource()[0].GetInput('diffuseColor').GetConnectedSource()
+
+
+def test_sea_keeps_its_depth_colour_and_adds_wind_wave_normals(tmp_path):
+    pytest.importorskip('pxr')
+    import numpy as np
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+
+    from green_city.assets.finishes import FINISHES, fields, finish, water_relief
+    from green_city.assets.geometry import Asset
+    from green_city.assets.sea import sea
+
+    asset = Asset(tmp_path/'surroundings.usda', (320, 240, 45), 'coast', 0.)
+    sea(asset)
+    path = asset.save()
+    finish(tmp_path)
+    stage = Usd.Stage.Open(str(path))
+    mesh = UsdGeom.Mesh.Get(stage, '/Asset/Sea')
+    assert not mesh.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    assert len(mesh.GetNormalsAttr().Get()) == len(mesh.GetPointsAttr().Get())
+
+    material, _ = UsdShade.MaterialBindingAPI(mesh).ComputeBoundMaterial()
+    surface = material.ComputeSurfaceSource()[0]
+    assert surface.GetInput('diffuseColor').GetConnectedSource()[0].GetPrim().GetName() == 'Depth'
+    assert surface.GetInput('metallic').Get() == 0.
+    assert surface.GetInput('ior').Get() == pytest.approx(1.333)
+    normal = UsdShade.Shader(surface.GetInput('normal').GetConnectedSource()[0].GetPrim())
+    normal_path = normal.GetInput('file').Get().resolvedPath
+    with Image.open(normal_path) as image:
+        tangents = np.asarray(image, dtype=float) / 127.5 - 1.
+    slopes = tangents[..., :2]
+    assert .06 < np.sqrt(np.mean(slopes**2)) < .35
+    assert np.mean(abs(slopes[0] - slopes[-1])) < .035
+    assert np.mean(abs(slopes[:, 0] - slopes[:, -1])) < .035
+    _, cloud, x, y = fields(271 + FINISHES.index('water'))
+    relief, _ = water_relief(x, y, cloud)
+    row_gradient = np.roll(relief, -1, axis=0) - np.roll(relief, 1, axis=0)
+    assert np.mean(slopes[..., 1] * row_gradient) > 0.
+    roughness = UsdShade.Shader(surface.GetInput('roughness').GetConnectedSource()[0].GetPrim())
+    transform = normal.GetInput('st').GetConnectedSource()[0].GetPrim()
+    assert transform == roughness.GetInput('st').GetConnectedSource()[0].GetPrim()
+    translation = UsdShade.Shader(transform).GetInput('translation')
+    assert tuple(translation.Get(Usd.TimeCode(0.))) == (0., 0.)
+    assert tuple(translation.Get(Usd.TimeCode(2 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-.138, .184))
+    assert tuple(translation.Get(Usd.TimeCode(91 * stage.GetTimeCodesPerSecond()))) == pytest.approx((-6.279, 8.372))
+
+
+def test_tall_palm_sways_about_the_crown_on_the_recording_clock(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+    from green_city.assets.coast import instance, palm
+
+    palm(tmp_path, 0)
+    recording = Usd.Stage.CreateNew(str(tmp_path / 'recording.usda'))
+    recording.SetTimeCodesPerSecond(50.)
+    instance(recording, '/World/Palm', 'palm_0', (3., 5., -.16), 28.)
+    frond = UsdGeom.Mesh.Get(recording, '/World/Palm/Frond_0')
+    assert frond.GetPrim().IsInstanceProxy() and not frond.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    points = frond.GetPointsAttr().Get()
+    root = Gf.Vec3d((points[0] + points[1]) * .5)
+    tip = Gf.Vec3d(points[-1])
+    mesh = UsdGeom.Xformable(frond)
+    matrices = [mesh.GetLocalTransformation(Usd.TimeCode(50. * t)) for t in (0., .85, 2.1, 3.25)]
+    assert all((matrix.Transform(root) - root).GetLength() < 1e-6 for matrix in matrices)
+    assert max((matrix.Transform(tip) - matrices[0].Transform(tip)).GetLength() for matrix in matrices) > .05
+    assert not frond.GetPointsAttr().ValueMightBeTimeVarying()
+    animated = frond.GetPrim().GetAttribute('xformOp:rotateXYZ:breeze')
+    assert animated.GetTimeSamples()[-1] == pytest.approx(6000.)
+    assert animated.Get(Usd.TimeCode(3600.)) != animated.Get(Usd.TimeCode(3700.))
+
+
 def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     pytest.importorskip('pxr')
     from pxr import Ar, Usd, UsdGeom, UsdPhysics
@@ -29,6 +138,89 @@ def test_art_and_physical_deck_compose_with_resolved_textures(tmp_path):
     assert {'art_marquee_nacre.png', 'art_marquee_marche.png', 'art_stallsign_0.png',
             'art_ferry.png', 'art_marina.png', 'art_quayposter_0.png',
             'art_clubboard.png', 'art_courtposter.png'} <= maps
+
+
+def test_side_nets_enclose_the_goal_beyond_the_scoring_line(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Usd, UsdGeom, UsdPhysics
+    from green_city.assets.green_city_77_court import NET_BACK_HEIGHT, NET_DEPTH
+    from green_city.assets.green_city_77_ import write_district
+    from green_city.green_city_77_routes import BALL_RADIUS, COURT_Y, GOAL_HALF_WIDTH, GOAL_X
+
+    stage = Usd.Stage.Open(str(write_district(tmp_path / 'court.usda')))
+    bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['guide'])
+    for goal, y in enumerate(COURT_Y):
+        path = f'/Asset/Court/Goal_{goal}'
+        for index, side in enumerate((-1, 1)):
+            prim = stage.GetPrimAtPath(f'{path}/SideNet_{index}/Collision')
+            assert prim.HasAPI(UsdPhysics.CollisionAPI)
+            assert not prim.HasAPI(UsdPhysics.RigidBodyAPI)
+            box = bounds.ComputeWorldBound(prim).ComputeAlignedBox()
+            low, high = box.GetMin(), box.GetMax()
+            assert low[0] == pytest.approx(GOAL_X + .16)
+            assert low[0] > GOAL_X + BALL_RADIUS
+            assert high[0] == pytest.approx(GOAL_X + NET_DEPTH)
+            assert (high if side < 0 else low)[1] == pytest.approx(y + side * GOAL_HALF_WIDTH)
+            assert high[2] == pytest.approx(NET_BACK_HEIGHT)
+
+
+def test_crossings_keep_existing_collision_and_emissive_signal_states(tmp_path):
+    pytest.importorskip('pxr')
+    import numpy as np
+    from PIL import Image
+    from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
+    from green_city.assets.green_city_77_ import DRAIN_GRATES, DRAIN_LENGTH, write_district
+    from green_city.green_city_77_routes import CROSSINGS
+
+    stage = Usd.Stage.Open(str(write_district(tmp_path/'green_city_77_.usda')))
+    paint = UsdGeom.Mesh.Get(stage, '/Asset/Markings/CrosswalkPaint')
+    assert len(paint.GetFaceVertexCountsAttr().Get()) == 11 * len(CROSSINGS)
+    assert not paint.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+    surface = UsdShade.MaterialBindingAPI(paint).ComputeBoundMaterial()[0].ComputeSurfaceSource()[0]
+    source, channel, _ = surface.GetInput('opacity').GetConnectedSource()
+    assert channel == 'a' and surface.GetInput('opacityThreshold').Get() == .5
+    image_path = UsdShade.Shader(source.GetPrim()).GetInput('file').Get().resolvedPath
+    with Image.open(image_path) as image:
+        paint_opacity = np.asarray(image.getchannel('A'))
+    assert .75 < (paint_opacity == 255).mean() < .97
+    assert not paint_opacity[:, 0].any() and not paint_opacity[:, -1].any()
+    curb = stage.GetPrimAtPath('/Asset/Markings/CurbStones')
+    for material in curb.GetChildren():
+        stones = np.asarray(UsdGeom.Mesh(material).GetPointsAttr().Get()).reshape(-1, 8, 3)
+        sides = stones[:, :, 1].mean(axis=1)
+        starts, ends = stones[:, :, 0].min(axis=1), stones[:, :, 0].max(axis=1)
+        for x, y in DRAIN_GRATES:
+            covered = (sides * y > 0) & (starts < x + DRAIN_LENGTH / 2) & (ends > x - DRAIN_LENGTH / 2)
+            assert not covered.any()
+    signals = stage.GetPrimAtPath('/Asset/Signals')
+    collision = {str(p.GetPath()) for p in Usd.PrimRange(signals) if p.HasAPI(UsdPhysics.CollisionAPI)}
+    expected = set()
+    for i, (x, _) in enumerate(CROSSINGS):
+        ramp = stage.GetPrimAtPath(f'/Asset/Markings/Tactile_{i}')
+        assert ramp
+        for material in ('tactile_ochre', 'tactile_ochre_pale'):
+            geometry = UsdGeom.Mesh.Get(stage, ramp.GetPath().AppendChild(material))
+            assert max(p[2] for p in geometry.GetPointsAttr().Get()) == pytest.approx(.016)
+            assert tuple(geometry.GetFaceVertexCountsAttr().Get()).count(8) >= 400
+            assert not geometry.GetPrim().HasAPI(UsdPhysics.CollisionAPI)
+        for j, side in enumerate((-1, 1)):
+            prefix = f'/Asset/Signals/Cross_{i}_{j}'
+            expected.add(prefix + '/PoleCollision')
+            pole = UsdGeom.Cylinder.Get(stage, prefix + '/PoleCollision')
+            assert pole.GetRadiusAttr().Get() == pytest.approx(.095)
+            assert pole.GetHeightAttr().Get() == pytest.approx(2.5)
+            assert tuple(pole.GetOrderedXformOps()[0].Get()) == pytest.approx((x + 3.27 * side, 3.34 * side, 1.25))
+            for state, material, visible in (('Red', 'stop_light', UsdGeom.Tokens.inherited),
+                                             ('Green', 'walk_light', UsdGeom.Tokens.invisible)):
+                for face in range(2):
+                    lens = UsdGeom.Mesh.Get(stage, f'{prefix}/{state}/Lens_{face}')
+                    counts = lens.GetFaceVertexCountsAttr().Get()
+                    assert len(counts) > 35 and set(counts) == {8}
+                    assert UsdGeom.Imageable(lens).ComputeVisibility() == visible
+                    bound, _ = UsdShade.MaterialBindingAPI(lens).ComputeBoundMaterial()
+                    assert bound.GetPath().name == material
+                    assert max(bound.ComputeSurfaceSource()[0].GetInput('emissiveColor').Get()) > 1.
+    assert collision == expected
 
 
 def test_football_cover_fits_the_sphere_and_composes_with_its_material():

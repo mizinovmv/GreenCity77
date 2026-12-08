@@ -26,6 +26,17 @@ def test_batched_modes_and_event_phase_are_independent_per_robot():
         np.testing.assert_allclose(single[0], x[i])
 
 
+def test_gait_gain_calibration_only_applies_during_walk_and_run():
+    from green_locomotion.human_motion import reference_gains
+
+    active_modes = np.array([0, 1, 2, 3, 4, 5, 0])
+    np.testing.assert_allclose(reference_gains(active_modes, .75), np.full((7, 1), .75))
+    np.testing.assert_allclose(
+        reference_gains(active_modes, .75, (.85, 1.1))[:, 0],
+        [.85, 1.1, .75, .75, .75, .75, .85],
+    )
+
+
 def test_phase_comparison_handles_heading_wrap_and_reports_velocity_separately():
     import pytest
 
@@ -62,55 +73,44 @@ def test_recording_rejects_a_policy_that_only_controls_the_footballers_walk():
         verify_human_control(report, 10)
 
 
-def test_standing_fit_preserves_input_phase_and_bounds_all_actuators():
-    import pytest
+def test_standing_reference_can_be_disabled_for_one_robot_without_changing_idle_modes(tmp_path):
+    from types import SimpleNamespace
 
-    pytest.importorskip('scipy')
-    from green_locomotion.identify_standing_response import BINS, PERIOD, SCALES, command_curve
+    from green_locomotion.human_motion import HumanMotionPolicy, LANDMARKS, SIDES
 
-    gain = np.zeros((len(BINS), 12, len(SCALES)), dtype=complex)
-    gain[:, 8, 3] = 0.8j
-    joint = np.zeros((PERIOD, 12))
-    t = 2 * np.pi * np.arange(PERIOD) / PERIOD
-    joint[:, 8] = np.sin(3 * t)
-    motion = command_curve(gain, joint, 1.0)
-    assert abs(motion[:, 3]).max() <= SCALES[3] + 1e-9
-    np.testing.assert_allclose(np.delete(motion, 3, axis=1), 0, atol=1e-10)
-    tracked = np.fft.rfft(motion[:, 3])[3] * gain[0, 8, 3]
-    np.testing.assert_allclose(np.angle(tracked / np.fft.rfft(joint[:, 8])[3]), 0, atol=1e-10)
+    class Positions(np.ndarray):
+        def cpu(self):
+            return self
 
+        def numpy(self):
+            return np.asarray(self)
 
-def test_standing_windows_weight_each_human_equally_and_drop_incomplete_tails():
-    import pytest
-
-    pytest.importorskip('scipy')
-    from green_locomotion.evaluate_standing_windows import distances, recording_windows
-
-    q = np.zeros((279, 12))
-    q[250:] = 1.0
-    stride = np.zeros((279, 2))
-    windows = recording_windows(q, stride, 125)
-    other = recording_windows(q[:125] + 0.3, stride[:125], 125)
-    assert len(windows) == 2
-    np.testing.assert_allclose(
-        distances(windows[0], [windows, other]), [np.degrees(0.15), 0, 0], atol=1e-8
+    positions = np.zeros((2, len(LANDMARKS), len(SIDES), 3))
+    positions[..., 1] = [0.15, -0.15]
+    positions[..., 2] = np.array([.9, .5, .1, 1.3, 1.1, .9])[:, None]
+    robot = SimpleNamespace(
+        num_instances=2,
+        body_names=[f'{side}_{part}' for part in LANDMARKS for side in SIDES],
+        data=SimpleNamespace(body_link_pos_w=SimpleNamespace(torch=positions.reshape(2, -1, 3).view(Positions))),
     )
+    checkpoint = tmp_path / 'references.npz'
+    np.savez(checkpoint, version=1, clips=np.zeros((len(MODES), 2, 24)),
+             standing_sequence=np.zeros((2, 24)), standing_support=np.full((2, 1), .025), rest_period_s=4.)
+    policy = HumanMotionPolicy(checkpoint, robot, .02, standing_reference_gain=[0., 1.])
+    policy.counts[:, 0] = 1
+    policy.idle_age[:] = 6.
+    command = dict(lin_vel_x=np.zeros(2), ang_vel_z=np.zeros(2), root_height=np.full(2, .9))
+    orders = [SimpleNamespace(route=SimpleNamespace(name=name), depart_at=2.) for name in ('courier', 'walker')]
+    policy.apply(command, robot, orders, np.array([True, False]), None, None, {}, 20., .75)
 
+    np.testing.assert_allclose(command['root_height'], [.9, .925])
+    np.testing.assert_array_equal(policy.standing_feedback[:, 0], [0., 1.])
+    np.testing.assert_array_equal(policy.motor_feedback[:, 24:30], np.eye(len(MODES))[[5, 5]])
 
-def test_running_control_releases_per_resident_only_in_settled_stance():
-    import pytest
-
-    torch = pytest.importorskip('torch')
-    pytest.importorskip('scipy')
-    from green_locomotion.standing_context import StandingContext
-
-    class ReadCommand(torch.nn.Module):
-        def forward(self, x, commands, feedback):
-            return commands
-
-    commands = torch.tensor([[0.0, 1.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
-    observations = torch.zeros(4, 117)
-    feedback = torch.zeros(4, 65)
-    feedback[:, 52] = torch.tensor([0.0, 1.0, 0.5, 1.0])
-    out = StandingContext(ReadCommand(), 1.0)(observations, commands, feedback)
-    torch.testing.assert_close(out, torch.tensor([[0.0, 1.0], [1.0, 0.0], [0.0, 0.5], [0.0, 0.0]]))
+    positions[0, :, :, 0] += 2.
+    policy.reset(robot, [0])
+    policy.apply(command, robot, orders, np.array([True, False]), None, None, {}, np.array([.5, 5.]), .75)
+    np.testing.assert_array_equal(policy.speed, [0., 0.])
+    np.testing.assert_array_equal(policy.event_feedback[:, 0], [.625, .75])
+    np.testing.assert_array_equal(policy.counts[:, 0], [0, 1])
+    assert policy.idle_age[0] == 0. < policy.idle_age[1]

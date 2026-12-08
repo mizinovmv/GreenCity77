@@ -1,9 +1,9 @@
 """Original green_city_77_ street geometry in the Sirocco coastal coordinate system."""
 from math import cos, sin
-from random import Random
 
 from pxr import Sdf, UsdGeom, UsdShade
 
+from .crossing_details import DRAIN_LENGTH, ROAD_IVORY, crosswalk_paint, curb_and_ramps, signal
 from .green_city_77_cars import street_traffic
 from .green_city_77_court import football_court
 from .green_city_77_details import Details
@@ -11,12 +11,17 @@ from .green_city_77_dressing import waterfront_dressing
 from .green_city_77_frontage import lettered_panel, markets, slab
 from .finishes import connect_texture, make_maps
 from .geometry import Asset, PALETTE
+from .harbor_service import harbor_service
 from ..green_city_77_routes import CROSSINGS, X_MAX, X_MIN, Y_MAX, Y_MIN, ROAD_HALF_WIDTH, district_routes
 from ..lighting import write_green_city_77_skies
 
 
+BOULEVARD_START = -54.75
+DRAIN_GRATES = ((-52.3, 2.57), (-43.2, -2.58), (-31.7, 2.57), (-19.6, -2.58), (-5.25, 2.57))
+
+
 def paving(asset, name, low, high, material, repeat_m, photo=None):
-    left = -54.75 if name == 'Boulevard' else X_MIN
+    left = BOULEVARD_START if name == 'Boulevard' else X_MIN
     points = [(left,low,0), (X_MAX,low,0), (X_MAX,high,0), (left,high,0)]
     key = 'pave_' + material
     PALETTE[key] = PALETTE[material]
@@ -39,7 +44,6 @@ def paving(asset, name, low, high, material, repeat_m, photo=None):
 
 
 def marks(asset):
-    rng = Random(94)
     detail = Details()
     box = detail.box
     reserved = [x for x,_ in CROSSINGS]
@@ -54,19 +58,6 @@ def marks(asset):
             box((x,(low+high)/2,.001),(.019,high-low,.001),'joint')
     for y in (-11.43,-9.57,-7.71,-5.85,-3.99,4.01,5.87,7.73,9.59,11.45):
         box(((X_MIN+X_MAX)/2,y,.001),(X_MAX-X_MIN,.018,.001),'joint')
-    for x, _ in CROSSINGS:
-        for j in range(11):
-            px = x+(j-5)*.45
-            points = [(px+u,y,.003) for u,y in ((-.127,-2.36),(.127,-2.36),(.119,2.36),(-.136,2.36))]
-            detail.mesh(points, [(0,1,2,3)], 'road_ivory')
-            for _ in range(6):
-                y = rng.uniform(-2.1,2.1)
-                box((px+rng.uniform(-.102,.08),y,.005),
-                    (rng.uniform(.015,.043),rng.uniform(.023,.10),.002),'road_worn')
-        for side in (-1,1):
-            box((x,2.80*side,.003),(4.79,.38,.004),'road_ochre')
-            for k in range(27):
-                box((x+(k-13)*.17,2.80*side,.006),(.016,.37,.001),'joint')
     for route in district_routes():
         if route.duty not in ('quay_patrol', 'market_checkin'):
             continue
@@ -75,8 +66,8 @@ def marks(asset):
             hue = 'jetty_inlay' if route.duty == 'quay_patrol' else 'road_ochre'
             for side in (-1,1):
                 box((x,y+.47*side,.004),(.64,.047,.005),hue)
-    for x, y in ((-52.3,2.57),(-43.2,-2.58),(-31.7,2.57),(-19.6,-2.58),(-5.25,2.57)):
-        box((x,y,.003),(.68,.27,.005),'graphite')
+    for x, y in DRAIN_GRATES:
+        box((x,y,.003),(DRAIN_LENGTH,.27,.005),'graphite')
         for j in range(9):
             box((x+(j-4)*.066,y,.006),(.025,.22,.004),'aged_copper')
     for x, y in ((-51.,.92),(-28.1,-.51),(-6.7,.69)):
@@ -85,21 +76,14 @@ def marks(asset):
         for j in range(5):
             box((x+(j-2)*.075,y,.010),(.021,.25,.003),'graphite')
     detail.write(asset, '/Asset/Markings')
+    crosswalk_paint(asset, reserved)
+    curb_and_ramps(asset, BOULEVARD_START, X_MAX, ROAD_HALF_WIDTH, reserved, DRAIN_GRATES)
 
 
 def signals(asset):
     for i, (x, _) in enumerate(CROSSINGS):
         for j, side in enumerate((-1,1)):
-            path, xx, y = f'/Asset/Signals/Cross_{i}_{j}', x+3.27*side, 3.34*side
-            asset.cylinder(path+'/PoleCollision',(xx,y,1.25),.095,2.5)
-            asset.cylinder(path+'/Pole',(xx,y,1.26),.048,2.52,'graphite')
-            asset.cylinder(path+'/Collar',(xx,y,.12),.102,.24,'brass')
-            asset.box(path+'/Housing',(xx,y,2.26),(.36,.21,.46),'graphite')
-            asset.box(path+'/Visor',(xx,y,2.503),(.39,.35,.054),'graphite')
-            for k, face in enumerate((-1,1)):
-                asset.cylinder(path+f'/Red/Lens_{k}',(xx,y+face*.117,2.34),.085,.023,'stop_light',axis='Y')
-                lens = asset.cylinder(path+f'/Green/Lens_{k}',(xx,y+face*.117,2.19),.085,.023,'walk_light',axis='Y')
-                UsdGeom.Imageable(lens).MakeInvisible()
+            signal(asset, f'/Asset/Signals/Cross_{i}_{j}', x + 3.27 * side, 3.34 * side)
 
 
 def quay(asset):
@@ -195,8 +179,8 @@ def write_district(path, coast=None, *, course=()):
     length, width = X_MAX-X_MIN, Y_MAX-Y_MIN
     asset = Asset(path, (length, width, .24), 'coastal street', 0.)
     PALETTE.update({
-        'road_ochre': ((.66,.40,.097),.78,.0), 'road_ivory': ((.68,.65,.53),.76,.0),
-        'road_worn': ((.24,.23,.20),.88,.0), 'aged_copper': ((.23,.165,.10),.58,.41),
+        'road_ochre': ((.66,.40,.097),.78,.0), 'road_ivory': ROAD_IVORY,
+        'aged_copper': ((.23,.165,.10),.58,.41),
         'joint': ((.18,.17,.15),.82,0.), 'jetty_inlay': ((.11,.40,.42),.56,.12),
         'stop_light': ((.94,.055,.016),.30,0.), 'walk_light': ((.12,.84,.44),.30,0.),
         'brass': ((.35,.20,.065),.34,.67), 'blue_window': ((.061,.14,.21),.14,.29),
@@ -223,4 +207,5 @@ def write_district(path, coast=None, *, course=()):
         course_marks(asset, course)
     if coast:
         write_green_city_77_skies(asset, coast)
+        harbor_service(asset)
     return asset.save()

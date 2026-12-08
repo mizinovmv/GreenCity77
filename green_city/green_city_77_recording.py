@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import re
 
 import numpy as np
 
@@ -47,8 +48,13 @@ class PoseRecorder:
         self.ball_orientations = np.empty((steps, len(self.ball_names), 4), dtype=np.float32)
         self.period = period
         self.standing_control = None
+        self.normal_force = None
 
-    def capture(self, step, robot, balls, standing=None):
+    def capture(self, step, robot, balls, standing=None, normal_force=None):
+        if normal_force is not None:
+            if self.normal_force is None:
+                self.normal_force = np.zeros((*self.body_poses.shape[:2], 2), dtype=np.float32)
+            self.normal_force[step] = normal_force
         if standing is not None:
             if self.standing_control is None:
                 self.standing_control = np.zeros((*self.body_poses.shape[:2], 2), dtype=np.float32)
@@ -61,6 +67,8 @@ class PoseRecorder:
 
     def save(self, path):
         extra = {} if self.standing_control is None else {'standing_control': self.standing_control}
+        if self.normal_force is not None:
+            extra['foot_normal_force_n'] = self.normal_force
         np.savez_compressed(path, **extra, body_poses=self.body_poses, body_names=self.body_names,
                             route_names=self.route_names, ball_positions=self.ball_positions,
                             ball_orientations=self.ball_orientations,
@@ -102,11 +110,12 @@ class RecordedTake:
         if dialogue is not None and not (dialogue['success'] and len(dialogue['turns']) == 2
                                          and all(turn['success'] for turn in dialogue['turns'])):
             raise ValueError('The cinematic needs both verified conversation turns')
+        shared_motor = self.report.get('shared_motor_sha256')
         if any(m.get('requested_gait') == 'run' for m in missions):
-            if not (self.report.get('phase_checkpoint_sha256') or self.report.get('shared_motor_sha256')) or any(
+            if not (self.report.get('phase_checkpoint_sha256') or shared_motor) or any(
                     not m.get('running', {}).get('running_verified')
                     for m in missions if m.get('requested_gait') == 'run'):
-                raise ValueError('The fleet result lacks verified running or the phase checkpoint SHA-256')
+                raise ValueError('The fleet result lacks verified running or its trained policy SHA-256')
         waterfront = [m for m in missions if m['duty'] == 'waterfront_run']
         if waterfront:
             from .green_city_77_gait import verified_walk
@@ -143,9 +152,11 @@ class RecordedTake:
         if not np.isclose(self.period, self.report['control_dt_s']) or self.period <= 0:
             raise ValueError('Recording interval does not match the physics control interval')
         frames = round(self.report['sim_seconds'] / self.period)
-        if self.report.get('shared_motor_sha256'):
-            if (self.report['shared_motor_sha256'] != self.report['checkpoint_sha256']
-                    or self.report.get('shared_motor_steps_per_robot') != frames):
+        if shared_motor is not None:
+            steps = self.report.get('shared_motor_steps_per_robot')
+            if (not isinstance(shared_motor, str) or re.fullmatch(r'[0-9a-f]{64}', shared_motor) is None
+                    or shared_motor != self.report['checkpoint_sha256']
+                    or type(steps) is not int or steps != frames):
                 raise ValueError('Shared motor evidence does not cover the whole take')
         if self.report.get('human_motion_sha256'):
             verify_human_control(self.report, frames)

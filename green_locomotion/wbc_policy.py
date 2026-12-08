@@ -25,6 +25,16 @@ class NativeGreenWBC:
         self.limits = robot.data.joint_pos_limits.torch.cpu().numpy()[:, indices].copy()
         self.last_targets = self.defaults.copy()
         self.limit_clips = np.zeros(env.num_envs, np.int64)
+        self.target_blend = None
+
+    def set_target_response(self, seconds):
+        """Set a causal response for each physical drive. Zero uses the immediate target."""
+        times = np.asarray(seconds, dtype=np.float32)
+        if times.shape != self.last_targets.shape or not np.isfinite(times).all() or np.any(times < 0.):
+            raise ValueError('Expected one nonnegative response time per Green drive')
+        smooth = times > 0.
+        self.target_blend = np.ones_like(times)
+        self.target_blend[smooth] = -np.expm1(-self.controller.period / times[smooth])
 
     def command(self, references, env_ids=None):
         """WBC body refs use source commander convention; wrists/fingers physical radians."""
@@ -47,18 +57,32 @@ class NativeGreenWBC:
         self.last_targets[ids] = self.defaults[ids]
         self.limit_clips[ids] = 0
 
-    def measurements(self, env):
+    def action(self, env, *, rest_blend=None):
+        """Compute physical targets with an optional bounded blend toward a resting arm."""
+        return self.finish_targets(env, self.prepare_targets(env), rest_blend=rest_blend)
+
+    def prepare_targets(self, env):
         robot = env.scene['robot']
-        return {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
+        inputs = {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
                   'dof_vel': robot.data.joint_vel.torch.cpu().numpy()[:, self.joint_ids],
                   'projected_gravity': robot.data.projected_gravity_b.torch.cpu().numpy(),
                   'base_ang_vel': robot.data.root_ang_vel_b.torch.cpu().numpy()}
-
-    def action(self, env):
-        import torch
         targets = self.direct.copy()
-        targets[:, self.action_ids] = self.controller.step(self.measurements(env))
+        targets[:, self.action_ids] = self.controller.step(inputs)
+        return targets
+
+    def finish_targets(self, env, targets, *, rest_blend=None):
+        import torch
+
         clipped = np.clip(targets, self.limits[:, :, 0], self.limits[:, :, 1])
         self.limit_clips += np.any(clipped != targets, axis=1)
+        if self.target_blend is not None:
+            # Preserve the trained actor's action history and shape the physical drive request.
+            approached = self.last_targets + self.target_blend * (clipped - self.last_targets)
+            clipped = np.where(self.target_blend < 1., approached, clipped)
+        if rest_blend is not None:
+            resident, joints, amount = rest_blend
+            request = clipped[resident, joints]
+            clipped[resident, joints] = request + amount * (self.defaults[resident, joints] - request)
         self.last_targets[:] = clipped
         return torch.as_tensor(clipped, device=env.device)

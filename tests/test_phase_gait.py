@@ -97,3 +97,53 @@ def test_spring_run_syncs_only_the_runner_with_an_observed_touchdown():
     observed.reset([0])
     assert not observed.previous_contact[0].any()
     assert observed.previous_contact[1, 0]
+
+
+def test_touchdown_response_preserves_forward_phase_and_resets_only_selected_runner():
+    names = [f'{side}_{joint}' for side in ('left', 'right') for joint in HIP_KNEE]
+    controller = SimpleNamespace(num_envs=3, command_names=names, commands=np.zeros((3, len(names))))
+    gait = PhaseGait(controller, .02, spring_run=True, touchdown_response_s=.065)
+    clock = PhaseGait(controller, .02, spring_run=True)
+    speed = np.array([2.42, 2.42, .78])
+    running = np.array([True, True, False])
+    contact = np.array([[.016, 0.], [.016, 0.], [.016, 0.]])
+    for path in (gait, clock):
+        path.phase[:] = .19
+        path.blend[:] = 1.
+    for tick in range(4):
+        previous = gait.phase.copy()
+        gait.advance(speed, running, contact_time=contact + tick * .02 * (contact > 0.))
+        clock.advance(speed, running)
+        assert (.01 < gait.phase[:2] - previous[:2]).all()
+        assert np.array_equal(gait.phase[2:], clock.phase[2:])
+        lag = clock.phase[0] - gait.phase[0]
+        if tick == 0:
+            first_lag = lag
+            assert .0 < first_lag < .031
+    assert first_lag < lag < .066
+    gait.reset([0])
+    assert gait.phase[0] == 0.
+    assert gait.pending_phase[0] == 0.
+    assert gait.pending_phase[1] < 0.
+
+
+def test_walking_dorsiflexion_changes_only_the_selected_swing_foot():
+    names = [f'{side}_{joint}' for side in ('left', 'right') for joint in
+             (*HIP_KNEE, 'ankle_u_crank_joint', 'ankle_b_crank_joint')]
+    names.append('root_height')
+    controller = SimpleNamespace(num_envs=2, command_names=names, commands=np.zeros((2, len(names))))
+    gait = PhaseGait(controller, .02, propulsion=True, walk_dorsiflexion_rad=[.16, 0.])
+    gait.phase[:] = .63
+    gait.blend[:] = 1.
+    lowest_target = 0.
+    for _ in range(50):
+        refs, stance, _, _ = gait.advance(np.full(2, .78), np.zeros(2, dtype=bool))
+        for side, label in enumerate(('left', 'right')):
+            first = refs[f'{label}_ankle_u_crank_joint']
+            second = refs[f'{label}_ankle_b_crank_joint']
+            np.testing.assert_array_equal(first, second)
+            assert first[1] == 0.
+            if stance[0, side]:
+                assert first[0] == 0.
+            lowest_target = min(lowest_target, first[0])
+    assert -.154 < lowest_target < -.14

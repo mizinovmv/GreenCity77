@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from time import perf_counter
+import traceback
 
 import numpy as np
 
@@ -14,6 +16,7 @@ from .green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from .green_city_77_recording import RecordedTake, file_sha256
 from .green_city_77_sport import add_ball_cover
 from .green_head_finish import apply_green_head_finish
+from .showcase import dress_green_shells, light_showcase, plan_showcase
 
 
 CAMERA = '/World/CinematicCamera'
@@ -121,6 +124,7 @@ def open_replay(path, take):
 
 def configure_rtx(settings, dlss):
     for name, value in {
+        '/app/viewport/grid/enabled': False,
         '/rtx/post/aa/op': 3,
         '/rtx/post/dlss/execMode': DLSS[dlss],
         '/rtx-transient/dlssg/enabled': False,
@@ -138,27 +142,122 @@ def configure_rtx(settings, dlss):
         settings.set(name, value)
 
 
-def set_shot(stage, camera, shot, take):
-    from pxr import UsdGeom
-
+def set_shot(stage, camera, shot, take, *, showcase=False):
     from .green_city_77_camera import stage_lights
 
-    stage_lights(stage, Path(take.report['coast']), shot.light)
+    if showcase:
+        light_showcase(stage, take, shot.light)
+    else:
+        stage_lights(stage, Path(take.report['coast']), shot.light)
+    set_shot_optics(camera, shot)
+
+
+def set_shot_optics(camera, shot):
+    from pxr import UsdGeom
+
     # USD sensor dimensions and focal lengths use tenths of a scene unit.
-    mm_to_camera_units = .01 / UsdGeom.GetStageMetersPerUnit(stage)
+    mm_to_camera_units = .01 / UsdGeom.GetStageMetersPerUnit(camera.GetPrim().GetStage())
     camera.GetFocalLengthAttr().Set(shot.lens_mm * mm_to_camera_units)
     camera.GetFStopAttr().Set(shot.f_stop)
 
 
-def set_camera_frame(camera, transform, shot, index, take):
-    from pxr import Gf
+def define_camera(stage, path):
+    from pxr import UsdGeom
+
+    camera = UsdGeom.Camera.Define(stage, path)
+    sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)
+    camera.CreateHorizontalApertureAttr(sensor_width)
+    camera.CreateVerticalApertureAttr(sensor_width * RESOLUTION[1] / RESOLUTION[0])
+    camera.CreateClippingRangeAttr((.045, 5000.))
+    return camera, camera.AddTransformOp().GetAttr()
+
+
+def set_camera_frame(camera, transform, shot, index, take, time_code=None):
+    from pxr import Gf, Usd
 
     eye, target = (Gf.Vec3d(*vector.tolist()) for vector in shot.framing(index / FPS, take))
-    # Apply the camera pose directly. Kit advances the replay clock for the
-    # recorded physics, while the camera stays at this frame's explicit pose.
     matrix = Gf.Matrix4d().SetLookAt(eye, target, Gf.Vec3d.ZAxis()).GetInverse()
-    if not transform.Set(matrix) or not camera.GetFocusDistanceAttr().Set((target - eye).GetLength()):
+    time = Usd.TimeCode.Default() if time_code is None else Usd.TimeCode(time_code)
+    if not transform.Set(matrix, time) or not camera.GetFocusDistanceAttr().Set((target - eye).GetLength(), time):
         raise RuntimeError(f'Could not position the camera for {shot.name} frame {index}')
+
+
+def set_package_presentation(layer, overview_path, take):
+    from pxr import Gf, Usd, UsdGeom, UsdRender
+
+    stage = Usd.Stage.Open(layer)
+    start = Usd.TimeCode(stage.GetStartTimeCode())
+    # Default-time clients show the same world as a viewer at timeline start.
+    # Author these values in the flattened layer alongside the recorded samples.
+    for prim in stage.Traverse():
+        for attr in prim.GetAuthoredAttributes():
+            if attr.GetNumTimeSamples() and (value := attr.Get(start)) is not None:
+                attr.Set(value)
+
+    stage.RemovePrim(CAMERA)
+    # Existing replay lights would override opinions inside the packaged variants.
+    for name in ('Sun', 'Sky', 'ShowcaseLights', 'green_city_77_lights', 'green_city_77_Practical'):
+        stage.RemovePrim('/World/' + name)
+    lighting = stage.GetDefaultPrim().GetVariantSets().AddVariantSet('lighting')
+    for preset in ('Sunset', 'Twilight'):
+        lighting.AddVariant(preset)
+        lighting.SetVariantSelection(preset)
+        with lighting.GetVariantEditContext():
+            light_showcase(stage, take, preset.lower())
+    lighting.SetVariantSelection('Sunset')
+
+    overview = UsdGeom.Camera.Get(stage, overview_path)
+    settings = UsdRender.Settings.Define(stage, '/Render/Showcase')
+    settings.CreateCameraRel().SetTargets([overview_path])
+    settings.CreateResolutionAttr(Gf.Vec2i(*RESOLUTION))
+    stage.SetMetadata('renderSettingsPrimPath', settings.GetPath().pathString)
+
+    # Kit may open on its built-in perspective camera. Aim that editable view
+    # at the same scene as the authored overview camera.
+    perspective = UsdGeom.Camera.Get(stage, '/OmniverseKit_Persp')
+    if perspective:
+        vectors = UsdGeom.XformCommonAPI(overview).GetXformVectorsByAccumulation(Usd.TimeCode.Default())
+        UsdGeom.XformCommonAPI(perspective).SetXformVectors(*vectors, Usd.TimeCode.Default())
+        for name in ('clippingRange', 'focalLength', 'horizontalAperture', 'verticalAperture',
+                     'focusDistance', 'fStop'):
+            value = overview.GetPrim().GetAttribute(name).Get()
+            perspective.GetPrim().GetAttribute(name).Set(value)
+        pivot = perspective.GetPrim().GetAttribute('omni:kit:centerOfInterest')
+        if pivot:
+            pivot.Set(Gf.Vec3d(0., 0., -overview.GetFocusDistanceAttr().Get()))
+
+
+def package_showcase_scene(stage, take, shots, output):
+    """Package the dressed stage with shot cameras at the original simulation times."""
+    from pxr import Sdf, UsdGeom, UsdUtils
+
+    group = UsdGeom.Scope.Define(stage, '/World/ShowcaseCameras')
+    rate = stage.GetTimeCodesPerSecond()
+    for shot in shots:
+        path = group.GetPath().AppendChild(shot.name.replace('-', '_'))
+        camera, transform = define_camera(stage, path)
+        camera.GetPrim().SetDisplayName(shot.name.replace('-', ' ').title())
+        camera.GetPrim().SetCustomDataByKey('sourceStartSeconds', shot.start_s)
+        camera.GetPrim().SetCustomDataByKey('sourceEndSeconds', shot.time(shot.frames - 1))
+        camera.GetPrim().SetCustomDataByKey('lightingPreset', shot.light.title())
+        set_shot_optics(camera, shot)
+        for index in range(shot.frames):
+            set_camera_frame(camera, transform, shot, index, take, shot.time(index) * rate)
+
+    layer = stage.Flatten(addSourceFileComment=False)
+    layer.defaultPrim = 'World'
+    set_package_presentation(layer, group.GetPath().AppendChild('port_arrival'), take)
+    with TemporaryDirectory(prefix='.greencity77-', dir=output.parent) as temp:
+        root = Path(temp) / 'GreenCity77.usdc'
+        package = Path(temp) / output.name
+        if not layer.Export(str(root)):
+            raise RuntimeError('Could not export the showcase scene layer')
+        _, _, missing = UsdUtils.ComputeAllDependencies(Sdf.AssetPath(str(root)))
+        if missing:
+            raise ValueError('Showcase scene has unresolved assets: ' + ', '.join(missing))
+        if not UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(root)), str(package)):
+            raise RuntimeError('Could not package the showcase scene')
+        package.rename(output)
 
 
 def sync_timeline_rate(timeline, stage):
@@ -171,9 +270,14 @@ def sync_timeline_rate(timeline, stage):
 
 
 def read_frame(rep, timeline, rgb, t):
+    time_changed = timeline.get_current_time() != t
     timeline.set_current_time(t)
     timeline.commit()
-    rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
+    # RTX may still return the previous pose, camera and visibility on the first
+    # render after a seek. Capture again at the same time to let Kit apply the change.
+    render_passes = 2 if time_changed else 1
+    for _ in range(render_passes):
+        rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
     if abs(timeline.get_current_time() - t) > 1e-6:
         raise RuntimeError(f'Kit moved the replay clock away from the requested {t:.6f}s')
     frame = rgb.get_data()
@@ -271,8 +375,6 @@ def render(app, args, take, replay, shots):
     import omni.usd
     from omni.kit.viewport.utility import get_active_viewport
     from PIL import Image
-    from pxr import UsdGeom
-
     viewport = get_active_viewport()
     if viewport:
         viewport.updates_enabled = False
@@ -288,14 +390,15 @@ def render(app, args, take, replay, shots):
         # A cached replay of a position-only take still has the original sphere prims.
         for name in take.ball_names:
             add_ball_cover(stage.DefinePrim('/World/Balls/' + name, 'Xform'))
-    apply_green_head_finish(stage, (f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])))
+    robot_paths = [f'/World/Fleet/Green_{i}' for i in range(take.report['robots'])]
+    apply_green_head_finish(stage, robot_paths)
+    if args.showcase:
+        dress_green_shells(stage, robot_paths)
     stage.SetFramesPerSecond(1. / take.period)
-    camera = UsdGeom.Camera.Define(stage, CAMERA)
-    sensor_width = .36 / UsdGeom.GetStageMetersPerUnit(stage)
-    camera.CreateHorizontalApertureAttr(sensor_width)
-    camera.CreateVerticalApertureAttr(sensor_width * RESOLUTION[1] / RESOLUTION[0])
-    camera.CreateClippingRangeAttr((.045, 5000.))
-    transform = camera.AddTransformOp().GetAttr()
+    scene_package = args.output / 'GreenCity77.usdz'
+    if args.package_scene:
+        package_showcase_scene(stage, take, shots, scene_package)
+    camera, transform = define_camera(stage, CAMERA)
     product = rep.create.render_product(CAMERA, RESOLUTION, name='green_city_77_cinematic')
     rgb = rep.AnnotatorRegistry.get_annotator('rgb', device='cpu')
     rep.orchestrator.set_capture_on_play(False)
@@ -315,7 +418,7 @@ def render(app, args, take, replay, shots):
     try:
         with stream as writer:
             for shot in shots:
-                set_shot(stage, camera, shot, take)
+                set_shot(stage, camera, shot, take, showcase=args.showcase)
 
                 def aim_camera(index):
                     set_camera_frame(camera, transform, shot, index, take)
@@ -373,9 +476,14 @@ def render(app, args, take, replay, shots):
                     fleet_result_sha256=take.report_sha256, observations_sha256=take.observations_sha256,
                     replay=str(replay), replay_sha256=file_sha256(replay), resolution=RESOLUTION, fps=FPS,
                     dlss=args.dlss, gpu=args.gpu, shots=rows)
-    for key in ('phase_checkpoint_sha256', 'run_checkpoint_sha256', 'human_motion_sha256', 'shared_motor_sha256'):
+    for key in ('shared_motor_sha256', 'phase_checkpoint_sha256', 'run_checkpoint_sha256',
+                'human_motion_sha256', 'human_motion_gain', 'human_gait_gains'):
         if take.report.get(key):
             evidence[key] = take.report[key]
+    if args.showcase:
+        evidence['cut'] = 'greencity77-showcase'
+    if args.package_scene:
+        evidence['scene_sha256'] = file_sha256(scene_package)
     if not args.preview:
         probe = probe_video(output, frames)
         (args.output / 'ffprobe.json').write_text(json.dumps(probe, indent=2) + '\n')
@@ -396,20 +504,25 @@ def main():
     parser.add_argument('--harbor-reveal', action='store_true', help='Include the low sunset dolly over the boats')
     parser.add_argument('--traffic-closeups', action='store_true', help='Include low dolly shots of the parked cars')
     parser.add_argument('--third-person', action='store_true', help='Follow behind Green at the crossing, football court or group run')
+    parser.add_argument('--showcase', action='store_true', help='Render the Port Lazurny showcase cut')
+    parser.add_argument('--package-scene', action='store_true', help='Also write the complete showcase OpenUSD stage')
     parser.add_argument('--gpu', type=int, default=1)
     parser.add_argument('--dlss', choices=DLSS, default='performance')
     parser.add_argument('--encoder-threads', type=int, default=3)
     args = parser.parse_args()
     if args.gpu < 0:
         parser.error('--gpu must be a non-negative physical GPU index')
+    if args.package_scene and (not args.showcase or args.shot):
+        parser.error('--package-scene requires the full --showcase shot list')
     args.output = args.output.resolve()
     take = RecordedTake(args.run.resolve())
     selected = args.shot or ()
     traffic = args.traffic_closeups or bool({'10-traffic-sedan', '11-traffic-suv'}.intersection(selected))
-    shots = plan_shots(take, head_closeup=args.head_closeup or '08-head' in selected,
-                       harbor_reveal=args.harbor_reveal or '20-harbor-reveal' in selected,
-                       traffic_closeups=traffic,
-                       third_person=args.third_person or any(shot.endswith('-follow') for shot in selected))
+    shots = (plan_showcase(take) if args.showcase else
+             plan_shots(take, head_closeup=args.head_closeup or '08-head' in selected,
+                        harbor_reveal=args.harbor_reveal or '20-harbor-reveal' in selected,
+                        traffic_closeups=traffic,
+                        third_person=args.third_person or any(shot.endswith('-follow') for shot in selected)))
     if args.shot:
         if set(args.shot) - {shot.name for shot in shots}:
             parser.error('--shot must be a shot name from the green_city_77_ cut')
@@ -433,7 +546,11 @@ def main():
         # Kit must load its OpenUSD libraries before any pxr imports.
         open_replay(replay, take)
         render(app, args, take, replay, shots)
-    finally:
+    except BaseException:
+        traceback.print_exc()
+        app.close(exit_code=1)
+        raise
+    else:
         app.close()
 
 

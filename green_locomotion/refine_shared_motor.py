@@ -84,14 +84,14 @@ def recording(take, clips, urdf):
             clock[mask] = (t[mask] - start) / duration
             flip[mask] = mirror
 
-        if row.get('ball', {}).get('first_contact_s'):
+        if row.get('ball', {}).get('first_contact_s') is not None:
             event(
                 2,
                 row['ball']['first_contact_s'] - 0.6,
                 1.15,
                 row['ball'].get('striking_foot') == 'right',
             )
-        for turn, b in enumerate(report['conversation']['turns']):
+        for turn, b in enumerate((report.get('conversation') or {}).get('turns', ())):
             if b['route'] == row['route']:
                 event(4, b['start_s'], b['duration_s'], turn == 1)
         s = row.get('harbor_signal', {})

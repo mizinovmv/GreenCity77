@@ -52,3 +52,75 @@ def test_launch_frame_distinguishes_occlusion_from_a_visible_launch():
     assert launch_frame(points, valid, 120.0, 0.37) == (46, 'movement_before_occlusion')
     with pytest.raises(ValueError):
         launch_frame(points * 0, valid, 120.0, 0.37)
+
+
+def test_dialogue_free_take_records_exact_standing_tail_and_reports_incomplete_kick(tmp_path, monkeypatch):
+    import json
+
+    from green_locomotion import evaluate_human_motion as scoring
+
+    rows = [dict(route='football_1', success=True, ball=dict(first_contact_s=.2, striking_foot='right'))]
+    report = dict(successful=1, missions=rows, conversation=None)
+    (tmp_path / 'fleet-result.json').write_text(json.dumps(report))
+    np.savez(tmp_path / 'physics-observations.npz', body_poses=np.zeros((1700, 1, 1, 7)),
+             body_names=['pelvis_link'], route_names=['football_1'], frame_period_s=.02, first_sample_s=.02)
+    reference = scoring.signature(np.zeros((125, 12)), np.zeros((125, 2)), 'rest')
+    monkeypatch.setattr(scoring, 'reference_signatures', lambda refs, split: {'rest': [reference], 'kick': [reference]})
+    monkeypatch.setattr(scoring, 'joint_ids', lambda names: [0])
+    monkeypatch.setattr(scoring, 'anatomy', lambda p: (np.zeros((len(p), 12)), np.zeros((len(p), 2)), None))
+
+    actual = scoring.evaluate(tmp_path, tmp_path)
+
+    assert [(row['mode'], row['samples']) for row in actual['scores']] == [('rest', 125)]
+    assert actual['missing_windows'] == [('football_1', 'kick')]
+    rows[0]['ball']['first_contact_s'] = 2.
+    (tmp_path / 'fleet-result.json').write_text(json.dumps(report))
+    mirrored = []
+    monkeypatch.setattr(scoring, 'mirror', lambda q, stride: (mirrored.append(len(q)) or q, stride))
+    complete = scoring.evaluate(tmp_path, tmp_path)
+    assert complete['missing_windows'] == []
+    assert [(row['mode'], row.get('striking_foot')) for row in complete['scores']] == [('kick', 'right'), ('rest', None)]
+    assert mirrored == [complete['scores'][0]['samples']]
+
+
+def test_standing_comparison_weights_people_equally_across_window_counts():
+    from green_locomotion.evaluate_standing_windows import distances
+
+    def sample(degrees):
+        shape = (16, 12)
+        return np.full(shape, np.deg2rad(degrees)), np.zeros(shape), np.zeros(12)
+
+    result = distances(sample(0), [[sample(10)], [sample(20)] * 9])
+    assert result[0] == pytest.approx(15.)
+
+
+def test_grouped_teacher_capture_keeps_input_height_and_bounded_actions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from green_city.run_green_city_77_ import attach_fleet_actor
+
+    torch = pytest.importorskip('torch')
+    actors = []
+    for i, target in enumerate((12., -3.)):
+        linear = torch.nn.Linear(116 + 153, 2)
+        with torch.no_grad():
+            linear.weight.zero_()
+            linear.bias.fill_(target)
+        path = tmp_path / f'teacher-{i}.pt'
+        torch.jit.trace(linear, torch.zeros((1, 269))).save(str(path))
+        actors.append((str(i), path, [i]))
+    pos = torch.tensor([[[0., 0., .9]], [[0., 0., 1.2]]])
+    robot = SimpleNamespace(body_names=['pelvis_link'], data=SimpleNamespace(body_link_pos_w=SimpleNamespace(torch=pos)))
+    env = SimpleNamespace(device='cpu', scene={'robot': robot})
+    policy = SimpleNamespace(controller=SimpleNamespace(joint_names=('a', 'b')))
+    obs = np.ones((2, 116), dtype=np.float32)
+    monkeypatch.setenv('GREEN_MOTOR_DEMONSTRATIONS', '1')
+    with torch.inference_mode():
+        attach_fleet_actor(policy, env, actors)
+        output = policy.controller.inference(obs)
+    transition, = policy.demonstrations
+    assert transition.shape == (2, 119)
+    np.testing.assert_array_equal(transition[:, :116], obs)
+    np.testing.assert_allclose(transition[:, 116], [0., .3], atol=1e-6)
+    np.testing.assert_array_equal(transition[:, 117:], output)
+    np.testing.assert_array_equal(output, [[10., 10.], [-3., -3.]])

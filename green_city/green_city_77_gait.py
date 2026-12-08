@@ -22,9 +22,14 @@ class ArmSwing:
         self.offset = np.zeros(count, dtype=np.float32)
         self.velocity = np.zeros(count, dtype=np.float32)
         self.previous_lead = None
+        self.restarting = np.zeros(count, dtype=bool)
         self.dt = dt
         self.velocity_response = 1. - exp(-dt / .045)
         self.response = 1. - exp(-dt / .065)
+
+    def reset(self, ids):
+        self.offset[ids] = self.velocity[ids] = 0.
+        self.restarting[ids] = True
 
     def advance(self, feet_xy, yaw, forward):
         # Both shoulder pitch axes point left. Positive pitch moves the arm back,
@@ -32,8 +37,10 @@ class ArmSwing:
         lead = ankle_lead(feet_xy, yaw)
         if self.previous_lead is not None:
             velocity = (lead - self.previous_lead) / self.dt
+            velocity[self.restarting] = 0.
             self.velocity += self.velocity_response * (velocity - self.velocity)
         self.previous_lead = lead
+        self.restarting.fill(False)
         walk = np.clip((forward - .18) / .27, 0., 1.)
         # Anticipate the stride slightly to compensate for the shoulder drive response.
         target = np.clip(1.15 * lead + .13 * self.velocity, -.23, .23) * walk

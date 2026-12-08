@@ -6,11 +6,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade
 
+from .coastal_motion import drift_ripples
 from .geometry import PALETTE
 from .sign_lettering import draw_centered, fit
 from .dockyard import COATINGS, coating_maps
 
 FINISHES = ('asphalt', 'concrete', 'tile', 'terrazzo', 'coral', 'water', 'wood', 'steel')
+WATER_REPEATS = (80., 55.)
 COAST_SHOP_NAMES = {
     'ORIVA': 'Сопка', 'VELUNI': 'Рейд', 'LUMERA': 'Маячная',
     'NEVARO': 'Миллионный двор', 'ILORA': 'Светланская булочная',
@@ -41,6 +43,18 @@ def fields(seed, size=512):
 
 def save_map(path, array):
     Image.fromarray((np.clip(array,0,1)*255).astype('uint8')).save(path)
+
+
+def water_relief(x, y, cloud):
+    """Superpose short wind waves on the sea mesh's metre-scale swell."""
+    waves = ((2, 5, .021, .4), (3, 8, .012, -.7), (-2, 7, .016, 1.6),
+             (-4, 13, .008, 2.1), (7, 17, .005, .5), (9, 21, .003, -1.9),
+             (-11, 26, .003, 2.4), (16, 29, .0018, 3.1))
+    gust = .67 + .29 * np.sin(2*x - y + .51*np.sin(3*y) + .7*cloud)
+    relief = gust * sum(height * np.sin(u*x + v*y + phase + .85*cloud)
+                        for u, v, height, phase in waves)
+    roughness = .076 + .15*gust**2 + .028*np.clip(.5 + cloud, 0., 1.)
+    return relief, roughness
 
 
 def make_maps(root):
@@ -74,10 +88,14 @@ def make_maps(root):
         if key=='wood':
             tone += .12*np.sin(35*x+cloud+np.sin(y))
         if key=='water':
-            relief = .45*np.sin(13*y+3*x+2*cloud)+.24*np.sin(23*y-8*x+cloud)
-            roughness = .105+.092*np.clip(cloud+.4,0,1)+.016*grain
+            relief, roughness = water_relief(x, y, cloud)
         relief_x = np.roll(relief,1,1)-np.roll(relief,-1,1)
         relief_y = np.roll(relief,1,0)-np.roll(relief,-1,0)
+        if key=='water':
+            # The sea has about 250 metres per unscaled UV unit.
+            relief_x *= relief.shape[1] * WATER_REPEATS[0] / 500.
+            # Image rows increase downwards while the texture coordinate increases upwards.
+            relief_y *= -relief.shape[0] * WATER_REPEATS[1] / 500.
         normal = np.stack([relief_x,relief_y,np.ones_like(grain)],axis=2)
         normal /= np.linalg.norm(normal,axis=2,keepdims=True)
         maps = {'color':(tone[:,:,None]*np.asarray(base))**(1/2.2),
@@ -137,6 +155,21 @@ def connect_texture(stage, shader, reader, key, channel, target, repeats):
     shader.GetInput(target).ConnectToSource(output)
 
 
+def finish_water(stage, material):
+    typ = Sdf.ValueTypeNames
+    shader = UsdShade.Shader(material.GetChild('Surface'))
+    shader.GetInput('metallic').Set(0.)
+    shader.CreateInput('ior', typ.Float).Set(1.333)
+    shader.CreateInput('normal', typ.Normal3f)
+    reader = UsdShade.Shader.Define(stage, material.GetPath().AppendChild('UV'))
+    reader.CreateIdAttr('UsdPrimvarReader_float2')
+    reader.CreateInput('varname', typ.Token).Set('st')
+    uv = reader.CreateOutput('result', typ.Float2)
+    connect_texture(stage, shader, uv, 'water', 'normal', 'normal', WATER_REPEATS)
+    connect_texture(stage, shader, uv, 'water', 'roughness', 'roughness', WATER_REPEATS)
+    drift_ripples(stage, UsdShade.Shader.Get(stage, material.GetPath().AppendChild('Scale')))
+
+
 def finish(root):
     make_maps(root)
     for path in sorted(root.glob('*.usda')):
@@ -153,6 +186,9 @@ def finish(root):
             key = material.GetName()
             if key not in (*FINISHES,*WORDS,*COATINGS):
                 continue
+            if key == 'water':
+                finish_water(stage, material)
+                continue
             shader = UsdShade.Shader(material.GetChild('Surface'))
             reader = UsdShade.Shader.Define(stage,material.GetPath().AppendChild('UV'))
             reader.CreateIdAttr('UsdPrimvarReader_float2')
@@ -166,8 +202,6 @@ def finish(root):
             else:
                 shader.CreateInput('normal',Sdf.ValueTypeNames.Normal3f)
                 for channel,target in [('color','diffuseColor'),('normal','normal'),('roughness','roughness')]:
-                    if key=='water' and channel in ('color','normal'):
-                        continue
                     connect_texture(stage,shader,uv,key,channel,target,repeats)
                 if key=='asphalt' and (root.parent/'surfaces/asphalt.jpg').is_file():
                     color = UsdShade.Shader(material.GetChild('Map_color'))

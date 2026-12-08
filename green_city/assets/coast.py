@@ -8,6 +8,7 @@ import random
 from pxr import Gf, Usd, UsdGeom
 
 from .coastal_materials import coastal_surface
+from .coastal_motion import sway_palms
 from .street_details import street_details
 from .terrace import terrace
 from .trim import frieze
@@ -18,6 +19,7 @@ from .frontage import window, entrance_windows
 from .geometry import Asset, PALETTE
 from .finishes import WORDS, finish
 from .pack import placements
+from .palm_foliage import coloured_mesh, finish_coloured_mesh, palm_leaflet
 
 
 def instance(stage, name, filename, position, angle=0., scale=(1., 1., 1.)):
@@ -130,7 +132,9 @@ def palm(root, variant):
         dx,dy = math.cos(angle),math.sin(angle)
         length = rng.uniform(2.35,3.65)
         tilt = 2.1*(i%5)/4 + rng.uniform(-.3,.3)
-        points, faces = [], []
+        points, faces, colours = [], [], []
+        material = 'young_leaf' if i % 5 == 0 else 'leaf'
+        green = PALETTE[material][0]
         for j in range(23):
             t = j/23
             bend = .4*t*t*math.sin(i)
@@ -138,24 +142,28 @@ def palm(root, variant):
             z = 6.17 + 1.8*math.sin(t*2.7) + (tilt-1.7)*t
             k = len(points)
             points.extend([(x-dy*.025,y+dx*.025,z),(x+dy*.025,y-dx*.025,z)])
+            colours.extend(((.14, .20, .042), (.14, .20, .042)))
             if j:
                 faces.append((last,last+1,k+1,k))
             last = k
             for side in (-1,1):
                 span = (.08+.54*math.sin(math.pi*t)**.68)*rng.uniform(.83,1.13)
-                advance = .14+.37*t+.12*rng.random()
-                mid = (x+dx*advance*.45-dy*side*span*.55,
-                       y+dy*advance*.45+dx*side*span*.55,z+.025-.08*t)
-                tip = (x+dx*advance-dy*side*span,y+dy*advance+dx*side*span,
-                       z-span*(.45+.52*t))
+                sweep = .12 + .32*t + .12*rng.random()
+                width = (.026 + .049*math.sin(math.pi*t)) * rng.uniform(.90, 1.12)
+                tint = rng.uniform(.65, .94)
+                maturity = .23 + .76 * t if i % 5 else .19 + .34 * t
+                blade, surface, tones = palm_leaflet(
+                    (x, y, z - (.008 if side > 0 else 0.)), (dx, dy), side,
+                    span, sweep, width, tuple(tint * channel for channel in green), maturity,
+                )
                 k = len(points)
-                heel=(mid[0]+dx*.146,mid[1]+dy*.146,mid[2]-.023)
-                # A short clipped tip survives subpixel filtering in long shots.
-                points.extend([(x,y,z),mid,heel,tip,
-                               (tip[0]+dx*.043,tip[1]+dy*.043,tip[2]-.012)])
-                faces.extend(((k,k+1,k+2),(k+1,k+3,k+4,k+2)))
-        leaf = asset.mesh(f'/Asset/Frond_{i}',points,faces,'young_leaf' if i%5==0 else 'leaf')
-        UsdGeom.Mesh(leaf).CreateDoubleSidedAttr(True)
+                points.extend(blade)
+                colours.extend(tones)
+                faces.extend(tuple(k + index for index in face) for face in surface)
+        coloured_mesh(asset, f'/Asset/Frond_{i}', points, faces, material, colours, double_sided=True)
+    for material in ('leaf', 'young_leaf'):
+        finish_coloured_mesh(asset, material, .16, .31)
+    sway_palms(asset.stage, variant)
     asset.save()
 
 

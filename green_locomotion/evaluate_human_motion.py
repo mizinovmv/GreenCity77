@@ -72,19 +72,23 @@ def evaluate(root, refs, split="heldout"):
         if len(rows) > 1
     }
     fleet = json.loads((root / 'fleet-result.json').read_text())
-    f = np.load(root / 'physics-observations.npz')
-    ids = joint_ids(list(f['body_names']))
-    dt, first = float(f['frame_period_s']), float(f['first_sample_s'])
-    if not np.isclose(dt, DT):
-        raise ValueError('Expected 50 Hz physical observations')
-    ts = first + dt * np.arange(len(f['body_poses']))
-    poses = gaussian_filter1d(f['body_poses'][:, :, ids, :3], 1.0, axis=0, mode='nearest')
+    with np.load(root / 'physics-observations.npz') as recording:
+        ids = joint_ids(recording['body_names'].tolist())
+        dt, first = float(recording['frame_period_s']), float(recording['first_sample_s'])
+        if not np.isclose(dt, DT):
+            raise ValueError('Expected 50 Hz physical observations')
+        routes = recording['route_names'].tolist()
+        poses = gaussian_filter1d(recording['body_poses'][:, :, ids, :3], 1.0, axis=0, mode='nearest')
+    if not len(poses) or len(routes) != len(fleet['missions']) or len(routes) != poses.shape[1]:
+        raise ValueError('Expected recorded poses for each mission')
+    ts = first + dt * np.arange(len(poses))
+    rest_samples = round(2.5 / DT)
     scores = []
     expected = set()
-    turns = fleet['conversation']['turns']
+    turns = (fleet.get('conversation') or {}).get('turns', ())
     for idx, row in enumerate(fleet['missions']):
         name = row['route']
-        if str(f['route_names'][idx]) != name:
+        if routes[idx] != name:
             raise ValueError('Pose route order mismatch')
         kinds = {'run' if 'running' in row else 'walk', 'rest'}
         if 'ball' in row:
@@ -107,12 +111,15 @@ def evaluate(root, refs, split="heldout"):
         for i, turn in enumerate(turns):
             if turn['route'] == name and turn['start_s'] is not None:
                 windows.append(('speak', turn['start_s'], turn['start_s'] + turn['duration_s'], i == 1))
-        if 'rest' in tables:
-            windows.append(('rest', ts[-1] - 2.5, ts[-1], False))
+        if 'rest' in tables and len(poses) >= rest_samples:
+            windows.append(('rest', ts[-rest_samples], ts[-1] + dt, False))
         for mode, start, end, flip in windows:
-            if mode not in tables:
+            if mode not in tables or start < ts[0] - dt - 1e-8 or end > ts[-1] + dt + 1e-8:
                 continue
-            p = poses[(ts >= start) & (ts < end), idx]
+            if mode == 'rest':
+                p = poses[-rest_samples:, idx]
+            else:
+                p = poses[(ts >= start) & (ts < end), idx]
             if len(p) < 10:
                 continue
             q, stride, _ = anatomy(p)

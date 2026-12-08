@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from green_city.green_city_77_cinematography import FPS, plan_shots
+from green_city.green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from green_city.green_city_77_recording import RecordedTake, file_sha256
 
 
@@ -98,6 +98,109 @@ def test_head_closeup_tracks_the_recorded_neck(take_directory):
     assert .8 < np.linalg.norm(eye - target) < 1.1
 
 
+def test_showcase_cut_covers_measured_actions(take_directory):
+    from green_city.showcase import plan_showcase
+
+    take = RecordedTake(take_directory)
+    missions = take.report['missions']
+    missions[0].update(route='quay_2_0', harbor_signal={'start_s': 17.2, 'duration_s': 4.2})
+    missions.append({'route': 'run_quay', 'duty': 'quay_run', 'start_xy': [-59., 9.],
+                     'checkpoint_xy': [[-36., 9.]], 'running': {'window_s': [6.2, 13.9]}})
+    take.report.update(layout='neighborhood', shared_motor_sha256='a' * 64, robots=6, successful=6,
+                       conversation={'turns': [{'route': 'market_0_1', 'start_s': 9.4, 'duration_s': 2.8},
+                                               {'route': 'market_0_1', 'start_s': 12.2, 'duration_s': 2.8}]})
+    original_xy = take.smoothed_xy
+    take.smoothed_xy = lambda t, actor, **kwargs: original_xy(t, actor % 4, **kwargs)
+    shots = plan_showcase(take)
+    assert [shot.name for shot in shots] == [
+        'green-approach', 'port-arrival', 'crossing-release', 'market-check-in',
+        'court-strike', 'quay-courier', 'ferry-signal', 'port-afterglow',
+    ]
+    assert 34 <= sum(shot.frames for shot in shots) / FPS <= 40
+    assert shots[2].time(shots[2].frames - 1) - missions[3]['depart_at_s'] >= 5.0
+    for shot in shots:
+        assert take.first_s <= shot.time(0) < shot.time(shot.frames - 1) <= take.last_s
+    for shot, events in ((shots[2], (2.8, 3.)), (shots[3], (9.4, 15.)),
+                         (shots[4], (7.97, 8.62)), (shots[6], (17.2, 21.4))):
+        assert all(shot.time(0) <= event <= shot.time(shot.frames - 1) for event in events)
+
+    opening = shots[0]
+    assert opening.actor == 2 and opening.frames == 87
+    half_sensor_height = 18. * RESOLUTION[1] / RESOLUTION[0]
+    for frame in (0, round(opening.still_s * FPS), opening.frames - 1):
+        eye, target = opening.framing(frame / FPS, take)
+        forward = target - eye
+        forward /= np.linalg.norm(forward)
+        right = np.cross(forward, [0., 0., 1.])
+        right /= np.linalg.norm(right)
+        up = np.cross(right, forward)
+        root = take.smoothed_xy(opening.time(frame), opening.actor)
+        offsets = np.array([[*root, 0.], [*root, 1.82]]) - eye
+        depth = offsets @ forward
+        assert np.all(depth > 0.)
+        horizontal = offsets @ right / depth * opening.lens_mm
+        assert np.all((0. < horizontal) & (horizontal < .95 * 18.))
+        assert np.all(np.abs(offsets @ up / depth * opening.lens_mm) < .95 * half_sensor_height)
+
+    missions[opening.actor]['walking'] = {'measured': True, 'window_s': [3., 6.25]}
+    assert plan_showcase(take)[0].start_s == opening.start_s
+    take.report['motion_refinement'] = {'market_swing_dorsiflexion_rad': .16}
+    steady_opening = plan_showcase(take)[0]
+    assert steady_opening.frames == opening.frames
+    assert steady_opening.start_s == 101 / FPS
+    assert steady_opening.time(steady_opening.frames - 1) <= 6.25
+
+
+def test_showcase_shell_is_black_and_preserves_the_green_wave():
+    pytest.importorskip('pxr')
+    from pxr import Sdf, Usd, UsdGeom, UsdShade
+
+    from green_city.green_head_finish import SHELL_FINISH, WAVE_EMISSION
+    from green_city.showcase import dress_green_shells
+
+    stage = Usd.Stage.CreateInMemory()
+    actor = '/World/Fleet/Green_0'
+    panel = UsdGeom.Mesh.Define(stage, actor + '/torso_yaw_link').GetPrim()
+    head = '/World/GreenHeadFinishes/Shell'
+    tint = UsdShade.Shader.Define(stage, head + '/TrimMask')
+    tint_scale = tint.CreateInput('scale', Sdf.ValueTypeNames.Float4)
+    tint_scale.Set((*SHELL_FINISH[0], 1.))
+    wave = UsdShade.Shader.Define(stage, head + '/LightMask')
+    wave_scale = wave.CreateInput('scale', Sdf.ValueTypeNames.Float4)
+    wave_scale.Set((*WAVE_EMISSION, 1.))
+
+    dress_green_shells(stage, [actor])
+
+    material, _ = UsdShade.MaterialBindingAPI(panel).ComputeBoundMaterial()
+    surface, _, _ = material.ComputeSurfaceSource()
+    rgb = tuple(surface.GetInput('diffuseColor').Get())
+    assert max(rgb) <= .04 and max(rgb) - min(rgb) <= .008
+    assert not surface.GetInput('emissiveColor')
+    assert tuple(tint_scale.Get()) == pytest.approx((*SHELL_FINISH[0], 1.))
+    assert tuple(wave_scale.Get()) == pytest.approx((*WAVE_EMISSION, 1.))
+
+
+def test_showcase_master_requires_the_rendered_scene_digest(tmp_path):
+    pytest.importorskip('pxr')
+    from pxr import Sdf, Usd, UsdUtils
+    from types import SimpleNamespace
+
+    from scripts.finish_green_city_77_showcase import verify_showcase_scene
+
+    root = tmp_path / 'scene.usda'
+    package = tmp_path / 'GreenCity77.usdz'
+    stage = Usd.Stage.CreateNew(str(root))
+    stage.SetDefaultPrim(stage.DefinePrim('/World', 'Xform'))
+    stage.GetRootLayer().customLayerData = {'fleet_result_sha256': 'report', 'observations_sha256': 'poses'}
+    stage.Save()
+    assert UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(root)), str(package))
+    take = SimpleNamespace(report_sha256='report', observations_sha256='poses')
+
+    with pytest.raises(ValueError, match='scene digest'):
+        verify_showcase_scene(take, package, None)
+    assert verify_showcase_scene(take, package, file_sha256(package)) == file_sha256(package)
+
+
 def test_traffic_closeups_frame_the_existing_parking_bays(take_directory):
     take = RecordedTake(take_directory)
     sedan, suv = plan_shots(take, traffic_closeups=True)[1:3]
@@ -162,6 +265,21 @@ def test_cinematic_rejects_fast_walk_labeled_as_run(take_directory):
     crosswalk = plan_shots(RecordedTake(take_directory))[1]
     assert crosswalk.actor == 3
     assert crosswalk.start_s + .8 <= 7.2 < 10.1 <= crosswalk.start_s + 5.8
+
+
+def test_cinematic_accepts_a_running_take_from_one_shared_policy(take_directory):
+    path = take_directory / 'fleet-result.json'
+    report = json.loads(path.read_text())
+    report.update(shared_motor_sha256=report['checkpoint_sha256'], shared_motor_steps_per_robot=1500)
+    report['missions'][3].update(requested_gait='run', running={'running_verified': True, 'window_s': [7.2, 10.1]})
+    path.write_text(json.dumps(report))
+    assert plan_shots(RecordedTake(take_directory))[1].actor == 3
+
+    for override in (dict(shared_motor_sha256='b' * 64), dict(shared_motor_steps_per_robot=1499),
+                     dict(shared_motor_steps_per_robot=None)):
+        path.write_text(json.dumps(report | override))
+        with pytest.raises(ValueError, match='Shared motor evidence does not cover the whole take'):
+            RecordedTake(take_directory)
 
 
 def test_quay_shot_tracks_the_verified_runner_at_speed(take_directory):

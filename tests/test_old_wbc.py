@@ -85,6 +85,31 @@ class OldWBCTest(unittest.TestCase):
         self.assertTrue(np.all(policy.controller.actions[0] == 0))
         np.testing.assert_array_equal(policy.direct[0], policy.defaults[0])
 
+        policy.reset()
+        shoulder = policy.leaders.index('left_shoulder_pitch_joint')
+        tau = np.zeros_like(policy.defaults)
+        tau[0, shoulder] = .065
+        policy.set_target_response(tau)
+        policy.command({'left_shoulder_pitch_joint': .48})
+        targets = policy.action(env).numpy()
+        expected = policy.defaults[0, shoulder] - np.expm1(-.02 / .065) * (
+            targets[1, shoulder] - policy.defaults[0, shoulder])
+        self.assertAlmostEqual(targets[0, shoulder], expected, places=6)
+        other = np.arange(len(leaders)) != shoulder
+        np.testing.assert_array_equal(targets[0, other], targets[1, other])
+        policy.reset([0])
+        np.testing.assert_array_equal(policy.last_targets[0], policy.defaults[0])
+        np.testing.assert_array_equal(policy.last_targets[1], targets[1])
+
+        policy.reset()
+        policy.set_target_response(np.zeros_like(policy.defaults))
+        policy.command({'left_shoulder_pitch_joint': .48})
+        targets = policy.action(env, rest_blend=(0, [shoulder], .24)).numpy()
+        rest = policy.defaults[0, shoulder]
+        self.assertAlmostEqual(targets[0, shoulder], .76 * targets[1, shoulder] + .24 * rest, places=6)
+        np.testing.assert_array_equal(targets[0, other], targets[1, other])
+        np.testing.assert_array_equal(targets, policy.last_targets)
+
     def test_same_batch_survivors_are_independent_of_env1_and_reset(self):
         baseline, changed = self.controller(100), self.controller(100)
         row = json.loads(Path(os.environ['GREEN_WBC_PARITY']).read_text())['rows'][0]
