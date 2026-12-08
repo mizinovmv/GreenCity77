@@ -84,7 +84,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     from green_locomotion.wbc_policy import NativeGreenWBC
     from .green_city_77_dialogue import MarketDialogue
     from .green_city_77_neighborhood import (
-        MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD, RUNNING_RESPONSE, TARGET_RESPONSE_S, joint_response_times,
+        COURIER_STANDING_REFERENCE_GAIN, MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD,
+        RUNNING_RESPONSE, TARGET_RESPONSE_S, WALKING_TOE_CLEARANCE_RAD, WalkingToeClearance, joint_response_times,
     )
 
     from .quay_approach import guide
@@ -119,19 +120,26 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         if shared_motor:
             passive_arm = [policy.leaders.index(name) for name in signal.passive_arm_joints]
     human = None
+    toe_clearance = None
     checkpoint_metadata = {}
     if shared_motor:
         from green_locomotion.human_motion import HumanMotionPolicy
         from green_locomotion.kick_context import collect_kick_context
         from green_locomotion.shared_motor import attach_shared_motor
         motion_data, checkpoint_metadata = attach_shared_motor(policy, env, assignments, shared_motor)
-        human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt, gait_gains=human_gait_gains)
+        standing_by_duty = {'quay_run': COURIER_STANDING_REFERENCE_GAIN, 'market_checkin': .45}
+        standing_gain = [standing_by_duty.get(a.route.duty, 1.) for a in assignments]
+        human = HumanMotionPolicy(BytesIO(motion_data), robot, env.step_dt, gait_gains=human_gait_gains,
+                                  standing_reference_gain=standing_gain)
+        toe_clearance = WalkingToeClearance(assignments, env.step_dt)
         policy.motion_reference = human
         policy.set_target_response(joint_response_times(policy.leaders, assignments))
         checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
                                    human_motion_gain=human_motion_gain,
                                    target_response_s=TARGET_RESPONSE_S, market_settling_s=settling_s)
-        refinement = dict(market_swing_dorsiflexion_rad=MARKET_SWING_DORSIFLEXION_RAD, **RUNNING_RESPONSE)
+        refinement = dict(market_swing_dorsiflexion_rad=MARKET_SWING_DORSIFLEXION_RAD,
+                          walking_toe_clearance_rad=WALKING_TOE_CLEARANCE_RAD,
+                          courier_standing_reference_gain=COURIER_STANDING_REFERENCE_GAIN, **RUNNING_RESPONSE)
         if passive_arm:
             refinement['harbor_passive_arm_blend'] = signal.passive_arm_blend
         checkpoint_metadata['motion_refinement'] = refinement
@@ -328,6 +336,13 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                     if 'roll' in refs:
                         refs['roll'][striker_phase] *= gain
                 command.update(refs, pitch=(.03 + .06 * run) * blend)
+                if toe_clearance is not None:
+                    foot_pose = robot.data.body_link_pose_w.torch[:, ankles].cpu().numpy()
+                    air_time = sensor.data.current_air_time.torch[:, feet].cpu().numpy()
+                    walking = blend * np.array([not d.reached for d in duties])
+                    offsets = toe_clearance.advance(foot_pose, air_time, walking)
+                    for name, offset in zip(phase_gait.ankles, offsets.T):
+                        command[name] = command[name] + offset
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
             wrist = signal.apply(command, duties[signal.index], t) if signal else None

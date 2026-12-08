@@ -94,7 +94,7 @@ def predict(w, x):
 
 
 class HumanMotionPolicy:
-    def __init__(self, path, robot, dt, *, gait_gains=None):
+    def __init__(self, path, robot, dt, *, gait_gains=None, standing_reference_gain=1.):
         with np.load(path, allow_pickle=False) as checkpoint:
             if int(checkpoint['version']) != 1:
                 raise ValueError('Unsupported human-motion checkpoint')
@@ -106,6 +106,7 @@ class HumanMotionPolicy:
         self.indices = joint_ids(robot.body_names)
         self.dt = dt
         self.gait_gains = gait_gains
+        self.standing_reference_gain = np.broadcast_to(standing_reference_gain, (robot.num_instances,)).copy()
         self.previous = self.stride_rate = self.previous_hip = self.speed = None
         self.filtered = self.bias = None
         self.kick_start = np.full(robot.num_instances, np.nan)
@@ -207,6 +208,7 @@ class HumanMotionPolicy:
                 blend = np.clip((self.idle_age - 4.0) / 1.4, 0.0, 1.0) * np.clip(
                     (0.48 - self.speed) / 0.34, 0.0, 1.0
                 )
+                blend *= self.standing_reference_gain
                 curve = self.weights['standing_sequence']
                 frame = (self.idle_age / self.dt) % len(curve)
                 lower = frame.astype(int)

@@ -71,3 +71,38 @@ def test_recording_rejects_a_policy_that_only_controls_the_footballers_walk():
     report['human_motion_mode_steps'] = [[6, 0, 2, 0, 0, 1]]
     with pytest.raises(ValueError, match='every control step'):
         verify_human_control(report, 10)
+
+
+def test_standing_reference_can_be_disabled_for_one_robot_without_changing_idle_modes(tmp_path):
+    from types import SimpleNamespace
+
+    from green_locomotion.human_motion import HumanMotionPolicy, LANDMARKS, SIDES
+
+    class Positions(np.ndarray):
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return np.asarray(self)
+
+    positions = np.zeros((2, len(LANDMARKS), len(SIDES), 3))
+    positions[..., 1] = [0.15, -0.15]
+    positions[..., 2] = np.array([.9, .5, .1, 1.3, 1.1, .9])[:, None]
+    robot = SimpleNamespace(
+        num_instances=2,
+        body_names=[f'{side}_{part}' for part in LANDMARKS for side in SIDES],
+        data=SimpleNamespace(body_link_pos_w=SimpleNamespace(torch=positions.reshape(2, -1, 3).view(Positions))),
+    )
+    checkpoint = tmp_path / 'references.npz'
+    np.savez(checkpoint, version=1, clips=np.zeros((len(MODES), 2, 24)),
+             standing_sequence=np.zeros((2, 24)), standing_support=np.full((2, 1), .025))
+    policy = HumanMotionPolicy(checkpoint, robot, .02, standing_reference_gain=[0., 1.])
+    policy.counts[:, 0] = 1
+    policy.idle_age[:] = 6.
+    command = dict(lin_vel_x=np.zeros(2), ang_vel_z=np.zeros(2), root_height=np.full(2, .9))
+    orders = [SimpleNamespace(route=SimpleNamespace(name=name)) for name in ('courier', 'walker')]
+    policy.apply(command, robot, orders, np.array([True, False]), None, None, {}, 20., .75)
+
+    np.testing.assert_allclose(command['root_height'], [.9, .925])
+    np.testing.assert_array_equal(policy.standing_feedback[:, 0], [0., 1.])
+    np.testing.assert_array_equal(policy.motor_feedback[:, 24:30], np.eye(len(MODES))[[5, 5]])
