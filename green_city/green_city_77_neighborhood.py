@@ -1,5 +1,5 @@
 """Six residents on separate city errands and the harbour attendant's signal."""
-from math import cos, pi
+from math import cos, pi, sin
 from random import Random
 
 import numpy as np
@@ -50,13 +50,16 @@ class HarborSignal:
 
     duration = 4.20
     joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint', 'right_shoulder_roll_joint')
+    wrist = 'right_wrist_roll_joint'
 
-    def __init__(self, index, controller, robot, dt, *, max_start_tilt_deg=None):
+    def __init__(self, index, controller, robot, dt, *, wrist_neutral, max_start_tilt_deg=None):
         self.index = index
         self.dt = dt
         self.neutral = {name: controller.commands[:, controller.command_names.index(name)].copy()
                         for name in self.joints}
-        self.indices = [robot.joint_names.index(name) for name in self.joints[:3]]
+        self.wrist_neutral = wrist_neutral
+        self.wrist_active = False
+        self.indices = [robot.joint_names.index(name) for name in (*self.joints[:3], self.wrist)]
         self.hand, self.shoulder = [robot.body_names.index(n) for n in ('right_hand_base_link', 'right_shoulder_pitch_link')]
         self.start = None
         self.ready_at = None
@@ -76,9 +79,15 @@ class HarborSignal:
                     self.planted_seconds + 1e-8 >= .24 or t + 1e-8 >= self.ready_at + 1.4
                 ):
                     self.start = round(t, 3)
-        if self.start is None or not 0. <= t - self.start <= self.duration:
+        if self.start is None or t < self.start:
             return
         age = t - self.start
+        if age >= self.duration:
+            # Direct wrist targets persist until the controller receives a new one.
+            if self.wrist_active:
+                self.wrist_active = False
+                return self.wrist_neutral
+            return
         ramp = min(1., age / .82, (self.duration - age) / .72)
         envelope = ramp * ramp * (3. - 2. * ramp)
         phase = min(2., max(0., (age - .80) / 1.28))
@@ -87,6 +96,9 @@ class HarborSignal:
             values = command.get(joint, self.neutral[joint]).copy()
             values[self.index] = self.neutral[joint][self.index] + offset * envelope
             command[joint] = values
+        # Turn the palm during the elbow pulses while the shoulder supports it.
+        self.wrist_active = True
+        return self.wrist_neutral + .42 * envelope * beat * sin(2 * pi * phase)
 
     def observe(self, t, robot, speeds, force, *, current_load=None):
         if self.start is None and self.tilt_limit is not None:
@@ -104,10 +116,10 @@ class HarborSignal:
                                  speeds[self.index] <= .20 and max(force[self.index]) > 5.))
 
     def report(self):
-        samples = np.asarray(self.samples).reshape(-1, 6)
-        span = np.ptp(samples[:, 1:4], axis=0) if len(samples) else np.zeros(3)
-        quiet = float(samples[:, 5].mean()) if len(samples) else 0.
-        raised_s = float(np.count_nonzero(samples[:, 4] > 0.)) * self.dt
+        samples = np.asarray(self.samples).reshape(-1, 7)
+        span = np.ptp(samples[:, 1:5], axis=0) if len(samples) else np.zeros(4)
+        quiet = float(samples[:, 6].mean()) if len(samples) else 0.
+        raised_s = float(np.count_nonzero(samples[:, 5] > 0.)) * self.dt
         complete = (len(samples) > 1 and samples[0, 0] <= self.dt + 1e-8
                     and samples[-1, 0] + self.dt >= self.duration - 1e-8
                     and np.allclose(np.diff(samples[:, 0]), self.dt, atol=1e-8))
@@ -119,5 +131,7 @@ class HarborSignal:
             if min(len(early), len(middle), len(late)):
                 pulses += bool(min(np.median(early), np.median(late)) - np.median(middle) >= .12)
         return dict(start_s=self.start, duration_s=self.duration, elbow_pulses=pulses, hand_above_shoulder_s=round(raised_s, 3),
-                    shoulder_elbow_neck_range_rad=np.round(span, 3).tolist(), supported_still_fraction=round(quiet, 3),
-                    success=bool(complete and pulses == 2 and min(span) >= .18 and quiet >= .80 and raised_s >= .40))
+                    shoulder_elbow_neck_range_rad=np.round(span[:3], 3).tolist(),
+                    wrist_roll_range_rad=round(float(span[3]), 3), supported_still_fraction=round(quiet, 3),
+                    success=bool(complete and pulses == 2 and min(span[:3]) >= .18
+                                 and span[3] >= .20 and quiet >= .80 and raised_s >= .40))

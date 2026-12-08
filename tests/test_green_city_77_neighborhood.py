@@ -29,26 +29,68 @@ def test_transient_cluster_counts_for_every_resident():
     assert peak_neighbors(xy).tolist() == [2, 3, 2]
 
 
-def test_harbor_signal_requires_two_observed_pulses_and_stable_support():
+def test_harbor_wave_turns_the_palm_twice_and_releases_the_wrist():
+    wrist = 'right_wrist_roll_joint'
     names = HarborSignal.joints
-    robot = SimpleNamespace(joint_names=list(names), body_names=['right_hand_base_link', 'right_shoulder_pitch_link'])
-    signal = HarborSignal(0, SimpleNamespace(commands=np.zeros((1, len(names))), command_names=list(names)), robot, .02)
+    robot = SimpleNamespace(joint_names=[*names, wrist], body_names=['right_hand_base_link', 'right_shoulder_pitch_link'])
+    controller = SimpleNamespace(commands=np.zeros((2, len(names))), command_names=names)
+    signal = HarborSignal(1, controller, robot, .02, wrist_neutral=-.08)
+    signal.start = 1.
+    duty = SimpleNamespace(complete=True)
+    assert signal.apply({}, duty, .98) is None
+    for pulse_start in (1.8, 3.08):
+        command = {}
+        assert .08 < signal.apply(command, duty, pulse_start + .32) < .22
+        assert -.38 < signal.apply(command, duty, pulse_start + .96) < -.24
+        assert wrist not in command
+    assert signal.apply(command, duty, 5.22) == -.08
+    assert signal.apply({}, duty, 5.24) is None
+
+
+def test_harbor_signal_requires_two_observed_pulses_and_stable_support():
+    class Observations(np.ndarray):
+        def cpu(self):
+            return self
+
+        def numpy(self):
+            return np.asarray(self)
+
+    names = HarborSignal.joints
+    joint_names = [HarborSignal.wrist, *names]
+    joint_positions = np.zeros((1, len(joint_names))).view(Observations)
+    body_positions = np.array([[[0., 0., .12], [0., 0., 0.]]]).view(Observations)
+    robot = SimpleNamespace(
+        joint_names=joint_names,
+        body_names=['right_hand_base_link', 'right_shoulder_pitch_link'],
+        data=SimpleNamespace(joint_pos=SimpleNamespace(torch=joint_positions),
+                             body_link_pos_w=SimpleNamespace(torch=body_positions)),
+    )
+    controller = SimpleNamespace(commands=np.zeros((1, len(names))), command_names=names)
+    signal = HarborSignal(0, controller, robot, .02, wrist_neutral=0.)
     signal.start = 1.
     for t in np.arange(0., 4.2, .02):
         command = {}
         signal.apply(command, SimpleNamespace(complete=True), t + 1.)
-        signal.samples.append((t, *(command[name][0] for name in names[:3]), .12, True))
+        for name in names:
+            joint_positions[0, joint_names.index(name)] = command[name][0]
+        joint_positions[0, 0] = .23 if 1.2 < t < 2.8 else -.23
+        signal.observe(t + 1., robot, [.02], [[90., 90.]])
     assert signal.report()['success']
+    assert signal.report()['wrist_roll_range_rad'] == .46
     samples = signal.samples
     release = [row[2] for row in samples if row[0] >= 3.36]
     assert np.all(np.diff(release) >= -1e-8)
-    signal.samples = [(t, arm, elbow if t < 2.08 else -.4, neck, height, quiet) for t, arm, elbow, neck, height, quiet in samples]
+    signal.samples = [(t, arm, elbow if t < 2.08 else -.4, neck, wrist, height, quiet)
+                      for t, arm, elbow, neck, wrist, height, quiet in samples]
     assert signal.report()['elbow_pulses'] == 1 and not signal.report()['success']
     signal.samples = [(*row[:-1], False) for row in samples]
     assert not signal.report()['success']
     signal.samples = samples[:-20]
     assert not signal.report()['success']
-    signal.samples = [(*row[:4], -.10, row[-1]) for row in samples]
+    signal.samples = [(*row[:5], -.10, row[-1]) for row in samples]
     assert not signal.report()['success']
-    signal.samples = [(t, arm, -.20 * t, neck, height, quiet) for t, arm, elbow, neck, height, quiet in samples]
+    signal.samples = [(*row[:4], 0., *row[5:]) for row in samples]
+    assert not signal.report()['success']
+    signal.samples = [(t, arm, -.20 * t, neck, wrist, height, quiet)
+                      for t, arm, elbow, neck, wrist, height, quiet in samples]
     assert signal.report()['elbow_pulses'] == 0
