@@ -101,6 +101,15 @@ class OldWBCTest(unittest.TestCase):
         np.testing.assert_array_equal(policy.last_targets[0], policy.defaults[0])
         np.testing.assert_array_equal(policy.last_targets[1], targets[1])
 
+        policy.reset()
+        policy.set_target_response(np.zeros_like(policy.defaults))
+        policy.command({'left_shoulder_pitch_joint': .48})
+        targets = policy.action(env, rest_blend=(0, [shoulder], .24)).numpy()
+        rest = policy.defaults[0, shoulder]
+        self.assertAlmostEqual(targets[0, shoulder], .76 * targets[1, shoulder] + .24 * rest, places=6)
+        np.testing.assert_array_equal(targets[0, other], targets[1, other])
+        np.testing.assert_array_equal(targets, policy.last_targets)
+
     def test_same_batch_survivors_are_independent_of_env1_and_reset(self):
         baseline, changed = self.controller(100), self.controller(100)
         row = json.loads(Path(os.environ['GREEN_WBC_PARITY']).read_text())['rows'][0]

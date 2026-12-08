@@ -32,8 +32,17 @@ def plan_showcase(take):
     cx, cy = take.smoothed_xy(cross_start, cross)
 
     first, reply = report['conversation']['turns']
-    speaker = residents[first['route']][0]
-    opening_start = window(first['start_s'] - 4., 2.9)
+    speaker, walker = residents[first['route']]
+    opening_duration = 2.9
+    opening_at = first['start_s'] - 4.
+    walking = walker.get('walking') or {}
+    if report.get('motion_refinement', {}).get('market_swing_dorsiflexion_rad') and walking.get('measured'):
+        start, end = walking['window_s']
+        earliest = ceil(start * FPS - 1e-6)
+        latest = floor(end * FPS + 1e-6) - round(opening_duration * FPS) + 1
+        if earliest <= latest:
+            opening_at = np.clip(round(opening_at * FPS), earliest, latest) / FPS
+    opening_start = window(opening_at, opening_duration)
     px, py = take.smoothed_xy(opening_start, speaker)
     market_start = window(first['start_s'] - .32, 6.4)
     mx, my = np.mean([take.smoothed_xy(first['start_s'] + 1., residents[turn['route']][0])
@@ -60,7 +69,7 @@ def plan_showcase(take):
     sx, sy = take.smoothed_xy(signal_start, signaler)
 
     shots = (
-        Shot('green-approach', 'sunset', opening_start, 2.9, 1.5,
+        Shot('green-approach', 'sunset', opening_start, opening_duration, 1.5,
              (px + 3.22, py + .62, 1.34), (.15, -.06, .04),
              (px + .04, py - .46, .91), (.05, .02, .01), 29., 7.1, speaker),
         Shot('port-arrival', 'sunset', window(2., 4.1), 4.1, 2.3,

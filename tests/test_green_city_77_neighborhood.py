@@ -41,9 +41,11 @@ def test_harbor_wave_turns_the_palm_twice_and_releases_the_wrist():
     for pulse_start in (1.8, 3.08):
         command = {}
         assert .08 < signal.apply(command, duty, pulse_start + .32) < .22
+        assert signal.envelope == 1.
         assert -.38 < signal.apply(command, duty, pulse_start + .96) < -.24
         assert wrist not in command
     assert signal.apply(command, duty, 5.22) == -.08
+    assert signal.envelope == 0.
     assert signal.apply({}, duty, 5.24) is None
 
 

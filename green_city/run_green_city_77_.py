@@ -83,7 +83,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     from green_diagnostic.run import guard_root
     from green_locomotion.wbc_policy import NativeGreenWBC
     from .green_city_77_dialogue import MarketDialogue
-    from .green_city_77_neighborhood import MARKET_SETTLING_S, TARGET_RESPONSE_S, joint_response_times
+    from .green_city_77_neighborhood import (
+        MARKET_SETTLING_S, MARKET_SWING_DORSIFLEXION_RAD, RUNNING_RESPONSE, TARGET_RESPONSE_S, joint_response_times,
+    )
 
     from .quay_approach import guide
 
@@ -106,6 +108,7 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     dialogue = (MarketDialogue(conversation_pair, assignments, policy.controller, robot, settling_s=settling_s)
                 if conversation_pair else None)
     signal = None
+    passive_arm = ()
     if neighborhood and conversation_pair:
         from .green_city_77_neighborhood import HarborSignal
         attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
@@ -113,6 +116,8 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt,
                               wrist_neutral=wrist_neutral,
                               max_start_tilt_deg=9.44 if shared_motor else None)
+        if shared_motor:
+            passive_arm = [policy.leaders.index(name) for name in signal.passive_arm_joints]
     human = None
     checkpoint_metadata = {}
     if shared_motor:
@@ -126,6 +131,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
         checkpoint_metadata.update(human_motion_sha256=sha256(motion_data).hexdigest(),
                                    human_motion_gain=human_motion_gain,
                                    target_response_s=TARGET_RESPONSE_S, market_settling_s=settling_s)
+        refinement = dict(market_swing_dorsiflexion_rad=MARKET_SWING_DORSIFLEXION_RAD, **RUNNING_RESPONSE)
+        if passive_arm:
+            refinement['harbor_passive_arm_blend'] = signal.passive_arm_blend
+        checkpoint_metadata['motion_refinement'] = refinement
     elif human_motion_checkpoint:
         from green_locomotion.human_motion import HumanMotionPolicy
         human = HumanMotionPolicy(human_motion_checkpoint, robot, env.step_dt, gait_gains=human_gait_gains)
@@ -152,9 +161,15 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             groups.append(('run_checkpoint', run_checkpoint, np.flatnonzero(running)))
         checkpoint_metadata.update(attach_fleet_actor(policy, env, groups))
     contact_stride = ContactStride.from_weights(human.weights, len(assignments)) if shared_motor else None
+    market_pitch = None
+    running_response = {}
+    if shared_motor:
+        market_pitch = MARKET_SWING_DORSIFLEXION_RAD * np.array(
+            [a.route.duty == 'market_checkin' for a in assignments])
+        running_response = RUNNING_RESPONSE
     phase_gait = (PhaseGait(policy.controller, env.step_dt, propulsion=bool(run_checkpoint or shared_motor),
                            walk_rhythm=walk_rhythm, airborne=run_airborne, spring_run=run_spring,
-                           contact_stride=contact_stride)
+                           contact_stride=contact_stride, walk_dorsiflexion_rad=market_pitch, **running_response)
                   if (phase_checkpoint or shared_motor) else None)
     guard_root(robot)
     pose = robot.data.root_pose_w.torch.cpu().numpy().copy()
@@ -323,7 +338,10 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
             policy.command(command)
             if wrist is not None:
                 policy.command({signal.wrist: wrist}, env_ids=[signal.index])
-            _, _, terminated, truncated, _ = env.step(policy.action(env))
+            rest_blend = None
+            if passive_arm and signal.envelope > 0.:
+                rest_blend = (signal.index, passive_arm, signal.passive_arm_blend * signal.envelope)
+            _, _, terminated, truncated, _ = env.step(policy.action(env, rest_blend=rest_blend))
             if bool((terminated | truncated).any()):
                 raise RuntimeError('Unexpected episode reset')
             pose = robot.data.root_pose_w.torch.cpu().numpy().copy()

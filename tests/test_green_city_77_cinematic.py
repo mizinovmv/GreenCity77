@@ -142,6 +142,14 @@ def test_showcase_cut_covers_measured_actions(take_directory):
         assert np.all((0. < horizontal) & (horizontal < .95 * 18.))
         assert np.all(np.abs(offsets @ up / depth * opening.lens_mm) < .95 * half_sensor_height)
 
+    missions[opening.actor]['walking'] = {'measured': True, 'window_s': [3., 6.25]}
+    assert plan_showcase(take)[0].start_s == opening.start_s
+    take.report['motion_refinement'] = {'market_swing_dorsiflexion_rad': .16}
+    steady_opening = plan_showcase(take)[0]
+    assert steady_opening.frames == opening.frames
+    assert steady_opening.start_s == 101 / FPS
+    assert steady_opening.time(steady_opening.frames - 1) <= 6.25
+
 
 def test_showcase_shell_is_black_and_preserves_the_green_wave():
     pytest.importorskip('pxr')
