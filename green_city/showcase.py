@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .green_city_77_cinematography import FPS, HeadShot, Shot
+from .green_city_77_cinematography import FPS, Shot
 
 
 def plan_showcase(take):
@@ -32,8 +32,10 @@ def plan_showcase(take):
     cx, cy = take.smoothed_xy(cross_start, cross)
 
     first, reply = report['conversation']['turns']
-    market_start = window(first['start_s'] - .32, 6.4)
     speaker = residents[first['route']][0]
+    opening_start = window(first['start_s'] - 4., 2.9)
+    px, py = take.smoothed_xy(opening_start, speaker)
+    market_start = window(first['start_s'] - .32, 6.4)
     mx, my = np.mean([take.smoothed_xy(first['start_s'] + 1., residents[turn['route']][0])
                       for turn in (first, reply)], axis=0)
 
@@ -58,8 +60,9 @@ def plan_showcase(take):
     sx, sy = take.smoothed_xy(signal_start, signaler)
 
     shots = (
-        HeadShot('green-portrait', 'sunset', window(first['start_s'] - 4., 2.9), 2.9, 1.5,
-                 (), (), (), (), 64., 4.5, speaker),
+        Shot('green-approach', 'sunset', opening_start, 2.9, 1.5,
+             (px + 3.22, py + .62, 1.34), (.15, -.06, .04),
+             (px + .04, py - .46, .91), (.05, .02, .01), 30., 7.1, speaker),
         Shot('port-arrival', 'sunset', window(2., 4.1), 4.1, 2.3,
              (-65.8, 43.8, 10.50), (5.8, -6.1, -1.60),
              (-39.7, -1.7, 5.65), (1.8, -.3, -.27), 25., 9.),

@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from green_city.green_city_77_cinematography import FPS, plan_shots
+from green_city.green_city_77_cinematography import FPS, RESOLUTION, plan_shots
 from green_city.green_city_77_recording import RecordedTake, file_sha256
 
 
@@ -113,7 +113,7 @@ def test_showcase_cut_covers_measured_actions(take_directory):
     take.smoothed_xy = lambda t, actor, **kwargs: original_xy(t, actor % 4, **kwargs)
     shots = plan_showcase(take)
     assert [shot.name for shot in shots] == [
-        'green-portrait', 'port-arrival', 'crossing-release', 'market-check-in',
+        'green-approach', 'port-arrival', 'crossing-release', 'market-check-in',
         'court-strike', 'quay-courier', 'ferry-signal', 'port-afterglow',
     ]
     assert 34 <= sum(shot.frames for shot in shots) / FPS <= 40
@@ -123,6 +123,24 @@ def test_showcase_cut_covers_measured_actions(take_directory):
     for shot, events in ((shots[2], (2.8, 3.)), (shots[3], (9.4, 15.)),
                          (shots[4], (7.97, 8.62)), (shots[6], (17.2, 21.4))):
         assert all(shot.time(0) <= event <= shot.time(shot.frames - 1) for event in events)
+
+    opening = shots[0]
+    assert opening.actor == 2 and opening.frames == 87
+    half_sensor_height = 18. * RESOLUTION[1] / RESOLUTION[0]
+    for frame in (0, round(opening.still_s * FPS), opening.frames - 1):
+        eye, target = opening.framing(frame / FPS, take)
+        forward = target - eye
+        forward /= np.linalg.norm(forward)
+        right = np.cross(forward, [0., 0., 1.])
+        right /= np.linalg.norm(right)
+        up = np.cross(right, forward)
+        root = take.smoothed_xy(opening.time(frame), opening.actor)
+        offsets = np.array([[*root, 0.], [*root, 1.82]]) - eye
+        depth = offsets @ forward
+        assert np.all(depth > 0.)
+        horizontal = offsets @ right / depth * opening.lens_mm
+        assert np.all((0. < horizontal) & (horizontal < .95 * 18.))
+        assert np.all(np.abs(offsets @ up / depth * opening.lens_mm) < .95 * half_sensor_height)
 
 
 def test_showcase_shell_is_black_and_preserves_the_green_wave():
