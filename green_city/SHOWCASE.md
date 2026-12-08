@@ -1,8 +1,10 @@
 # GreenCity77 · Port Lazurny
 
-The 38.8 s showcase uses a single 36 s Isaac Lab neighborhood recording. Six Green robots with black armour and a green visor wave share the district. Eight cameras follow the crossing signal, the market exchange, a contact-driven football strike, a run along the quay, and the ferry signal. The action plays at the recorded speed.
+The 38.8-second showcase uses a single 36-second Isaac Lab recording. Six Green robots with black armour and a green visor wave share the district. Eight cameras follow the crossing signal, the market exchange, a contact-driven football strike, a run along the quay, and the ferry signal. The action plays at the recorded speed.
 
-Open **GreenCity77.usdz** in Isaac Sim 6.2. The opening view is the sunset harbour overview. Select a shot under **World → ShowcaseCameras** and use the camera's source range in seconds to find its action on the 50 Hz timeline. The stage plays back the recorded fleet, ball and signal changes. The trailer moves from sunset to twilight.
+- **GreenCity77-Trailer.mp4** is the 2560 × 1440, 30 fps trailer with stereo score and sound timed to measured contacts.
+- **GreenCity77.usdz** is the portable OpenUSD scene. Open it in Isaac Sim 6.2 and press Play to start from the sunset harbour overview. Select a camera under **World → ShowcaseCameras** and use its source range in seconds to find the action on the 50 Hz timeline. The stage plays the recorded fleet, ball and crossing signal.
+- **GreenCity77-Poster.jpg** comes from the RTX portrait shot. The verification files connect the video, the stage and the observed motion to their source recording.
 
 ## Render again on mlrig
 
@@ -27,7 +29,7 @@ bash scripts/run_green_city_77_.sh "$TAKE" --seed 1739 --profile balanced \
   --human-motion-gain 0.75 --human-gait-gains 0.75 1.10
 ~~~
 
-The gait gains apply to the active walking and running reference modes. The shared controller still drives Green's joints against the physical terrain and ball. Compare the recorded poses against the CMU verification recordings with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)
+The gait gains apply to the active walking and running reference modes. The shared controller drives Green's joints against the physical terrain and ball. During the ferry signal, a separate wrist actuator turns the palm with the two elbow pulses and returns it to its resting angle. The mission report records the observed wrist rotation and support during the gesture. Compare the measured poses against the CMU verification recordings with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)
 
 ## Asset credits
 

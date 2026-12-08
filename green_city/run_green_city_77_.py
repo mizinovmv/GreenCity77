@@ -106,7 +106,9 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
     if neighborhood and conversation_pair:
         from .green_city_77_neighborhood import HarborSignal
         attendant = next(i for i, duty in enumerate(duties) if duty.assignment.route.name == 'quay_2_0')
+        wrist_neutral = policy.defaults[attendant, policy.leaders.index(HarborSignal.wrist)]
         signal = HarborSignal(attendant, policy.controller, robot, env.step_dt,
+                              wrist_neutral=wrist_neutral,
                               max_start_tilt_deg=9.44 if shared_motor else None)
     human = None
     checkpoint_metadata = {}
@@ -306,13 +308,14 @@ def run_episode(env, assignments, seconds, seed, view=None, *, checkpoint=None, 
                 command.update(refs, pitch=(.03 + .06 * run) * blend)
             if dialogue:
                 command.update(dialogue.references(t, pose, yaw, command))
-            if signal:
-                signal.apply(command, duties[signal.index], t)
+            wrist = signal.apply(command, duties[signal.index], t) if signal else None
             if human:
                 human.apply(command, robot, assignments, running, dialogue, signal, balls, t, human_motion_gain)
             if getattr(policy, 'needs_kick_context', False):
                 policy.kick_context = collect_kick_context(pose, assignments, balls)
             policy.command(command)
+            if wrist is not None:
+                policy.command({signal.wrist: wrist}, env_ids=[signal.index])
             _, _, terminated, truncated, _ = env.step(policy.action(env))
             if bool((terminated | truncated).any()):
                 raise RuntimeError('Unexpected episode reset')

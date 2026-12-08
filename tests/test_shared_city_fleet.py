@@ -10,9 +10,10 @@ def attendant(max_tilt=None):
     motion = HarborSignal.joints
     controller = SimpleNamespace(command_names=motion, commands=np.zeros((2, len(motion))))
     gravity = np.array([[0., 0., -1.], [0., 0., -.94]])
-    robot = SimpleNamespace(joint_names=motion, body_names=('right_hand_base_link', 'right_shoulder_pitch_link'),
+    robot = SimpleNamespace(joint_names=(*motion, HarborSignal.wrist),
+                            body_names=('right_hand_base_link', 'right_shoulder_pitch_link'),
                             data=SimpleNamespace(projected_gravity_b=SimpleNamespace(torch=gravity)))
-    return HarborSignal(1, controller, robot, .02, max_start_tilt_deg=max_tilt), robot
+    return HarborSignal(1, controller, robot, .02, wrist_neutral=0., max_start_tilt_deg=max_tilt), robot
 
 
 def test_shared_harbor_signal_waits_for_balance_and_changes_only_attendant():

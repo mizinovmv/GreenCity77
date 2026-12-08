@@ -74,7 +74,7 @@ def plan_showcase(take):
              (fx - 2.53, fy - 1.80, 2.74), (.48, .04, -.12),
              (fx - .67, fy -.07, .50), (.66, .05, -.05), 18., 9., striker, ball, (.03, .03)),
         Shot('quay-courier', 'twilight', run_start, 5., 2.5,
-             (rx + 3.40 * forward, ry - 2.36, 1.27), (.33 * forward, -.14, .20),
+             (rx + 2.25 * forward, ry - 3.62, 1.35), (.33 * forward, -.14, .20),
              (rx - .04 * forward, ry - .01, .83), (.19 * forward, -.07, .09),
              30., 7.1, runner),
         Shot('ferry-signal', 'twilight', signal_start, 5.1, 2.35,
