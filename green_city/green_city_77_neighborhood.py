@@ -9,6 +9,8 @@ from .green_city_77_routes import Assignment, QUAY_RUN, Route, district_routes
 
 RESIDENTS = ('cross_0_2', 'market_0_0', 'market_0_1', 'football_1', 'quay_2_0', 'run_quay')
 MARKET_SETTLING_S = .44
+MARKET_SWING_DORSIFLEXION_RAD = .16
+RUNNING_RESPONSE = dict(touchdown_response_s=.065, spring_compression_rad=.235)
 TARGET_RESPONSE_S = {'shoulder': .055, 'elbow': .065, 'neck': .065, 'torso': .020,
                      'hip': .012, 'knee': .012, 'ankle': .012}
 
@@ -69,6 +71,8 @@ class HarborSignal:
     duration = 4.20
     joints = ('right_shoulder_pitch_joint', 'right_elbow_pitch_joint', 'neck_yaw_joint', 'right_shoulder_roll_joint')
     wrist = 'right_wrist_roll_joint'
+    passive_arm_joints = ('left_shoulder_pitch_joint', 'left_elbow_pitch_joint')
+    passive_arm_blend = .12
 
     def __init__(self, index, controller, robot, dt, *, wrist_neutral, max_start_tilt_deg=None):
         self.index = index
@@ -77,6 +81,7 @@ class HarborSignal:
                         for name in self.joints}
         self.wrist_neutral = wrist_neutral
         self.wrist_active = False
+        self.envelope = 0.
         self.indices = [robot.joint_names.index(name) for name in (*self.joints[:3], self.wrist)]
         self.hand, self.shoulder = [robot.body_names.index(n) for n in ('right_hand_base_link', 'right_shoulder_pitch_link')]
         self.start = None
@@ -87,6 +92,7 @@ class HarborSignal:
         self.samples = []
 
     def apply(self, command, duty, t):
+        self.envelope = 0.
         if self.start is None and duty.complete:
             if self.tilt_limit is None:
                 self.start = round(t + .90, 3)
@@ -108,6 +114,7 @@ class HarborSignal:
             return
         ramp = min(1., age / .82, (self.duration - age) / .72)
         envelope = ramp * ramp * (3. - 2. * ramp)
+        self.envelope = envelope
         phase = min(2., max(0., (age - .80) / 1.28))
         beat = .5 - .5 * cos(2 * pi * phase)
         for joint, offset in zip(self.joints, (-1.48, -.91 - .60 * beat, .38, -.30)):

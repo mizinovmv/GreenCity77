@@ -31,6 +31,8 @@ bash scripts/run_green_city_77_.sh "$TAKE" --seed 1739 --profile balanced \
 
 The gait gains apply to the active walking and running reference modes. The shared controller drives Green's joints against the physical terrain and ball. The neighborhood uses a causal position target response of 55 ms for the shoulders, 65 ms for the elbows and neck, 20 ms for the torso, and 12 ms for the hips, knees and ankles. These times are simulation tuning assumptions. The crossing legs and the striker retain their immediate targets for contact and balance. At the crossing, Green eases into the first stride over 0.55 seconds. The market pair has 0.44 seconds to settle after both reach their marks. During the ferry signal, the wrist drive turns the palm with the two elbow pulses and returns it to its resting angle. Compare the recorded poses against the CMU verification captures with the existing motion evaluator. [Motion reproduction and scoring](../green_locomotion/HUMAN_MOTION.md)
 
+The market walk lifts the toes during swing and the opening uses a sustained walking interval. The courier applies landing phase corrections over several control steps and uses a smaller knee compression reference under load. At the ferry, the passive arm eases toward its resting pitch while the right arm signals. The motion report records the simulated settings and comparisons with the earlier physical take.
+
 ## Asset credits
 
 - Green robot geometry by Sber Robotics Center. This version adapts the shell finish and visor for the showcase. [Green model source](https://github.com/greenvla/GreenSim/tree/8daa5cb5f8632a8a4e7a07553028cc580542c465/assets/green_open_source) · [MIT license](https://github.com/greenvla/GreenSim/blob/8daa5cb5f8632a8a4e7a07553028cc580542c465/LICENSE)

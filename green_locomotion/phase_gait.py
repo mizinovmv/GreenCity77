@@ -21,18 +21,28 @@ def human_step_period(speed):
 class PhaseGait:
     """Command joint references and an alternating contact schedule per robot."""
 
-    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False, airborne=False, spring_run=False, contact_stride=None):
+    def __init__(self, controller, dt, *, propulsion=False, walk_rhythm=False, airborne=False, spring_run=False,
+                 contact_stride=None, touchdown_response_s=0., walk_dorsiflexion_rad=None, spring_compression_rad=.30):
         self.dt = dt
         self.contact_stride = contact_stride
         self.propulsion = propulsion
         self.walk_rhythm = walk_rhythm
         self.airborne = airborne
         self.spring_run = spring_run
+        self.spring_compression = spring_compression_rad
+        self.touchdown_response = -np.expm1(-dt / touchdown_response_s) if touchdown_response_s > 0. else 0.
+        self.walk_dorsiflexion = None
+        if walk_dorsiflexion_rad is not None:
+            self.walk_dorsiflexion = np.asarray(walk_dorsiflexion_rad, dtype=float)
+            if (self.walk_dorsiflexion.shape != (controller.num_envs,)
+                    or not np.isfinite(self.walk_dorsiflexion).all() or np.any(self.walk_dorsiflexion < 0.)):
+                raise ValueError('Expected one nonnegative swing dorsiflexion angle per Green')
         self.root_height = controller.commands[:, controller.command_names.index('root_height')].copy() if propulsion else None
         self.phase = np.zeros(controller.num_envs)
         self.blend = np.zeros_like(self.phase)
         if spring_run:
             self.previous_contact = np.zeros((controller.num_envs, 2), dtype=bool)
+            self.pending_phase = np.zeros(controller.num_envs)
         self.names = tuple(f'{side}_{joint}' for side in ('left', 'right') for joint in HIP_KNEE)
         indices = [controller.command_names.index(name) for name in self.names]
         self.neutral = controller.commands[:, indices].copy()
@@ -46,6 +56,7 @@ class PhaseGait:
         self.blend[ids] = 0.
         if self.spring_run:
             self.previous_contact[ids] = False
+            self.pending_phase[ids] = 0.
 
     def _synchronize_touchdown(self, contact_time, run, period):
         contact = contact_time > 0.
@@ -59,6 +70,15 @@ class PhaseGait:
             correction = self.contact_stride.touchdown(correction, stable_stride, touchdown, self.blend)
         else:
             correction = correction * stable_stride
+        if self.touchdown_response:
+            # A landing can request more than one tick of phase travel. Spread
+            # that adjustment so neither hip nor knee reference jumps backward.
+            steady = (run > .85) & (self.blend > .85)
+            self.pending_phase = np.where(steady, self.pending_phase + correction, 0.)
+            limit = .50 * self.dt / period
+            applied = np.clip(self.touchdown_response * self.pending_phase, -limit, limit)
+            self.pending_phase -= applied
+            correction = np.where(steady, applied, correction)
         self.phase = (self.phase + correction) % 1.
 
     def advance(self, forward, running, *, contact_time=None, turn=0.):
@@ -84,7 +104,8 @@ class PhaseGait:
         swing = phase >= duty
         # Ease the knee upward through swing and smoothly straighten for landing.
         u = np.clip((phase - duty) / (1. - duty), 0., 1.)
-        lift = np.sin(np.pi * u) ** 2
+        swing_envelope = np.sin(np.pi * u) ** 2
+        lift = swing_envelope
         drive = np.where(swing, .5 * np.cos(np.pi * u), -.5 * np.cos(np.pi * phase / duty))
         if self.contact_stride is not None:
             drive, lift = self.contact_stride.shape(drive, lift, phase, duty, swing, u)
@@ -105,9 +126,14 @@ class PhaseGait:
             if self.contact_stride is not None:
                 toe_off = self.contact_stride.push_off(toe_off)
             run_strength = strength * run[:, None]
-            compression, extension, plantarflexion = (.30, .185, .42) if self.spring_run else (.16, .085, .26)
+            if self.spring_run:
+                compression, extension, plantarflexion = self.spring_compression, .185, .42
+            else:
+                compression, extension, plantarflexion = .16, .085, .26
             knee += run_strength * (compression * compress - extension * toe_off)
             crank_pitch = .957 * run_strength * (plantarflexion * toe_off - .12 * lift)
+            if self.walk_dorsiflexion is not None:
+                crank_pitch -= .957 * self.walk_dorsiflexion[:, None] * strength * swing_envelope
             cranks = np.repeat(crank_pitch, 2, axis=1)
         offsets = np.stack((hip, knee), axis=-1).reshape(-1, 4)
         refs = dict(zip(self.names, (self.neutral + offsets).T))

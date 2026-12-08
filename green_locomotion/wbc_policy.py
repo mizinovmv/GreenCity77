@@ -57,7 +57,8 @@ class NativeGreenWBC:
         self.last_targets[ids] = self.defaults[ids]
         self.limit_clips[ids] = 0
 
-    def action(self, env):
+    def action(self, env, *, rest_blend=None):
+        """Compute physical targets with an optional bounded blend toward a resting arm."""
         import torch
         robot = env.scene['robot']
         inputs = {'dof_pos': robot.data.joint_pos.torch.cpu().numpy()[:, self.joint_ids],
@@ -72,5 +73,9 @@ class NativeGreenWBC:
             # Preserve the trained actor's action history and shape the physical drive request.
             approached = self.last_targets + self.target_blend * (clipped - self.last_targets)
             clipped = np.where(self.target_blend < 1., approached, clipped)
+        if rest_blend is not None:
+            resident, joints, amount = rest_blend
+            request = clipped[resident, joints]
+            clipped[resident, joints] = request + amount * (self.defaults[resident, joints] - request)
         self.last_targets[:] = clipped
         return torch.as_tensor(clipped, device=env.device)
