@@ -62,7 +62,7 @@ def plan_showcase(take):
     shots = (
         Shot('green-approach', 'sunset', opening_start, 2.9, 1.5,
              (px + 3.22, py + .62, 1.34), (.15, -.06, .04),
-             (px + .04, py - .46, .91), (.05, .02, .01), 30., 7.1, speaker),
+             (px + .04, py - .46, .91), (.05, .02, .01), 29., 7.1, speaker),
         Shot('port-arrival', 'sunset', window(2., 4.1), 4.1, 2.3,
              (-65.8, 43.8, 10.50), (5.8, -6.1, -1.60),
              (-39.7, -1.7, 5.65), (1.8, -.3, -.27), 25., 9.),

@@ -25,6 +25,16 @@ class NativeGreenWBC:
         self.limits = robot.data.joint_pos_limits.torch.cpu().numpy()[:, indices].copy()
         self.last_targets = self.defaults.copy()
         self.limit_clips = np.zeros(env.num_envs, np.int64)
+        self.target_blend = None
+
+    def set_target_response(self, seconds):
+        """Set a causal response for each physical drive. Zero uses the immediate target."""
+        times = np.asarray(seconds, dtype=np.float32)
+        if times.shape != self.last_targets.shape or not np.isfinite(times).all() or np.any(times < 0.):
+            raise ValueError('Expected one nonnegative response time per Green drive')
+        smooth = times > 0.
+        self.target_blend = np.ones_like(times)
+        self.target_blend[smooth] = -np.expm1(-self.controller.period / times[smooth])
 
     def command(self, references, env_ids=None):
         """WBC body refs use source commander convention; wrists/fingers physical radians."""
@@ -58,5 +68,9 @@ class NativeGreenWBC:
         targets[:, self.action_ids] = self.controller.step(inputs)
         clipped = np.clip(targets, self.limits[:, :, 0], self.limits[:, :, 1])
         self.limit_clips += np.any(clipped != targets, axis=1)
+        if self.target_blend is not None:
+            # Preserve the trained actor's action history and shape the physical drive request.
+            approached = self.last_targets + self.target_blend * (clipped - self.last_targets)
+            clipped = np.where(self.target_blend < 1., approached, clipped)
         self.last_targets[:] = clipped
         return torch.as_tensor(clipped, device=env.device)

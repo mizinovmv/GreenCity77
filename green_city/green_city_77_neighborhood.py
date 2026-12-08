@@ -8,6 +8,24 @@ from green_locomotion.phase_gait import SPRING_RUN_SPEED
 from .green_city_77_routes import Assignment, QUAY_RUN, Route, district_routes
 
 RESIDENTS = ('cross_0_2', 'market_0_0', 'market_0_1', 'football_1', 'quay_2_0', 'run_quay')
+MARKET_SETTLING_S = .44
+TARGET_RESPONSE_S = {'shoulder': .055, 'elbow': .065, 'neck': .065, 'torso': .020,
+                     'hip': .012, 'knee': .012, 'ankle': .012}
+
+
+def joint_response_times(leader_names, assignments):
+    """Return the simulated target response for the shared neighborhood motor."""
+    legs = [i for i, name in enumerate(leader_names) if any(part in name for part in ('hip', 'knee', 'ankle'))]
+    times = np.array([next((time for part, time in TARGET_RESPONSE_S.items() if part in name), 0.)
+                      for name in leader_names], dtype=np.float32)
+    response = np.tile(times, (len(assignments), 1))
+    for i, assignment in enumerate(assignments):
+        if assignment.route.duty == 'football':
+            # The striker needs its calibrated approach, impact and recovery timing.
+            response[i] = 0.
+        elif assignment.route.duty == 'crosswalk':
+            response[i, legs] = 0.
+    return response
 
 
 def assign_residents(seed, pair=None):
