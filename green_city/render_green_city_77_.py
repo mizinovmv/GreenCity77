@@ -182,7 +182,7 @@ def set_camera_frame(camera, transform, shot, index, take, time_code=None):
         raise RuntimeError(f'Could not position the camera for {shot.name} frame {index}')
 
 
-def set_package_presentation(layer, overview_path):
+def set_package_presentation(layer, overview_path, take):
     from pxr import Gf, Usd, UsdGeom, UsdRender
 
     stage = Usd.Stage.Open(layer)
@@ -195,6 +195,17 @@ def set_package_presentation(layer, overview_path):
                 attr.Set(value)
 
     stage.RemovePrim(CAMERA)
+    # Existing replay lights would override opinions inside the packaged variants.
+    for name in ('Sun', 'Sky', 'ShowcaseLights', 'green_city_77_lights', 'green_city_77_Practical'):
+        stage.RemovePrim('/World/' + name)
+    lighting = stage.GetDefaultPrim().GetVariantSets().AddVariantSet('lighting')
+    for preset in ('Sunset', 'Twilight'):
+        lighting.AddVariant(preset)
+        lighting.SetVariantSelection(preset)
+        with lighting.GetVariantEditContext():
+            light_showcase(stage, take, preset.lower())
+    lighting.SetVariantSelection('Sunset')
+
     overview = UsdGeom.Camera.Get(stage, overview_path)
     settings = UsdRender.Settings.Define(stage, '/Render/Showcase')
     settings.CreateCameraRel().SetTargets([overview_path])
@@ -220,7 +231,6 @@ def package_showcase_scene(stage, take, shots, output):
     """Package the dressed stage with shot cameras at the original simulation times."""
     from pxr import Sdf, UsdGeom, UsdUtils
 
-    light_showcase(stage, take, 'sunset')
     group = UsdGeom.Scope.Define(stage, '/World/ShowcaseCameras')
     rate = stage.GetTimeCodesPerSecond()
     for shot in shots:
@@ -229,13 +239,14 @@ def package_showcase_scene(stage, take, shots, output):
         camera.GetPrim().SetDisplayName(shot.name.replace('-', ' ').title())
         camera.GetPrim().SetCustomDataByKey('sourceStartSeconds', shot.start_s)
         camera.GetPrim().SetCustomDataByKey('sourceEndSeconds', shot.time(shot.frames - 1))
+        camera.GetPrim().SetCustomDataByKey('lightingPreset', shot.light.title())
         set_shot_optics(camera, shot)
         for index in range(shot.frames):
             set_camera_frame(camera, transform, shot, index, take, shot.time(index) * rate)
 
     layer = stage.Flatten(addSourceFileComment=False)
     layer.defaultPrim = 'World'
-    set_package_presentation(layer, group.GetPath().AppendChild('port_arrival'))
+    set_package_presentation(layer, group.GetPath().AppendChild('port_arrival'), take)
     with TemporaryDirectory(prefix='.greencity77-', dir=output.parent) as temp:
         root = Path(temp) / 'GreenCity77.usdc'
         package = Path(temp) / output.name
@@ -258,10 +269,16 @@ def sync_timeline_rate(timeline, stage):
         raise RuntimeError(f'Timeline runs at {actual} time codes/s, stage needs {rate}')
 
 
-def read_frame(rep, timeline, rgb, t):
+def read_frame(rep, timeline, rgb, t, *, signal_time_codes=()):
+    rate = timeline.get_time_codes_per_second()
+    first, last = sorted((timeline.get_current_time() * rate, t * rate))
     timeline.set_current_time(t)
     timeline.commit()
-    rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
+    # Kit can still draw the previous signal on the first capture after a visibility key.
+    # Render separately at the same time to avoid blending the two lenses within a capture.
+    render_passes = 2 if any(first < key <= last for key in signal_time_codes) else 1
+    for _ in range(render_passes):
+        rep.orchestrator.step(rt_subframes=1, pause_timeline=True, delta_time=0., wait_for_render=True)
     if abs(timeline.get_current_time() - t) > 1e-6:
         raise RuntimeError(f'Kit moved the replay clock away from the requested {t:.6f}s')
     frame = rgb.get_data()
@@ -391,6 +408,7 @@ def render(app, args, take, replay, shots):
     timeline.pause()
     sync_timeline_rate(timeline, stage)
 
+    signal_time_codes = tuple(opens_at / take.period for opens_at in take.signal_times)
     rows = []
     stills = args.output / 'stills'
     stills.mkdir()
@@ -429,7 +447,7 @@ def render(app, args, take, replay, shots):
                 start = perf_counter()
                 for index in shot_frames:
                     aim_camera(index)
-                    frame = read_frame(rep, timeline, rgb, shot.time(index))
+                    frame = read_frame(rep, timeline, rgb, shot.time(index), signal_time_codes=signal_time_codes)
                     if writer is not None:
                         writer.write(memoryview(np.ascontiguousarray(frame)).cast('B'))
                     if args.preview:

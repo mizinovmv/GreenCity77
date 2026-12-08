@@ -54,3 +54,61 @@ def test_package_opens_with_the_recorded_scene_and_overview(tmp_path, monkeypatc
         assert exported.GetTimeSamples() == original.GetTimeSamples()
         assert [exported.Get(time) for time in original.GetTimeSamples()] == [
             original.Get(time) for time in original.GetTimeSamples()]
+
+
+@pytest.mark.parametrize(('previous', 'requested', 'expected_rgb', 'render_count'), [
+    (83 / 30, 2.8, (0, 255, 0), 2),
+    (2.8, 85 / 30, (0, 255, 0), 1),
+    (2.8, 83 / 30, (255, 0, 0), 2),
+])
+def test_capture_updates_the_signal_on_its_first_frame(previous, requested, expected_rgb, render_count, monkeypatch):
+    pytest.importorskip('pxr')
+    from types import SimpleNamespace
+
+    import numpy as np
+    from pxr import Usd, UsdGeom
+
+    from green_city import render_green_city_77_ as render
+
+    stage = Usd.Stage.CreateInMemory()
+    stage.SetTimeCodesPerSecond(50.)
+    signal = UsdGeom.Sphere.Define(stage, '/Signal').CreateVisibilityAttr()
+    signal.Set(UsdGeom.Tokens.invisible, 0.)
+    signal.Set(UsdGeom.Tokens.inherited, 140.)
+    monkeypatch.setattr(render, 'RESOLUTION', (1, 1))
+
+    class Timeline:
+        time = previous
+
+        def get_current_time(self):
+            return self.time
+
+        def set_current_time(self, time):
+            self.time = time
+
+        def commit(self):
+            self.time_code = self.time * self.get_time_codes_per_second()
+
+        def get_time_codes_per_second(self):
+            return stage.GetTimeCodesPerSecond()
+
+    timeline = Timeline()
+    timeline.commit()
+    completed_times = []
+    pending = signal.Get(timeline.time_code)
+    frame = np.zeros((1, 1, 4), dtype=np.uint8)
+
+    def step(*, rt_subframes, pause_timeline, delta_time, wait_for_render):
+        nonlocal pending
+        assert rt_subframes == 1 and pause_timeline and delta_time == 0. and wait_for_render
+        completed_times.append(timeline.get_current_time())
+        frame[0, 0, :3] = (0, 255, 0) if pending == UsdGeom.Tokens.inherited else (255, 0, 0)
+        pending = signal.Get(timeline.time_code)
+
+    rep = SimpleNamespace(orchestrator=SimpleNamespace(step=step))
+    pixels = SimpleNamespace(get_data=lambda: frame)
+
+    result = render.read_frame(rep, timeline, pixels, requested, signal_time_codes=(140.,))
+
+    assert tuple(result[0, 0, :3]) == expected_rgb
+    assert completed_times == [requested] * render_count
