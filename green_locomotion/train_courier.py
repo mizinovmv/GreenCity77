@@ -85,6 +85,7 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             self.robot = env.scene['robot']
             self.drive = self.robot.actuators['green_wbc']
             self.sensor = env.scene.sensors['contact_forces']
+            self.pelvis = self.robot.body_names.index('pelvis_link')
             self.feet = self.robot.find_bodies(ANKLES, preserve_order=True)[0]
             self.sensor_feet = self.sensor.find_bodies(ANKLES, preserve_order=True)[0]
             self.sole_corners = torch.tensor([
@@ -196,6 +197,7 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             normal = normal.clamp_min(0.)
             sole = sole_velocity(torch, data.body_link_pose_w.torch[:, self.feet],
                                  data.body_link_vel_w.torch[:, self.feet], self.sole_corners)
+            pelvis_velocity = data.body_link_vel_w.torch[:, self.pelvis, :3]
             target = self.forward * (CRUISE_M_S / SPRING_RUN_SPEED) * ease((self.age - self.departures) / .65)
             self.age += self.env.step_dt
             pose = data.root_pos_w.torch.cpu().numpy()
@@ -213,6 +215,7 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             terms, metrics = self.reward.step(
                 target_speed=torch.as_tensor(target, dtype=torch.float32, device=self.device),
                 velocity_xy=data.root_lin_vel_b.torch[:, :2],
+                pelvis_velocity_w=pelvis_velocity,
                 gravity_xy=data.projected_gravity_b.torch[:, :2],
                 angular_xy=data.root_ang_vel_b.torch[:, :2],
                 sole_velocity_xy=sole, normal_force_history=normal, residual=applied, valid=valid,
@@ -226,7 +229,7 @@ def build_vec_env(env, config, checkpoint, seed, motion_weight=1.):
             pose_error = feedback[:, 6:12].square().mean(1)
             rate_error = feedback[:, 18:24].square().mean(1)
             terms['human_tracking'] = -.15 * (pose_error + .5 * rate_error) * moving
-            for name in ('impact', 'approach', 'torso_jerk', 'rhythm', 'human_tracking'):
+            for name in ('impact', 'approach', 'torso_jerk', 'pelvis_jerk', 'rhythm', 'landing_balance', 'human_tracking'):
                 terms[name] *= motion_weight
             reward = sum(terms.values()) - 30. * terminated.float() - .50 * failed.float()
             self.metrics = {**metrics, 'reward': reward, 'done': dones, 'fall': terminated,
